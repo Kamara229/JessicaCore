@@ -5,6 +5,7 @@ import torch
 from safetensors.torch import load,save
 from .curriculum import epoch_batches,microbatches
 from .replay_weight import annotate, weighted_sum
+from .interlayer_alignment import add_existing,KEY
 from .integrated_step import selected_parameters,optimizer,policy
 from .batch_native import native_batch
 from .batch_probe import objective
@@ -13,7 +14,7 @@ from research.calibri2.fusion_growth.g41_balanced_joint import balance_scope
 from research.calibri2.fusion_growth.g30_l6_parallel_preflight import parameters
 from ..weights.freeze import all_sources
 
-def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1):
+def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1,align_interlayer=False):
     assert replay_weight in (1,8)
     st=restored[0];model,sources,_,full,_,child,_=st
     selected,chosen=selected_parameters(st,l6,slot)
@@ -21,11 +22,13 @@ def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1):
     # Preserve slot weights; its EOS objective still backpropagates to head/core.
     for k in list(selected):
         if k.startswith("slot."):selected.pop(k).requires_grad_(False)
+    old=load(raw)
+    if align_interlayer:add_existing(st,selected,old)
+    gate_grad_max=0.
     ps=tuple(selected.values());ids={id(p) for p in ps}
     frozen=list({id(p):p for p in parameters((restored,l6,slot,balance)) if id(p) not in ids}.values())
     versions={id(p):p._version for p in frozen}
     init={k:p.detach().clone() for k,p in selected.items()}
-    old=load(raw)
     opt=optimizer(selected);visited=set();curve=[];calls=0;exposures=0
     def packet():
         fields=dict(old)
@@ -54,6 +57,10 @@ def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1):
                     grads=torch.autograd.grad(total/denom,ps,allow_unused=True)
                     for i,g in enumerate(grads):
                         if g is not None:acc[i]+=g.detach()
+            if align_interlayer:
+                g=acc[list(selected).index(KEY)]
+                assert torch.isfinite(g).all()
+                gate_grad_max=max(gate_grad_max,float(g.norm()))
             for p,g in zip(ps,acc):p.grad=g
             norm=torch.nn.utils.clip_grad_norm_(ps,1.,error_if_nonfinite=True)
             opt.step();torch.mps.synchronize()
@@ -75,7 +82,7 @@ def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1):
         d["changed_fp16_values"]+=int((fields[k]!=old[k]).sum())
     for d in changes.values():d["delta_l2"]=d.pop("delta_l2_squared")**.5
     (out/"v009_candidate.safetensors").write_bytes(final)
-    report={"curve":curve,"groups":changes,"slot_frozen":True,"replay_weight":replay_weight,"unique_train":len(visited),"exposures":exposures,
+    report={"curve":curve,"groups":changes,"slot_frozen":True,"align_interlayer":align_interlayer,"gate_gradient_max":gate_grad_max,"replay_weight":replay_weight,"unique_train":len(visited),"exposures":exposures,
             "core_calls":calls,"updates":len(curve),"seconds":time.perf_counter()-start,"cache":snapshot}
     (out/"TRAIN_REPORT.json").write_text(json.dumps(report,indent=2));print("V009_TRAIN",json.dumps({k:v for k,v in report.items() if k!="curve"}),flush=True)
     opt.zero_grad(set_to_none=True)
