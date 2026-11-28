@@ -12,13 +12,14 @@ from research.calibri2.fusion_growth.g41_balanced_joint import balance_scope
 from research.calibri2.fusion_growth.g30_l6_parallel_preflight import parameters
 from ..weights.freeze import all_sources
 
-def train_epoch(restored,l6,slot,balance,rows,raw,out):
+def train_epoch(restored,l6,slot,balance,rows,raw,out,freeze_l6=False):
     st=restored[0];model,sources,_,full,_,child,_=st
     selected,chosen=selected_parameters(st,l6,slot)
     # V008 established zero effective slot update on the tested one-letter task.
     # Preserve slot weights; its EOS objective still backpropagates to head/core.
     for k in list(selected):
-        if k.startswith("slot."):selected.pop(k).requires_grad_(False)
+        if k.startswith("slot.") or (freeze_l6 and k.startswith("l6.")):
+            selected.pop(k).requires_grad_(False)
     ps=tuple(selected.values());ids={id(p) for p in ps}
     frozen=list({id(p):p for p in parameters((restored,l6,slot,balance)) if id(p) not in ids}.values())
     versions={id(p):p._version for p in frozen}
@@ -70,7 +71,7 @@ def train_epoch(restored,l6,slot,balance,rows,raw,out):
         d["changed_fp16_values"]+=int((fields[k]!=old[k]).sum())
     for d in changes.values():d["delta_l2"]=d.pop("delta_l2_squared")**.5
     (out/"v009_candidate.safetensors").write_bytes(final)
-    report={"curve":curve,"groups":changes,"slot_frozen":True,"unique_train":len(visited),"exposures":exposures,
+    report={"curve":curve,"groups":changes,"slot_frozen":True,"l6_frozen":freeze_l6,"unique_train":len(visited),"exposures":exposures,
             "core_calls":calls,"updates":len(curve),"seconds":time.perf_counter()-start,"cache":snapshot}
     (out/"TRAIN_REPORT.json").write_text(json.dumps(report,indent=2));print("V009_TRAIN",json.dumps({k:v for k,v in report.items() if k!="curve"}),flush=True)
     opt.zero_grad(set_to_none=True)
