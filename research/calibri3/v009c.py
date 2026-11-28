@@ -50,7 +50,7 @@ def run(g05,f08,parent,audit,rejected,group,out):
             "train_only_gate":all(gates.values()),"candidate_accepted":False,"output_gate":0,
             "limitations":"Historical control, not same-run paired control. TRAIN only, no DEV scoring or J7 certification. No automatic promotion."}
     (out/"V009C_REPORT.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
-    print("V009B_REPORT",json.dumps(report,ensure_ascii=False),flush=True)
+    print("V009C_REPORT",json.dumps(report,ensure_ascii=False),flush=True)
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
