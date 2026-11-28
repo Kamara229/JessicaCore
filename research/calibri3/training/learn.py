@@ -14,8 +14,8 @@ from research.calibri2.fusion_growth.g41_balanced_joint import balance_scope
 from research.calibri2.fusion_growth.g30_l6_parallel_preflight import parameters
 from ..weights.freeze import all_sources
 
-def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1,align_interlayer=False):
-    assert replay_weight in (1,8)
+def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1,align_interlayer=False,lr_scale=1.):
+    assert replay_weight in (1,8) and lr_scale in (1.,.5,.25)
     st=restored[0];model,sources,_,full,_,child,_=st
     selected,chosen=selected_parameters(st,l6,slot)
     # V008 established zero effective slot update on the tested one-letter task.
@@ -29,7 +29,9 @@ def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1,align_inte
     frozen=list({id(p):p for p in parameters((restored,l6,slot,balance)) if id(p) not in ids}.values())
     versions={id(p):p._version for p in frozen}
     init={k:p.detach().clone() for k,p in selected.items()}
-    opt=optimizer(selected);visited=set();curve=[];calls=0;exposures=0
+    opt=optimizer(selected)
+    for group in opt.param_groups:group['lr']*=lr_scale
+    visited=set();curve=[];calls=0;exposures=0
     def packet():
         fields=dict(old)
         fields.update({k:p.detach().cpu().half().contiguous() for k,p in selected.items()})
@@ -82,7 +84,7 @@ def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1,align_inte
         d["changed_fp16_values"]+=int((fields[k]!=old[k]).sum())
     for d in changes.values():d["delta_l2"]=d.pop("delta_l2_squared")**.5
     (out/"v009_candidate.safetensors").write_bytes(final)
-    report={"curve":curve,"groups":changes,"slot_frozen":True,"align_interlayer":align_interlayer,"gate_gradient_max":gate_grad_max,"replay_weight":replay_weight,"unique_train":len(visited),"exposures":exposures,
+    report={"curve":curve,"groups":changes,"slot_frozen":True,"align_interlayer":align_interlayer,"gate_gradient_max":gate_grad_max,"replay_weight":replay_weight,"lr_scale":lr_scale,"unique_train":len(visited),"exposures":exposures,
             "core_calls":calls,"updates":len(curve),"seconds":time.perf_counter()-start,"cache":snapshot}
     (out/"TRAIN_REPORT.json").write_text(json.dumps(report,indent=2));print("V009_TRAIN",json.dumps({k:v for k,v in report.items() if k!="curve"}),flush=True)
     opt.zero_grad(set_to_none=True)

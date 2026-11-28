@@ -13,12 +13,14 @@ def existing_gates(st):
 
 def add_existing(st,selected,old):
     p=existing_gates(st)
-    assert KEY not in old and id(p) not in {id(x) for x in selected.values()}
+    assert id(p) not in {id(x) for x in selected.values()}
     # Parent stores gates in the pinned region; keep that copy immutable.
     # The experimental packet contains a paid replacement (not free bytes).
     original=p.detach().cpu().clone()
     assert torch.equal(original,original.half().float())
-    old[KEY]=original.half().contiguous()
+    if KEY in old:
+        assert torch.equal(original,old[KEY].float()), "reload previous accepted physical gate values first"
+    else:old[KEY]=original.half().contiguous()
     selected[KEY]=p.requires_grad_(True)
 
 def restore_existing(st,fields):
