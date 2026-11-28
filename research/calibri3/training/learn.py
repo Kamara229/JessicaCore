@@ -4,6 +4,7 @@ from contextlib import ExitStack
 import torch
 from safetensors.torch import load,save
 from .curriculum import epoch_batches,microbatches
+from .replay_weight import annotate, weighted_sum
 from .integrated_step import selected_parameters,optimizer,policy
 from .batch_native import native_batch
 from .batch_probe import objective
@@ -12,7 +13,8 @@ from research.calibri2.fusion_growth.g41_balanced_joint import balance_scope
 from research.calibri2.fusion_growth.g30_l6_parallel_preflight import parameters
 from ..weights.freeze import all_sources
 
-def train_epoch(restored,l6,slot,balance,rows,raw,out):
+def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1):
+    assert replay_weight in (1,8)
     st=restored[0];model,sources,_,full,_,child,_=st
     selected,chosen=selected_parameters(st,l6,slot)
     # V008 established zero effective slot update on the tested one-letter task.
@@ -34,6 +36,8 @@ def train_epoch(restored,l6,slot,balance,rows,raw,out):
         stats=policy(stack,restored,selected,chosen,True)
         for step,(unique,batch) in enumerate(epoch_batches(rows),1):
             visited.update(unique);exposures+=len(batch)
+            if replay_weight!=1:batch,denom=annotate(batch,replay_weight)
+            else:denom=2*len(batch)
             opt.zero_grad(set_to_none=True);acc=[torch.zeros_like(p) for p in ps]
             losses=[]
             for rr in microbatches(batch):
@@ -45,15 +49,16 @@ def train_epoch(restored,l6,slot,balance,rows,raw,out):
                     else:z,z2=native_batch(st,pp,ff,slot,l6,balance)
                     l=objective(z,[r["g"][pos] for r in rr])
                     if pos==0:l=l+objective(z2,[r["g"][1] for r in rr])
-                    losses.append(l.detach().sum());calls+=1
-                    grads=torch.autograd.grad(l.sum()/(2*len(batch)),ps,allow_unused=True)
+                    total=l.sum() if replay_weight==1 else weighted_sum(l,rr)
+                    losses.append(total.detach());calls+=1
+                    grads=torch.autograd.grad(total/denom,ps,allow_unused=True)
                     for i,g in enumerate(grads):
                         if g is not None:acc[i]+=g.detach()
             for p,g in zip(ps,acc):p.grad=g
             norm=torch.nn.utils.clip_grad_norm_(ps,1.,error_if_nonfinite=True)
             opt.step();torch.mps.synchronize()
             assert all(p._version==versions[id(p)] and p.grad is None for p in frozen)
-            loss=float(torch.stack(losses).sum()/(2*len(batch)))
+            loss=float(torch.stack(losses).sum()/denom)
             record={"step":step,"loss":loss,"grad_norm":float(norm),"seen":len(visited),"exposures":exposures,"core_calls":calls,"elapsed_seconds":time.perf_counter()-start}
             curve.append(record);print("V009_PROGRESS",json.dumps(record),flush=True)
             if step%4==0:
@@ -70,7 +75,7 @@ def train_epoch(restored,l6,slot,balance,rows,raw,out):
         d["changed_fp16_values"]+=int((fields[k]!=old[k]).sum())
     for d in changes.values():d["delta_l2"]=d.pop("delta_l2_squared")**.5
     (out/"v009_candidate.safetensors").write_bytes(final)
-    report={"curve":curve,"groups":changes,"slot_frozen":True,"unique_train":len(visited),"exposures":exposures,
+    report={"curve":curve,"groups":changes,"slot_frozen":True,"replay_weight":replay_weight,"unique_train":len(visited),"exposures":exposures,
             "core_calls":calls,"updates":len(curve),"seconds":time.perf_counter()-start,"cache":snapshot}
     (out/"TRAIN_REPORT.json").write_text(json.dumps(report,indent=2));print("V009_TRAIN",json.dumps({k:v for k,v in report.items() if k!="curve"}),flush=True)
     opt.zero_grad(set_to_none=True)
