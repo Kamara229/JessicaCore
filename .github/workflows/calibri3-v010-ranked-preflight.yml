@@ -1,0 +1,46 @@
+name: CALIBRI 3.0 V010 ranked synthetic preflight
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [research/calibri3-v010-guarded-preflight-20261128]
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'research/calibri3-v010-ranked-preflight-20261128'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Strict scope
+        run: |
+          git diff --name-only 12e9485b4d63e673fec3e28d618415adcfcd90f6 HEAD >/tmp/v010scope
+          test "$(wc -l </tmp/v010scope)" -eq 3
+          ! grep -Ev '^(research/calibri3/weights/(ranked_edits|test_ranked_edits)\.py|\.github/workflows/calibri3-v010-ranked-preflight\.yml)$' /tmp/v010scope
+      - uses: actions/setup-python@v4
+        with:
+          python-version: '3.12'
+      - name: CPU only
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1'
+          python -m pip install 'numpy==1.26.4'
+      - name: Ranked alternatives, rollback and packed reload
+        run: |
+          set -o pipefail
+          mkdir -p results/guarded
+          python -m research.calibri3.weights.test_ranked_edits | tee results/guarded/report.txt
+          python -m research.calibri3.weights.test_guarded_trial
+          python -m research.calibri3.weights.test_accumulate
+          python -m research.calibri3.weights.test_index_patch
+          python -m research.calibri3.weights.test_packed_edit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: calibri3-v010-ranked-synthetic
+          path: results/guarded/
+          retention-days: 30
+          if-no-files-found: error
