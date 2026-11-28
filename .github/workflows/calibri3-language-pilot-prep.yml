@@ -1,0 +1,25 @@
+name: CALIBRI 3.0 language pilot preparation (no model)
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [research/calibri3-v008-integrated-20261128]
+permissions:
+  contents: read
+jobs:
+  prepare:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'research/calibri3-language-pilot-prep-20261128'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scope and Python-only preparation checks
+        run: |
+          git diff --name-only 28d143218755110a6422a7bc23c6f2b17e506d84 HEAD >/tmp/language_scope
+          test "$(wc -l </tmp/language_scope)" -eq 4
+          ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-pilot-prep\.yml$)' /tmp/language_scope
+          python3 -m compileall -q research/calibri3/language
+          python3 -m research.calibri3.language.architecture
