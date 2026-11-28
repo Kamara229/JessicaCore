@@ -41,10 +41,10 @@ def guarded_edit(source,indices,replacements,width,parent_sha,clear_all,evaluate
             revised=source.codes.detach().view_as(original)
             packet=encode_patch(parent_sha,original,revised,width)
             assert len(packet)<=max_patch_bytes
-            assert torch.equal(apply_patch(packet,parent_sha,original,width),revised.cpu())
+            assert torch.equal(apply_patch(packet,parent_sha,original.cpu(),width),revised.cpu())
             txn["commit"]=True
     immutable()
     if packet is None:assert torch.equal(source.codes.view_as(original),original)
-    else:assert torch.equal(source.codes.view_as(original).cpu(),apply_patch(packet,parent_sha,original,width))
+    else:assert torch.equal(source.codes.view_as(original).cpu(),apply_patch(packet,parent_sha,original.cpu(),width))
     return {"accepted":packet is not None,"before":base,"trial":after,
             "replay_preserved":replay==protected_gold,"patch_bytes":len(packet or b"")},packet
