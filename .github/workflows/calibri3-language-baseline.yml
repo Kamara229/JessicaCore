@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 bounded NRA3 runtime
+name: CALIBRI 3.0 bounded core attention runtime
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -7,7 +7,7 @@ permissions:
   contents: read
   actions: read
 jobs:
-  nra:
+  attention:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'research/calibri3-language-baseline-20261129'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -37,7 +37,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 11
+          test "$(wc -l </tmp/scope)" -eq 13
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -73,16 +73,16 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: calibri3-memory-nograd-${{ matrix.target }}
-          run-id: 46253303827
+          name: calibri3-nra-tiled-${{ matrix.target }}
+          run-id: 46255159091
           path: inputs/reference
           github-token: ${{ github.token }}
-      - name: Matched bounded NRA3 native execution and protected replay
-        run: python -m research.calibri3.language.nra_memory_test --g05 inputs/g05 --f08 inputs/f08 --parent inputs/parent --c inputs/c --out results/nra --target ${{ matrix.target }} --arm ${{ matrix.arm }} --reference inputs/reference
+      - name: Matched bounded core attention and protected replay
+        run: python -m research.calibri3.language.attention_memory_test --g05 inputs/g05 --f08 inputs/f08 --parent inputs/parent --c inputs/c --out results/attention --target ${{ matrix.target }} --arm ${{ matrix.arm }} --reference inputs/reference
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-nra-${{ matrix.arm }}-${{ matrix.target }}
-          path: results/nra/
+          name: calibri3-attention-${{ matrix.arm }}-${{ matrix.target }}
+          path: results/attention/
           retention-days: 30
           if-no-files-found: error
