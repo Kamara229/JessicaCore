@@ -2,6 +2,9 @@
  * Input contains actual BPE ids, no precomputed hidden states.
  * Output checkpoints are for offline parity; no GT/NRA/slot/head adapter yet. */
 #include "native_core.h"
+#ifdef C3_GT
+#include "native_tunnel.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -14,7 +17,15 @@ static long peak_kib(void){
     fclose(f);return v;
 }
 int main(int argc,char **argv){
+    #ifdef C3_GT
+    if(argc!=6)return 1;
+    TunnelPlan tunnel;
+    FILE *gt=fopen(argv[5],"rb");if(!gt)return 21;
+    if(fread(&tunnel,sizeof tunnel,1,gt)!=1||fgetc(gt)!=EOF)return 22;
+    fclose(gt);
+    #else
     if(argc!=5)return 1;
+    #endif
     C3Bank bank;CorePlan plan;
     if(c3_open(&bank,argv[1]))return 2;
     FILE *f=fopen(argv[2],"rb");if(!f)return 3;
@@ -26,11 +37,17 @@ int main(int argc,char **argv){
     uint32_t ids[256];if(fread(ids,4,t,f)!=t||fgetc(f)!=EOF)return 8;
     fclose(f);
     float *h=malloc(t*H*sizeof(float)),*logits=malloc(49152*sizeof(float));if(!h||!logits)return 9;
+    #ifdef C3_GT
+    float *carry=calloc(t*GT_RANK,sizeof(float));if(!carry)return 23;
+    #endif
     f=fopen(argv[4],"wb");if(!f)return 10;
     for(unsigned i=0;i<t;i++)if(c3_embed(&bank,plan.embedding,ids[i],h+i*H,H))return 11;
     if(fwrite(h,4,t*H,f)!=t*H)return 12;
     for(unsigned i=0;i<NL;i++){
         if(core_layer(&bank,&plan.layer[i],h,t,plan.epsilon,plan.theta))return 13;
+        #ifdef C3_GT
+        if(tunnel_layer(&tunnel,h,carry,t,i))return 24;
+        #endif
         for(size_t j=0;j<t*H;j++)if(!isfinite(h[j]))return 14;
         if(fwrite(h,4,t*H,f)!=t*H)return 15;
     }
@@ -41,5 +58,8 @@ int main(int argc,char **argv){
     unsigned used=0;for(unsigned i=0;i<409;i++)used+=bank.used[i]>0;
     long peak=peak_kib();if(peak<=0)return 19;
     printf("NATIVE_CORE {\"tokens\":%u,\"layers\":12,\"used_matrices\":%u,\"peak_rss_kib\":%ld,\"top_id\":%u,\"bank_bytes\":%zu,\"plan_bytes\":%zu}\n",t,used,peak,top,bank.bytes,sizeof plan);
+    #ifdef C3_GT
+    free(carry);
+    #endif
     free(h);free(logits);c3_close(&bank);return used==409?0:20;
 }
