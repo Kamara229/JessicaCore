@@ -66,7 +66,7 @@ def ref_core(model,p,parts,eps,after_layer=None):
     return [s.reshape(-1).numpy() for s in states]+[logits.reshape(-1).numpy()]
 
 @torch.no_grad()
-def run(g05,f08,parent,c,bank,out,target,gt=False):
+def run(g05,f08,parent,c,bank,out,target,gt=False,adapters=False):
     torch.set_num_threads(2);torch.manual_seed(20270208)
     out.mkdir(parents=True,exist_ok=False)
     restored,l6,slot,balance,tok,raw,bpp=load_parent(g05,f08,parent)
@@ -106,6 +106,7 @@ def run(g05,f08,parent,c,bank,out,target,gt=False):
     q,p=prompt(tok,target);assert len(p)==target
     input_path=out/"INPUT_IDS.bin";input_path.write_bytes(struct.pack("<"+"I"*(len(p)+1),len(p),*p))
     reference=ref_core(model,p,parts,eps)
+    assert not adapters or gt
     gt_fields={};extra_sources=[];extra_args=[];extra_flags=[]
     if gt:
         full=st[3]
@@ -116,10 +117,14 @@ def run(g05,f08,parent,c,bank,out,target,gt=False):
         gt_path=out/"GT_PLAN.bin"
         gt_path.write_bytes(b"".join(w.detach().cpu().numpy().astype("<f4").tobytes() for w in weights))
         assert gt_path.stat().st_size==4*(2*32*320+24)
+        def after(i,h):
+            h=full._layer_hook(i)(None,None,h)
+            if adapters and i==5:h=h+balance.bounded(h,l6(h)-h,0)
+            return h
         full._begin(None,None)
         with full.scope(True):
             try:
-                extended=ref_core(model,p,parts,eps,lambda i,h:full._layer_hook(i)(None,None,h))
+                extended=ref_core(model,p,parts,eps,after)
                 full._end(None,None,extended[-1])
                 assert full.last_forward_coverage==tuple(range(12))
             finally:full._carry=None
@@ -131,6 +136,30 @@ def run(g05,f08,parent,c,bank,out,target,gt=False):
         assert gt_fields["nonzero_gates"]>0 and gt_fields["max_logit_effect_vs_core_only"]>0
         reference=extended
         extra_sources=["native_tunnel.c"];extra_flags=["-DC3_GT"];extra_args=[gt_path]
+    if adapters:
+        from research.calibri2.fusion_growth.f06_integrated_recovery import scoped_reduced_native_head_gain
+        head=st[5].language_head
+        weights=(l6.down.weight,l6.up.weight,slot.down.weight,slot.up.weight,
+                 head.down.weight,head.up.weight,head.output_bias,balance.logits[:1])
+        assert [tuple(w.shape) for w in weights]==[(8,320),(320,8),(8,320),(320,8),(4,320),(49152,4),(49152,),(1,)]
+        ad_path=out/"ADAPTER_PLAN.bin"
+        with ad_path.open("wb") as f:
+            for w in weights:
+                v=w.detach().cpu()
+                half=v.half()
+                assert torch.equal(half.float(),v.float()),"FP16 export must be lossless"
+                f.write(half.numpy().astype("<f2").tobytes())
+        h=torch.from_numpy(reference[-2]).reshape(1,target,320)
+        last=norm(h[:,-1:],model.model.norm.weight,eps)
+        with scoped_reduced_native_head_gain(head):
+            first=linear(last,emb)+head(last)
+            second=slot(last)
+            z2=linear(second,emb)+head(second)
+        reference[-1]=first.reshape(-1).numpy()
+        reference.append(z2.reshape(-1).numpy())
+        gt_fields["adapter_plan_bytes"]=ad_path.stat().st_size
+        gt_fields["parallel_slots"]=2
+        extra_sources.append("native_adapters.c");extra_flags.append("-DC3_ADAPTERS");extra_args.append(ad_path)
     root=Path(__file__).parent;exe=out/"native_core"
     subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp",*extra_flags,
         *[str(root/n) for n in ("native_core_main.c","native_core.c","native_bank.c","packed_kernel.c",*extra_sources)],"-lm","-o",str(exe)],check=True)
@@ -139,22 +168,30 @@ def run(g05,f08,parent,c,bank,out,target,gt=False):
     proc=subprocess.run([str(x.resolve()) for x in (exe,path,plan,input_path,result,*extra_args)],check=True,capture_output=True,text=True)
     elapsed=time.perf_counter()-start
     print(proc.stdout.strip(),flush=True)
-    stats=json.loads(proc.stdout.split("NATIVE_CORE ",1)[1])
+    stats=json.loads(proc.stdout.split("NATIVE_CORE ",1)[1].splitlines()[0])
+    if adapters:
+        slot_stats=json.loads(proc.stdout.split("NATIVE_SLOT ",1)[1].splitlines()[0])
+        assert slot_stats["adapter_plan_bytes"]==gt_fields["adapter_plan_bytes"]
+        stats["slot2_top_id"]=slot_stats["top_id"]
     actual=np.fromfile(result,dtype="<f4");offset=0;metrics=[]
     for i,ref in enumerate(reference):
         z=actual[offset:offset+len(ref)];offset+=len(ref)
         diff=(z-ref).astype(np.float64)
-        metrics.append({"stage":("embedding" if i==0 else "logits" if i==13 else "L"+str(i)),
+        metrics.append({"stage":("embedding" if i==0 else "logits" if i==13 else "slot2_logits" if i==14 else "L"+str(i)),
                         "max_abs":float(np.max(np.abs(diff))),"relative_l2":float(np.linalg.norm(diff)/max(1e-12,np.linalg.norm(ref.astype(np.float64))))})
     assert offset==len(actual)
     report={**stats,**gt_fields,"recurrent_tunnel":gt,"parent_sha":C_SHA,"bank_sha":BANK_SHA,"seconds":elapsed,"per_stage":metrics,
-        "reference_top_id":int(reference[-1].argmax()),"weights_unchanged":all(p._version==versions[i] for i,p in params.items()),
+        "reference_top_id":int(reference[13].argmax()),"weights_unchanged":all(p._version==versions[i] for i,p in params.items()),
         "training_steps":0,"candidate_accepted":False,"limitations":"Core-only causal 12-layer forward, original 48 attention and 72 FFN banks, RMSNorm, RoPE and tied vocabulary head. No GT, NRA, L6 residual, balance hooks, language head, slot or tokenizer inside C. Actual IDs supplied; reference deliberately excludes same hooks. Not full V009c behavior or J7; state trace written only for offline verification; no incremental cache."}
     if gt:report["limitations"]="Core plus actual rank32 S126 recurrent Green Tunnel only. Other donor/route GT hooks, NRA3, L6 residual, balance, language head and slot omitted in both arms. Exact FP32 export of tunnel fields, no training or full V009c/J7 certification. External tokenizer supplies IDs; no incremental cache."
+    if adapters:
+        report["reference_slot2_top_id"]=int(reference[14].argmax())
+        report["limitations"]="Native core + S126 recurrent GT + bounded L6 residual + learned rank4 head + rank8 slot2. Actual FP16 adapter sidecar, identical isolated reference. Other GT donor/route hooks, NRA3, its balance cap and native tokenizer absent. No full V009c or J7 certification. Two native full-vocab score vectors from one prefill, not autoregressive generation."
     (out/"NATIVE_CORE_REPORT.json").write_text(json.dumps(report,indent=2))
     print("NATIVE_CORE_REPORT",json.dumps(report),flush=True)
     assert stats["used_matrices"]==409 and report["weights_unchanged"]
     assert max(m["relative_l2"] for m in metrics)<.002 and stats["top_id"]==report["reference_top_id"]
+    if adapters:assert stats['slot2_top_id']==report['reference_slot2_top_id']
     result.unlink()
 
 if __name__=="__main__":
@@ -162,4 +199,5 @@ if __name__=="__main__":
     for n in ("g05","f08","parent","c","bank","out"):p.add_argument("--"+n,type=Path,required=True)
     p.add_argument("--target",type=int,required=True)
     p.add_argument("--gt",action="store_true")
-    a=p.parse_args();run(a.g05,a.f08,a.parent,a.c,a.bank,a.out,a.target,a.gt)
+    p.add_argument("--adapters",action="store_true")
+    a=p.parse_args();run(a.g05,a.f08,a.parent,a.c,a.bank,a.out,a.target,a.gt,a.adapters)
