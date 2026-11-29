@@ -9,7 +9,12 @@
 #include "native_nra_onpath.h"
 #include "native_vocab.h"
 #include "native_language_head.h"
+#ifndef C3_CONTEXT
 #define C3_CONTEXT 256
+#endif
+#if C3_CONTEXT < 256 || C3_CONTEXT > 8192
+#error C3_CONTEXT must remain within physical positional capacity
+#endif
 typedef struct {
     C3Bank bank;
     CorePlan core;
