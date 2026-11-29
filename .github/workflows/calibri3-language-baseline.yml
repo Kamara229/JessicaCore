@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 quick eight-epoch CPU training
+name: CALIBRI 3.0 grouped gradient RAM preflight
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -7,17 +7,16 @@ permissions:
   contents: read
   actions: read
 jobs:
-  native_core:
+  grouped:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'research/calibri3-language-baseline-20261129'
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
+    runs-on: macos-15
+    timeout-minutes: 60
     env:
+      PYTORCH_ENABLE_MPS_FALLBACK: '0'
       PYTHONPATH: .:research:research/calibri
       OMP_NUM_THREADS: '2'
       MKL_NUM_THREADS: '2'
       OPENBLAS_NUM_THREADS: '2'
-      HF_HUB_DISABLE_TELEMETRY: '1'
-      TOKENIZERS_PARALLELISM: 'false'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,90 +26,27 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 102
+          test "$(wc -l </tmp/scope)" -eq 104
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
         with:
           python-version: '3.12'
-      - name: Pinned CPU dependencies
+      - name: Pinned ARM64 dependencies
         run: |
-          python -m pip install 'torch==2.5.1' --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install 'numpy==1.26.4' 'scipy==1.14.1' 'transformers==4.46.3' 'datasets==2.21.0' 'pyarrow==17.0.0' 'pandas==2.2.3' 'python-dateutil==2.9.0.post0' 'safetensors==0.4.5' 'huggingface_hub==0.27.1' 'accelerate==1.1.1' 'protobuf==5.28.3' 'Jinja2==3.1.6' 'wordfreq==3.1.1'
-      - name: System tokenizer dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y libpcre2-dev zlib1g-dev
+          python -m pip install 'torch==2.5.1' 'numpy==1.26.4' 'scipy==1.14.1' 'transformers==4.46.3' 'datasets==2.21.0' 'pyarrow==17.0.0' 'pandas==2.2.3' 'python-dateutil==2.9.0.post0' 'safetensors==0.4.5' 'huggingface_hub==0.27.1' 'accelerate==1.1.1' 'protobuf==5.28.3' 'Jinja2==3.1.6' 'wordfreq==3.1.1'
       - uses: actions/download-artifact@v4
         with:
-          name: calibri-fusion-growth-f08-runtime-budget-G0
-          run-id: 45671309936
-          path: inputs/f08
+          name: calibri3-gpu-train-inputs
+          run-id: 46303160708
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-v009c-frozen-l6
-          run-id: 46175642651
-          path: inputs/c
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-standalone-native-matrix-loader
-          run-id: 46257528810
-          path: inputs/bank
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-native-legacy-64
-          run-id: 46260077148
-          path: inputs/prior
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-native-onpath-64
-          run-id: 46262831395
-          path: inputs/onpath
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-integrated-tokenizer-sweep
-          run-id: 46245763485
-          path: inputs/sweep
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-native-vocab-4096
-          run-id: 46264426027
-          path: inputs/vocab
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-native-tokenizer-4096
-          run-id: 46266225127
-          path: inputs/tokenizer
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-native-eight-position-benchmark
-          run-id: 46268657113
-          path: inputs/batch
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-t4096-l6-physical-core
-          run-id: 46297489702
-          path: inputs/l6
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-training-speed
-          run-id: 46301893801
-          path: inputs/speed
-          github-token: ${{ github.token }}
-      - name: Matched reference32 fast32 fast128 physical eight-epoch training
-        run: python -m research.calibri3.language.native_quick_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --l6 inputs/l6 --speed inputs/speed --out results/core
+          path: inputs/gpu
+      - name: Matched gradient reduction CPU and MPS
+        run: python -m research.calibri3.language.native_grouped_gradient_test --input inputs/gpu --out results/grouped
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-quick-eight-epoch
-          path: results/core/
+          name: calibri3-grouped-gradient
+          path: results/grouped/
           retention-days: 30
           if-no-files-found: error
