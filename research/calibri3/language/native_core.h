@@ -14,5 +14,8 @@ int core_layer(C3Bank *bank,const CoreLayer *p,float *h,size_t t,float eps,float
 #define C3_LATE_WIDTH (H+6*FF+GT_TRACE_RANK)
 #define GT_TRACE_RANK 32
 int core_layer_trace(C3Bank *bank,const CoreLayer *p,float *h,size_t t,float eps,float theta,float *trace);
+#ifdef C3_PREFIX_CACHE
+int core_layer_cached(C3Bank *bank,const CoreLayer *p,float *h,size_t t,float eps,float theta,size_t start,float *kv,size_t cap);
+#endif
 void core_norm(float *out,const float *in,const float *w,size_t t,float eps);
 #endif
