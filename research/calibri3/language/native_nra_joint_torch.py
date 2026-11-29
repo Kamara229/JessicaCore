@@ -30,7 +30,8 @@ class Joint(nn.Module):
         planned,actions,trace,event=self.planner(h,g2)
         components=torch.stack((growth,structured,planned))
         raw=self.gates.tanh()@components
-        lim=self.budget*early_last[-1].norm().clamp_min(1e-6)
+        budget=.5*self.balance_logit[0].sigmoid() if hasattr(self,'balance_logit') else self.budget
+        lim=budget*early_last[-1].norm().clamp_min(1e-6)
         applied=lim/(lim+raw.norm()+1e-6)*raw
         boundary=torch.cat((early_last[:-1],(early_last[-1]+applied)[None,:]),0)
         return boundary,raw,applied,g,g2,components,actions,trace,event
