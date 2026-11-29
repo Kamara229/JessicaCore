@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 joint 408-matrix physical training preflight
+name: CALIBRI 3.0 shared Green Tunnel physical training preflight
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -27,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 135
+          test "$(wc -l </tmp/scope)" -eq 138
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -93,12 +93,12 @@ jobs:
           run-id: 46268657113
           path: inputs/batch
           github-token: ${{ github.token }}
-      - name: Joint physical FFN and attention training and native reload
-        run: python -m research.calibri3.language.native_joint_core_model_test --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --out results/tail
+      - name: Shared rank32 Green Tunnel training and native reload
+        run: python -m research.calibri3.language.native_tunnel_model_test --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-joint-core12-physical
+          name: calibri3-gt12-physical
           path: results/tail/
           retention-days: 30
           if-no-files-found: error

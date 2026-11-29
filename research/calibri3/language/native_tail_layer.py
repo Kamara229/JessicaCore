@@ -55,6 +55,10 @@ class TailLayer(nn.Module):
         mask=torch.ones((t,t),device=x.device,dtype=torch.bool).triu(1)
         z=(s.masked_fill(mask,-torch.inf).softmax(-1)@v).transpose(0,1).reshape(t,320)
         return F.linear(z,o)
+    def tunnel(self,h,carry):
+        enc=F.linear(F.layer_norm(h,(320,)),self.enc).tanh()
+        carry=enc if self.first else self.mix*carry+(1-self.mix)*enc
+        return h+self.gain*F.linear(carry,self.dec),carry
     def forward(self,h,carry):
         x=rms(h,self.norm1,self.eps);a,b,c,d=[self.attention(x,j) for j in range(4)]
         h=h+.25*((a+d)+(b+c));x=rms(h,self.norm2,self.eps)
@@ -62,8 +66,6 @@ class TailLayer(nn.Module):
         h=h+(((.25*(a+f)+.25*b)+.125*c)+.0625*(d+e))
         if self.has_donor:
             h=h+.5*F.linear(F.linear(F.layer_norm(h,(320,)),self.donor_down).tanh(),self.donor_up)
-        enc=F.linear(F.layer_norm(h,(320,)),self.enc).tanh()
-        carry=enc if self.first else self.mix*carry+(1-self.mix)*enc
-        h=h+self.gain*F.linear(carry,self.dec)
+        h,carry=self.tunnel(h,carry)
         h=h+F.linear(F.gelu(F.linear(F.layer_norm(h,(320,)),self.down)),self.up)
         return h,carry
