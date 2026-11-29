@@ -8,6 +8,9 @@
 #ifdef C3_ADAPTERS
 #include "native_adapters.h"
 #endif
+#ifdef C3_LEGACY
+#include "native_legacy.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -22,7 +25,15 @@ static long peak_kib(void){
 int main(int argc,char **argv){
     #ifdef C3_GT
     #ifdef C3_ADAPTERS
+    #ifdef C3_LEGACY
+    if(argc!=8)return 1;
+    LegacyPlan *legacy=malloc(sizeof *legacy);if(!legacy)return 31;
+    FILE *lf=fopen(argv[7],"rb");if(!lf)return 32;
+    if(fread(legacy,sizeof *legacy,1,lf)!=1||fgetc(lf)!=EOF)return 33;
+    fclose(lf);
+    #else
     if(argc!=7)return 1;
+    #endif
     AdapterPlan *ad=malloc(sizeof *ad);if(!ad)return 25;
     FILE *af=fopen(argv[6],"rb");if(!af)return 26;
     if(fread(ad,sizeof *ad,1,af)!=1||fgetc(af)!=EOF)return 27;
@@ -56,8 +67,14 @@ int main(int argc,char **argv){
     if(fwrite(h,4,t*H,f)!=t*H)return 12;
     for(unsigned i=0;i<NL;i++){
         if(core_layer(&bank,&plan.layer[i],h,t,plan.epsilon,plan.theta))return 13;
+        #ifdef C3_LEGACY
+        legacy_donor(legacy,h,t,i);
+        #endif
         #ifdef C3_GT
         if(tunnel_layer(&tunnel,h,carry,t,i))return 24;
+        #endif
+        #ifdef C3_LEGACY
+        legacy_expand(legacy,h,t,i);
         #endif
         #ifdef C3_ADAPTERS
         if(i==5)c3_l6(ad,h,t);
@@ -88,6 +105,9 @@ int main(int argc,char **argv){
     printf("NATIVE_CORE {\"tokens\":%u,\"layers\":12,\"used_matrices\":%u,\"peak_rss_kib\":%ld,\"top_id\":%u,\"bank_bytes\":%zu,\"plan_bytes\":%zu}\n",t,used,peak,top,bank.bytes,sizeof plan);
     #ifdef C3_GT
     free(carry);
+    #endif
+    #ifdef C3_LEGACY
+    free(legacy);
     #endif
     free(h);free(logits);c3_close(&bank);return used==409?0:20;
 }
