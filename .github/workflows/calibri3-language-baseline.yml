@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 standalone native matrix loader
+name: CALIBRI 3.0 standalone twelve-layer core
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -7,10 +7,14 @@ permissions:
   contents: read
   actions: read
 jobs:
-  native_loader:
+  native_core:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'research/calibri3-language-baseline-20261129'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [64, 128, 256]
     env:
       PYTHONPATH: .:research:research/calibri
       OMP_NUM_THREADS: '2'
@@ -27,7 +31,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 19
+          test "$(wc -l </tmp/scope)" -eq 25
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -61,12 +65,18 @@ jobs:
           run-id: 46175642651
           path: inputs/c
           github-token: ${{ github.token }}
-      - name: Export physical packed bank and execute independent C loader
-        run: python -m research.calibri3.language.native_loader_test --g05 inputs/g05 --f08 inputs/f08 --parent inputs/parent --c inputs/c --out results/native
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-standalone-native-matrix-loader
+          run-id: 46257528810
+          path: inputs/bank
+          github-token: ${{ github.token }}
+      - name: Native core all-layer comparison
+        run: python -m research.calibri3.language.native_core_test --g05 inputs/g05 --f08 inputs/f08 --parent inputs/parent --c inputs/c --bank inputs/bank --out results/core --target ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-standalone-native-matrix-loader
-          path: results/native/
+          name: calibri3-native-core-${{ matrix.target }}
+          path: results/core/
           retention-days: 30
           if-no-files-found: error
