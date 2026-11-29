@@ -20,7 +20,8 @@ def rotary(x,theta):
 class TailLayer(nn.Module):
     def __init__(self,raw,rec,core,legacy,gt,l):
         super().__init__()
-        assert l in (10,11)
+        assert 6<=l<12
+        self.has_donor=(l==9)
         off=12+l*(34+640)*4
         ids=struct.unpack_from("<34I",core,off)
         self.ff_ids=ids[16:]
@@ -35,6 +36,10 @@ class TailLayer(nn.Module):
         self.register_buffer("dec",gt[10240:20480].reshape(320,32))
         self.register_buffer("gain",gt[20480+l].tanh())
         self.register_buffer("mix",gt[20492+l].sigmoid())
+        if self.has_donor:
+            # DonorPlan is down[8][320],up[320][8]; second donor at L10.
+            self.register_buffer('donor_down',legacy[5120:7680].reshape(8,320))
+            self.register_buffer('donor_up',legacy[7680:10240].reshape(320,8))
         offset=2*2*8*320;size=12*48*320
         self.register_buffer("down",legacy[offset+l*48*320:offset+(l+1)*48*320].reshape(48,320))
         self.register_buffer("up",legacy[offset+size+l*48*320:offset+size+(l+1)*48*320].reshape(320,48))
@@ -53,6 +58,8 @@ class TailLayer(nn.Module):
         h=h+.25*((a+d)+(b+c));x=rms(h,self.norm2,self.eps)
         a,b,c,d,e,f=[self.ff[3*j+2](F.silu(self.ff[3*j](x))*self.ff[3*j+1](x)) for j in range(6)]
         h=h+(((.25*(a+f)+.25*b)+.125*c)+.0625*(d+e))
+        if self.has_donor:
+            h=h+.5*F.linear(F.linear(F.layer_norm(h,(320,)),self.donor_down).tanh(),self.donor_up)
         carry=self.mix*carry+(1-self.mix)*F.linear(F.layer_norm(h,(320,)),self.enc).tanh()
         h=h+self.gain*F.linear(carry,self.dec)
         h=h+F.linear(F.gelu(F.linear(F.layer_norm(h,(320,)),self.down)),self.up)

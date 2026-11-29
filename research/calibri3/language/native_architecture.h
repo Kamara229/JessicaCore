@@ -47,5 +47,6 @@ int runtime_features(C3Runtime *r,const uint32_t *ids,size_t t,float *first,floa
 int runtime_context(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *context);
 int runtime_late(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *late);
 int runtime_tail_boundary(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *boundary);
+int runtime_tail7_boundary(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *boundary);
 void runtime_close(C3Runtime *r);
 #endif

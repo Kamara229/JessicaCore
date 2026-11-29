@@ -45,7 +45,7 @@ static int readout(C3Runtime *r,const float *h,float *logits,uint32_t *top,unsig
     }
     return 0;
 }
-static int forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2],float *first,float *second_scores,float *hidden,float *context,float *late,float *boundary){
+static int forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2],float *first,float *second_scores,float *hidden,float *context,float *late,float *boundary,unsigned boundary_layer){
     if(t<2||t>C3_CONTEXT||r->nra.hidden)return 1;
     r->nra.captured=r->nra.called=0;r->nra.tokens=0;
     float *h=malloc(t*H*sizeof(float)),*carry=calloc(t*GT_RANK,sizeof(float)),
@@ -72,7 +72,7 @@ static int forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32
     for(size_t i=0;i<t;i++)if(vocab_row(&r->vocab,&r->bank,r->core.embedding,ids[i],h+i*H))goto done;
 #endif
     for(unsigned l=first_layer;l<NL;l++){
-        if(l==10&&boundary){memcpy(boundary,h,t*H*sizeof(float));memcpy(boundary+t*H,carry,t*GT_RANK*sizeof(float));}
+        if(l==boundary_layer&&boundary){memcpy(boundary,h,t*H*sizeof(float));memcpy(boundary+t*H,carry,t*GT_RANK*sizeof(float));}
         if(l==11&&late){
             memcpy(late+H+6*FF,carry+(t-1)*GT_RANK,GT_RANK*sizeof(float));
             if(core_layer_trace(&r->bank,&r->core.layer[l],h,t,r->core.epsilon,r->core.theta,late))goto done;
@@ -85,7 +85,7 @@ static int forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32
         for(size_t j=0;j<t*H;j++)if(!isfinite(h[j]))goto done;
     }
     if(r->nra.called!=1||r->nra.captured!=6||r->nra.hidden)goto done;
-    if(boundary&&tail_boundary_verify(r,boundary,t,h,carry))goto done;
+    if(boundary&&tail_boundary_verify(r,boundary,t,h,carry,boundary_layer))goto done;
     float last[H];core_norm(last,h+(t-1)*H,r->core.final_norm,1,r->core.epsilon);
     if(context||r->copy.data){
         core_norm(h,h,r->core.final_norm,t,r->core.epsilon);
@@ -109,13 +109,15 @@ done:free(h);free(carry);free(logits);nra_close(&r->nra);
     return rc;
 }
 
-int runtime_forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2]){return forward(r,ids,t,parallel,top,0,0,0,0,0,0);}
-int runtime_scores(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second){uint32_t top[2];return forward(r,ids,t,1,top,first,second,0,0,0,0);}
+int runtime_forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2]){return forward(r,ids,t,parallel,top,0,0,0,0,0,0,10);}
+int runtime_scores(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second){uint32_t top[2];return forward(r,ids,t,1,top,first,second,0,0,0,0,10);}
 
-int runtime_features(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,0,0,0);}
+int runtime_features(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,0,0,0,10);}
 
-int runtime_context(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *context){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,context,0,0);}
+int runtime_context(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *context){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,context,0,0,10);}
 
-int runtime_late(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *late){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,0,late,0);}
+int runtime_late(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *late){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,0,late,0,10);}
 
-int runtime_tail_boundary(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *boundary){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,0,0,boundary);}
+int runtime_tail_boundary(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *boundary){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,0,0,boundary,10);}
+
+int runtime_tail7_boundary(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *boundary){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,0,0,boundary,6);}
