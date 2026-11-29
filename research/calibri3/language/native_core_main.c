@@ -11,6 +11,9 @@
 #ifdef C3_LEGACY
 #include "native_legacy.h"
 #endif
+#ifdef C3_NRA_ONPATH
+#include "native_nra_onpath.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -26,7 +29,13 @@ int main(int argc,char **argv){
     #ifdef C3_GT
     #ifdef C3_ADAPTERS
     #ifdef C3_LEGACY
+    #ifdef C3_NRA_ONPATH
+    if(argc!=11)return 1;
+    NraOnpath *nra=malloc(sizeof *nra);if(!nra)return 34;
+    if(nra_open(nra,argv[8],argv[9],argv[10]))return 35;
+    #else
     if(argc!=8)return 1;
+    #endif
     LegacyPlan *legacy=malloc(sizeof *legacy);if(!legacy)return 31;
     FILE *lf=fopen(argv[7],"rb");if(!lf)return 32;
     if(fread(legacy,sizeof *legacy,1,lf)!=1||fgetc(lf)!=EOF)return 33;
@@ -79,6 +88,9 @@ int main(int argc,char **argv){
         #ifdef C3_ADAPTERS
         if(i==5)c3_l6(ad,h,t);
         #endif
+        #ifdef C3_NRA_ONPATH
+        if(nra_observe(nra,h,t,i))return 36;
+        #endif
         for(size_t j=0;j<t*H;j++)if(!isfinite(h[j]))return 14;
         if(fwrite(h,4,t*H,f)!=t*H)return 15;
     }
@@ -98,6 +110,12 @@ int main(int argc,char **argv){
     if(fwrite(logits,4,49152,f)!=49152)return 30;
     printf("NATIVE_SLOT {\"top_id\":%u,\"adapter_plan_bytes\":%zu}\n",top2,sizeof *ad);
     free(ad);
+    #endif
+    #ifdef C3_NRA_ONPATH
+    if(nra->called!=1||nra->captured!=6||nra->hidden)return 37;
+    if(fwrite(nra->raw,4,320,f)!=320||fwrite(nra->applied,4,320,f)!=320)return 38;
+    printf("NATIVE_ONPATH {\"calls\":%u,\"captured\":%u,\"plan_bytes\":%zu,\"early_workspace_released\":true}\n",nra->called,nra->captured,sizeof *nra);
+    nra_close(nra);free(nra);
     #endif
     if(fclose(f))return 18;
     unsigned used=0;for(unsigned i=0;i<409;i++)used+=bank.used[i]>0;
