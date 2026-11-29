@@ -37,7 +37,7 @@ def export(proj,g,path,banks):
     return path.stat().st_size
 
 @torch.no_grad()
-def run(g05,f08,parent,c,bank,prior,out,target):
+def run(g05,f08,parent,c,bank,prior,out,target,joint=False):
     torch.set_num_threads(2);torch.manual_seed(20270208)
     out.mkdir(parents=True,exist_ok=False)
     restored,l6,slot,balance,tok,raw,bpp=load_parent(g05,f08,parent)
@@ -88,25 +88,40 @@ def run(g05,f08,parent,c,bank,prior,out,target):
     original_refs=[h,full.event_state_logits,full.mini_area_logits,full.memory_slot_attention,full.role_arc_logits[:,:,-1,:]]
     old_delta=max(float((a-b).abs().max()) for a,b in zip(refs,original_refs))
     assert old_delta<.002,old_delta
+    extra_sources=[];extra_flags=[];extra_args=[];joint_fields={}
+    names=["projected","states","minis","memory","last_arcs"]
+    if joint:
+        from .native_nra_joint_export import export_joint,joint_reference
+        mid=proj.child; joint_path=out/"NRA_JOINT_PLAN.bin"
+        joint_fields["joint_plan_bytes"]=export_joint(st,mid,joint_path)
+        extra_refs,err=joint_reference(mid,h,valid)
+        refs.extend(extra_refs);names.extend(["components","midlayer_delta","actions","planning_trace","next_event"])
+        joint_fields["original_vs_tiled_components_max_abs"]=err
+        extra_sources=["native_nra_structured.c","native_npa.c","native_nra_joint.c"]
+        extra_flags=["-DC3_NRA_JOINT"];extra_args=[str(joint_path.resolve())]
     exe=out/"native_nra_graph"
-    subprocess.run(["cc","-O3","-ffp-contract=off",*[str(root/n) for n in ("native_nra_graph_main.c","native_nra_project.c","native_nra_graph.c")],"-lm","-o",str(exe)],check=True)
+    subprocess.run(["cc","-O3","-ffp-contract=off",*extra_flags,*[str(root/n) for n in ("native_nra_graph_main.c","native_nra_project.c","native_nra_graph.c",*extra_sources)],"-lm","-o",str(exe)],check=True)
     dest=out/"GRAPH_OUTPUT.bin";start=time.perf_counter()
-    proc=subprocess.run([str(exe.resolve()),str(target),str(plan.resolve()),str(trace.resolve()),str(dest.resolve())],check=True,capture_output=True,text=True)
+    proc=subprocess.run([str(exe.resolve()),str(target),str(plan.resolve()),str(trace.resolve()),str(dest.resolve()),*extra_args],check=True,capture_output=True,text=True)
     elapsed=time.perf_counter()-start
     print(proc.stdout.strip(),flush=True)
-    stats=json.loads(proc.stdout.split("NATIVE_NRA_GRAPH ",1)[1])
+    stats=json.loads(proc.stdout.split("NATIVE_NRA_GRAPH ",1)[1].splitlines()[0])
+    if joint:
+        js=json.loads(proc.stdout.split("NATIVE_NRA_JOINT ",1)[1].splitlines()[0])
+        assert js["plan_bytes"]==joint_fields["joint_plan_bytes"] and js["output_bytes"]==(960+320+12+96+6)*4
     assert stats["projector_bytes"]+stats["graph_plan_bytes"]==nbytes
     actual=np.fromfile(dest,dtype="<f4");offset=0;metrics={}
-    for name,ref in zip(("projected","states","minis","memory","last_arcs"),refs):
+    for name,ref in zip(names,refs):
         v=ref.reshape(-1).numpy();z=actual[offset:offset+len(v)];offset+=len(v)
         d=(z-v).astype(np.float64)
         metrics[name]={"max_abs":float(np.max(np.abs(d))),"relative_l2":float(np.linalg.norm(d)/max(1e-12,np.linalg.norm(v.astype(np.float64))))}
     assert offset==len(actual)
-    report={**stats,"seconds":elapsed,"parent_sha":C_SHA,"source":"native_core_actual_L1_L6",
+    report={**stats,**joint_fields,"joint":joint,"seconds":elapsed,"parent_sha":C_SHA,"source":"native_core_actual_L1_L6",
         "native_graph_plan_bytes":nbytes,"causal_expansion_banks":2,"explicit_hook_max_abs":explicit_error,"omitted_hook_max_abs":omitted_error,"graph_reference_max_abs":old_delta,"metrics":metrics,
         "weights_unchanged":all(p._version==versions[id(p)] for p in proj.parameters()),
         "training_steps":0,"candidate_accepted":False,
         "limitations":"Isolated native causal projector plus event graph including morphology and structural last-row corrections. Native graph reads trace of real early layers, not yet in-process L6 injection. NPA1, structured interface, core-growth and midlayer gates remain to port. Exact FP32 export; no final bpp or J7. Peak RSS is graph-only process, not total model. No generation or quality claim."}
+    if joint:report["limitations"]="Isolated native joint NRA3/NPA1 computes all three existing gated components from actual L1-L6 trace, including G03/G05 causal, semantic, binding and planning banks. No actual on-path injection yet, graph-only process memory, exact FP32 export, no full generation, J7 or bpp certification."
     (out/"NATIVE_NRA_GRAPH_REPORT.json").write_text(json.dumps(report,indent=2))
     print("NATIVE_NRA_GRAPH_REPORT",json.dumps(report),flush=True)
     assert report["weights_unchanged"]
@@ -117,4 +132,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser()
     for n in ("g05","f08","parent","c","bank","prior","out"):p.add_argument("--"+n,type=Path,required=True)
     p.add_argument("--target",type=int,required=True)
-    a=p.parse_args();run(a.g05,a.f08,a.parent,a.c,a.bank,a.prior,a.out,a.target)
+    p.add_argument("--joint",action="store_true")
+    a=p.parse_args();run(a.g05,a.f08,a.parent,a.c,a.bank,a.prior,a.out,a.target,a.joint)
