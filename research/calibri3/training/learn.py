@@ -6,6 +6,7 @@ from safetensors.torch import load,save
 from .curriculum import epoch_batches,microbatches
 from .replay_weight import annotate, weighted_sum
 from .interlayer_alignment import add_existing,KEY
+from .error_weight import annotate_errors
 from .integrated_step import selected_parameters,optimizer,policy
 from .batch_native import native_batch
 from .batch_probe import objective
@@ -14,14 +15,14 @@ from research.calibri2.fusion_growth.g41_balanced_joint import balance_scope
 from research.calibri2.fusion_growth.g30_l6_parallel_preflight import parameters
 from ..weights.freeze import all_sources
 
-def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1,align_interlayer=False,lr_scale=1.):
+def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1,align_interlayer=False,lr_scale=1.,freeze_l6=False,errors=None):
     assert replay_weight in (1,8) and lr_scale in (1.,.5,.25)
     st=restored[0];model,sources,_,full,_,child,_=st
     selected,chosen=selected_parameters(st,l6,slot)
     # V008 established zero effective slot update on the tested one-letter task.
     # Preserve slot weights; its EOS objective still backpropagates to head/core.
     for k in list(selected):
-        if k.startswith("slot."):selected.pop(k).requires_grad_(False)
+        if k.startswith("slot.") or (freeze_l6 and k.startswith("l6.")):selected.pop(k).requires_grad_(False)
     old=load(raw)
     if align_interlayer:add_existing(st,selected,old)
     gate_grad_max=0.
@@ -41,7 +42,8 @@ def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1,align_inte
         stats=policy(stack,restored,selected,chosen,True)
         for step,(unique,batch) in enumerate(epoch_batches(rows),1):
             visited.update(unique);exposures+=len(batch)
-            if replay_weight!=1:batch,denom=annotate(batch,replay_weight)
+            if errors is not None:batch,denom=annotate_errors(batch,errors)
+            elif replay_weight!=1:batch,denom=annotate(batch,replay_weight)
             else:denom=2*len(batch)
             opt.zero_grad(set_to_none=True);acc=[torch.zeros_like(p) for p in ps]
             losses=[]
@@ -54,7 +56,7 @@ def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1,align_inte
                     else:z,z2=native_batch(st,pp,ff,slot,l6,balance)
                     l=objective(z,[r["g"][pos] for r in rr])
                     if pos==0:l=l+objective(z2,[r["g"][1] for r in rr])
-                    total=l.sum() if replay_weight==1 else weighted_sum(l,rr)
+                    total=l.sum() if replay_weight==1 and errors is None else weighted_sum(l,rr)
                     losses.append(total.detach());calls+=1
                     grads=torch.autograd.grad(total/denom,ps,allow_unused=True)
                     for i,g in enumerate(grads):
@@ -84,7 +86,7 @@ def train_epoch(restored,l6,slot,balance,rows,raw,out,replay_weight=1,align_inte
         d["changed_fp16_values"]+=int((fields[k]!=old[k]).sum())
     for d in changes.values():d["delta_l2"]=d.pop("delta_l2_squared")**.5
     (out/"v009_candidate.safetensors").write_bytes(final)
-    report={"curve":curve,"groups":changes,"slot_frozen":True,"align_interlayer":align_interlayer,"gate_gradient_max":gate_grad_max,"replay_weight":replay_weight,"lr_scale":lr_scale,"unique_train":len(visited),"exposures":exposures,
+    report={"curve":curve,"groups":changes,"slot_frozen":True,"l6_frozen":freeze_l6,"targeted_errors":len(errors) if errors is not None else 0,"align_interlayer":align_interlayer,"gate_gradient_max":gate_grad_max,"replay_weight":replay_weight,"lr_scale":lr_scale,"unique_train":len(visited),"exposures":exposures,
             "core_calls":calls,"updates":len(curve),"seconds":time.perf_counter()-start,"cache":snapshot}
     (out/"TRAIN_REPORT.json").write_text(json.dumps(report,indent=2));print("V009_TRAIN",json.dumps({k:v for k,v in report.items() if k!="curve"}),flush=True)
     opt.zero_grad(set_to_none=True)
