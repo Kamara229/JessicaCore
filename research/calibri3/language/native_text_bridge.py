@@ -3,13 +3,14 @@ import json,struct,subprocess,time
 from pathlib import Path
 import numpy as np
 
-def build(out,batch=False):
+def build(out,batch=False,context=256):
+    assert 256<=context<=8192
     root=Path(__file__).parent;exe=out/("native_text_batch" if batch else "native_text")
     names=("native_text_main.c","native_architecture.c","native_core.c","native_bank.c","packed_kernel.c",
       "native_tunnel.c","native_adapters.c","native_legacy.c","native_nra_project.c","native_nra_graph.c",
       "native_nra_structured.c","native_npa.c","native_nra_joint.c","native_nra_onpath.c","native_vocab.c",
       "native_language_head.c","native_tokenizer.c")
-    subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp",*(["-DC3_BATCH"] if batch else []),
+    subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp",*(["-DC3_BATCH"] if batch else []),f"-DC3_CONTEXT={context}",
         *[str(root/n) for n in names],"-lm","-lpcre2-8","-lz","-o",str(exe)],check=True)
     return exe
 
