@@ -253,10 +253,9 @@ def joint_train_step(model, sources, tunnel: IntegratedGreenTunnel,
                 # when a fixed absolute radius is smaller than an FP16 ULP.
                 # CPU nextafter avoids relying on MPS nextafter support.
                 for p, old in zip(core, snapshot[:len(core)]):
-                    if p.dtype != torch.float16:
-                        raise AssertionError("Expected physically paid FP16 centroids")
-                    origin = old.detach().cpu()
-                    proposed = p.detach().cpu().clamp(-16.0, 16.0)
+                    # The optimizer may use FP32 working tensors; CB59 stores FP16.
+                    origin = old.detach().cpu().half()
+                    proposed = p.detach().cpu().clamp(-16.0, 16.0).half()
                     neighbor = torch.nextafter(origin, proposed)
                     radius = torch.maximum(
                         (neighbor.float() - origin.float()).abs(),
@@ -274,7 +273,8 @@ def joint_train_step(model, sources, tunnel: IntegratedGreenTunnel,
                 # Smaller actual residual updates complement the core bound.
                 for p, old in zip(side, snapshot[len(core):]):
                     p.copy_(old + 0.25 * (p - old))
-                if any(torch.equal(p, old) for p, old in zip(core, snapshot[:len(core)])):
+                if any(torch.equal(p.detach().cpu().half(), old.detach().cpu().half())
+                       for p, old in zip(core, snapshot[:len(core)])):
                     raise AssertionError("No physical centroid change in selected operator")
                 if not any(not torch.equal(p, old) for p, old in zip(side, snapshot[len(core):])):
                     raise AssertionError("No physical internal tunnel change")
