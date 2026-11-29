@@ -5,6 +5,7 @@
 #include <math.h>
 extern int gemv(const uint8_t*,size_t,const float*,const float*,size_t,size_t,unsigned,const float*,float*);
 extern int slab(const uint8_t*,size_t,const float*,const float*,size_t,size_t,unsigned,size_t,size_t,float*);
+extern int gemm8(const uint8_t*,size_t,const float*,const float*,size_t,size_t,unsigned,const float*,float*,size_t);
 static uint32_t rd(const uint8_t *p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static float half(const uint8_t *p){
     unsigned v=p[0]|(unsigned)p[1]<<8,e=(v>>10)&31,m=v&1023;
@@ -71,4 +72,10 @@ int c3_embed(C3Bank *b,unsigned id,unsigned row,float *y,size_t width){
     }
     b->used[id]++;
     return 0;
+}
+
+int c3_linear_many(C3Bank *b,unsigned id,const float *x,float *y,size_t in,size_t out,size_t t){
+    if(id>=409||b->m[id].cols!=in||b->m[id].rows!=out||!t||prep(b,id))return 1;
+    C3Matrix *m=b->m+id;
+    return gemm8(m->codes,m->n,b->centers,b->scales,m->rows,m->cols,m->bits,x,y,t);
 }
