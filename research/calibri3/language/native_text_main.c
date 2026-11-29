@@ -74,6 +74,11 @@ int main(int argc,char **argv){
     if(fgetc(f)!=EOF||fclose(f)||fclose(out))return 23;
     unsigned used=0;for(unsigned j=0;j<409;j++)used+=r->bank.used[j]>0;
     long rss=peak();if(rss<=0||used!=409)return 24;
+#ifdef C3_PREFIX_CACHE
+    printf("NATIVE_PREFIX {\"reused\":%llu,\"computed\":%llu,\"resets\":%llu,\"capacity\":%zu,\"resident_bytes\":%zu}\n",
+        (unsigned long long)r->prefix.reused,(unsigned long long)r->prefix.computed,(unsigned long long)r->prefix.resets,
+        r->prefix.cap,r->prefix.cap*(sizeof(uint32_t)+(6*H+6*8*D+GT_RANK)*sizeof(float)));
+#endif
     printf("NATIVE_TEXT {\"rows\":%u,\"feature_mode\":%u,\"vocab\":%u,\"generated_tokens\":%u,\"EOS_rows\":%u,\"core_forwards\":%u,\"peak_rss_kib\":%ld,\"model_loads\":1,\"tokenizer_loads\":1,\"learned_bytes\":%zu}\n",count,feature,vocab,total,eos,r->forwards,rss,r->language.bytes);
     free(trace);free(context);free(a);free(b);tok_close(&tok);runtime_close(r);free(r);return 0;
 }
