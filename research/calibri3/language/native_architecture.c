@@ -26,6 +26,9 @@ int runtime_open(C3Runtime *r,const char *bank,const char *core,const char *gt,c
 void runtime_close(C3Runtime *r){
 #ifdef C3_PREFIX_CACHE
     prefix_close(&r->prefix);
+#ifdef C3_FULL_CACHE
+    upper_close(&r->upper);
+#endif
 #endif
 nra_close(&r->nra);c3_close(&r->bank);vocab_close(&r->vocab);language_close(&r->language);copy_close(&r->copy);}
 static int readout(C3Runtime *r,const float *h,float *logits,uint32_t *top,unsigned slot,const uint32_t *ids,const float *context,size_t t){
@@ -49,8 +52,21 @@ static int forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32
     int rc=2;if(!h||!carry||!logits)goto done;
     unsigned first_layer=0;
 #ifdef C3_PREFIX_CACHE
+#ifdef C3_FULL_CACHE
+    size_t keep=0,old=r->prefix.len;
+    if(old&&r->upper.len==old){
+        /* Neither previous nor current last token has stable NRA injection. */
+        while(keep+1<old&&keep+1<t&&r->prefix.ids[keep]==ids[keep])keep++;
+    }
+#endif
     if(prefix_run(r,ids,t,h,carry))goto done;
     first_layer=6;
+#ifdef C3_FULL_CACHE
+    if(!late){
+        if(upper_run(r,h,carry,t,keep))goto done;
+        first_layer=NL;
+    }else r->upper.len=0;
+#endif
 #else
     for(size_t i=0;i<t;i++)if(vocab_row(&r->vocab,&r->bank,r->core.embedding,ids[i],h+i*H))goto done;
 #endif
@@ -83,6 +99,9 @@ static int forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32
 done:free(h);free(carry);free(logits);nra_close(&r->nra);
 #ifdef C3_PREFIX_CACHE
     if(rc)r->prefix.len=0;
+#ifdef C3_FULL_CACHE
+    if(rc)r->upper.len=0;
+#endif
 #endif
     return rc;
 }
