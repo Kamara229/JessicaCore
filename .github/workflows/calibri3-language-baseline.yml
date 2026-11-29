@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 native long-context capacity
+name: CALIBRI 3.0 T4096 L2 split-slot language
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -10,11 +10,7 @@ jobs:
   native_core:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'research/calibri3-language-baseline-20261129'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [1024, 2048, 4096]
+    timeout-minutes: 90
     env:
       PYTHONPATH: .:research:research/calibri
       OMP_NUM_THREADS: '2'
@@ -31,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 67
+          test "$(wc -l </tmp/scope)" -eq 69
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -75,6 +71,18 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
+          name: calibri3-integrated-tokenizer-sweep
+          run-id: 46245763485
+          path: inputs/sweep
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-vocab-4096
+          run-id: 46264426027
+          path: inputs/vocab
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
           name: calibri3-native-tokenizer-4096
           run-id: 46266225127
           path: inputs/tokenizer
@@ -87,16 +95,16 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: calibri3-packed-${{ matrix.target }}
-          run-id: 46256900565
-          path: inputs/reference
+          name: calibri3-t4096-native-language-pilot
+          run-id: 46267432619
+          path: inputs/l1
           github-token: ${{ github.token }}
-      - name: Actual native long-context capacity and reference parity
-        run: python -m research.calibri3.language.native_long_context_test --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --tokenizer inputs/tokenizer --batch inputs/batch --reference inputs/reference --out results/core --target ${{ matrix.target }}
+      - name: Actual native split-slot language training and full corpus evaluation
+        run: python -m research.calibri3.language.native_split_language_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --l1 inputs/l1 --out results/core
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-native-long-context-${{ matrix.target }}
+          name: calibri3-t4096-l2-split-slot
           path: results/core/
           retention-days: 30
           if-no-files-found: error
