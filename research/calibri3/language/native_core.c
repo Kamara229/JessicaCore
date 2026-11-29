@@ -65,7 +65,7 @@ static int attention(C3Bank *b,const uint32_t *ids,const float *x,float *out,siz
     rc=0;
 done:free(q);free(k);free(v);free(scores);return rc;
 }
-static int ffn(C3Bank *b,const uint32_t *ids,const float *x,float *out,size_t t){
+static int ffn(C3Bank *b,const uint32_t *ids,const float *x,float *out,size_t t,float *trace){
     #ifdef C3_BATCH
     float *gate=malloc(8*FF*sizeof(float)),*up=malloc(8*FF*sizeof(float));
     int rc=1;
@@ -75,6 +75,7 @@ static int ffn(C3Bank *b,const uint32_t *ids,const float *x,float *out,size_t t)
         if(c3_linear_many(b,ids[0],x+p*H,gate,H,FF,n)||
            c3_linear_many(b,ids[1],x+p*H,up,H,FF,n))goto finish;
         for(size_t j=0;j<n*FF;j++)gate[j]=(gate[j]/(1.f+expf(-gate[j])))*up[j];
+        if(trace&&p+n==t)memcpy(trace,gate+(n-1)*FF,FF*sizeof(float));
         if(c3_linear_many(b,ids[2],gate,out+p*H,FF,H,n))goto finish;
     }
     rc=0;
@@ -84,26 +85,30 @@ finish:free(gate);free(up);return rc;
     for(size_t p=0;p<t;p++){
         if(c3_linear(b,ids[0],x+p*H,gate,H,FF)||c3_linear(b,ids[1],x+p*H,up,H,FF))return 1;
         for(unsigned j=0;j<FF;j++)gate[j]=(gate[j]/(1.f+expf(-gate[j])))*up[j];
+        if(trace&&p+1==t)memcpy(trace,gate,FF*sizeof(float));
         if(c3_linear(b,ids[2],gate,out+p*H,FF,H))return 2;
     }return 0;
     #endif
 }
-int core_layer(C3Bank *b,const CoreLayer *p,float *h,size_t t,float eps,float theta){
+int core_layer_trace(C3Bank *b,const CoreLayer *p,float *h,size_t t,float eps,float theta,float *trace){
     size_t n=t*H;float *x=malloc(n*sizeof(float)),*parts=malloc(4*n*sizeof(float));
     int rc=1;if(!x||!parts)goto done;
     core_norm(x,h,p->norm1,t,eps);
     for(unsigned j=0;j<4;j++)if(attention(b,p->att[j],x,parts+j*n,t,theta))goto done;
     for(size_t i=0;i<n;i++)h[i]+=0.25f*((parts[i]+parts[3*n+i])+(parts[n+i]+parts[2*n+i]));
+    if(trace)memcpy(trace,h+(t-1)*H,H*sizeof(float));
     core_norm(x,h,p->norm2,t,eps);
     /* Preserve original sum grouping using a, f and d+e; reuse four buffers. */
     float *a=parts,*bb=parts+n,*c=parts+2*n,*de=parts+3*n;
-    if(ffn(b,p->ff[0],x,a,t)||ffn(b,p->ff[1],x,bb,t)||ffn(b,p->ff[2],x,c,t)||ffn(b,p->ff[3],x,de,t))goto done;
+    if(ffn(b,p->ff[0],x,a,t,trace?trace+H+0*FF:NULL)||ffn(b,p->ff[1],x,bb,t,trace?trace+H+1*FF:NULL)||ffn(b,p->ff[2],x,c,t,trace?trace+H+2*FF:NULL)||ffn(b,p->ff[3],x,de,t,trace?trace+H+3*FF:NULL))goto done;
     /* h still holds residual; use bounded extra temporary for e/f. */
     float *tmp=malloc(n*sizeof(float));if(!tmp)goto done;
-    if(ffn(b,p->ff[4],x,tmp,t)){free(tmp);goto done;}
+    if(ffn(b,p->ff[4],x,tmp,t,trace?trace+H+4*FF:NULL)){free(tmp);goto done;}
     for(size_t i=0;i<n;i++)de[i]+=tmp[i];
-    if(ffn(b,p->ff[5],x,tmp,t)){free(tmp);goto done;}
+    if(ffn(b,p->ff[5],x,tmp,t,trace?trace+H+5*FF:NULL)){free(tmp);goto done;}
     for(size_t i=0;i<n;i++)h[i]+=((0.25f*(a[i]+tmp[i])+0.25f*bb[i])+0.125f*c[i])+0.0625f*de[i];
     free(tmp);rc=0;
 done:free(x);free(parts);return rc;
 }
+
+int core_layer(C3Bank *b,const CoreLayer *p,float *h,size_t t,float eps,float theta){return core_layer_trace(b,p,h,t,eps,theta,NULL);}
