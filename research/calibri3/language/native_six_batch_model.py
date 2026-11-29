@@ -9,17 +9,20 @@ def linear(m,x):
     return m(x.reshape(-1,x.shape[-1])).reshape(*x.shape[:-1],-1)
 
 def attention(l,x,j,mask):
-    q,k,v,o=[getattr(l,"att"+str(4*j+i)) for i in range(4)]
+    if hasattr(l,"att_compact"):
+        q,k,v,o=[lambda x,m=m:linear(m,x) for m in l.att_compact[4*j:4*j+4]]
+    else:
+        q,k,v,o=[lambda x,w=getattr(l,"att"+str(4*j+i)):F.linear(x,w) for i in range(4)]
     b,t,_=x.shape
     # RoPE treats each sample's positions independently.
     def rot(z,n):
         z=z.reshape(b,t,n,64).transpose(0,1).reshape(t,b*n,64)
         return rotary(z,l.theta).reshape(t,b,n,64).permute(1,2,0,3)
-    q=rot(F.linear(x,q),5);k=rot(F.linear(x,k),1)
-    v=F.linear(x,v).reshape(b,t,1,64).transpose(1,2)
+    q=rot(q(x),5);k=rot(k(x),1)
+    v=v(x).reshape(b,t,1,64).transpose(1,2)
     a=(q@k.transpose(-2,-1)/8.).masked_fill(mask,-torch.inf).softmax(-1)
     z=(a@v).transpose(1,2).reshape(b,t,320)
-    return F.linear(z,o)
+    return o(z)
 
 def layer(l,h,carry,mask):
     x=rms(h,l.norm1,l.eps);a,b,c,d=[attention(l,x,j,mask) for j in range(4)]
@@ -28,9 +31,7 @@ def layer(l,h,carry,mask):
     h=h+(((.25*(a+f)+.25*b)+.125*c)+.0625*(d+e))
     if l.has_donor:
         h=h+.5*F.linear(F.linear(F.layer_norm(h,(320,)),l.donor_down).tanh(),l.donor_up)
-    enc=F.linear(F.layer_norm(h,(320,)),l.enc).tanh()
-    carry=enc if l.first else l.mix*carry+(1-l.mix)*enc
-    h=h+l.gain*F.linear(carry,l.dec)
+    h,carry=l.tunnel(h,carry)
     h=h+F.linear(F.gelu(F.linear(F.layer_norm(h,(320,)),l.down)),l.up)
     return h,carry
 

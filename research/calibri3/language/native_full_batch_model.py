@@ -12,6 +12,9 @@ class FullBatchModel(FullModel):
         tokens=torch.nn.utils.rnn.pad_sequence(ids,batch_first=True)
         e=self.early.embedding
         h=torch.cat((e.training_tied_cache,e.new_rows),0)[tokens]
+        x=self.batch_features(h,lengths,dev)
+        return x,self.upper.readout.base(x.reshape(-1,320)).reshape(len(ids),2,-1)
+    def batch_features(self,h,lengths,dev):
         c=h.new_zeros((*h.shape[:2],32))
         mask=torch.ones((h.shape[1],h.shape[1]),device=dev,dtype=torch.bool).triu(1)
         early=[]
@@ -30,8 +33,8 @@ class FullBatchModel(FullModel):
             boundaries.append(b)
         h=torch.nn.utils.rnn.pad_sequence(boundaries,batch_first=True)
         for l in self.upper.layers:h,c=layer(l,h,c,mask)
-        h=h[torch.arange(len(ids),device=dev),torch.tensor(lengths,device=dev)-1]
+        h=h[torch.arange(len(lengths),device=dev),torch.tensor(lengths,device=dev)-1]
         r=self.upper.readout
         h=rms(h,r.final_norm,r.eps)
         s=h+F.linear(F.gelu(F.linear(F.layer_norm(h,(320,)),r.slot_down)),r.slot_up)
-        return torch.stack((h,s),1),torch.stack((r.base(h),r.base(s)),1)
+        return torch.stack((h,s),1)
