@@ -7,6 +7,7 @@
 #include "native_adapters.h"
 #include "native_legacy.h"
 #include "native_nra_onpath.h"
+#include "native_vocab.h"
 #define C3_CONTEXT 256
 typedef struct {
     C3Bank bank;
@@ -15,9 +16,11 @@ typedef struct {
     AdapterPlan adapters;
     LegacyPlan legacy;
     NraOnpath nra;
+    C3Vocab vocab;
     unsigned forwards;
 } C3Runtime;
 int runtime_open(C3Runtime *r,const char *bank,const char *core,const char *gt,const char *ad,const char *legacy,const char *graph,const char *joint,const char *balance);
 int runtime_forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2]);
+int runtime_scores(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second);
 void runtime_close(C3Runtime *r);
 #endif
