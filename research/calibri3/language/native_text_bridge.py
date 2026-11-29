@@ -3,14 +3,15 @@ import json,struct,subprocess,time
 from pathlib import Path
 import numpy as np
 
-def build(out,batch=False,context=256,prefix_cache=False):
+def build(out,batch=False,context=256,prefix_cache=False,full_cache=False):
     assert 256<=context<=8192
-    root=Path(__file__).parent;exe=out/("native_text_cached" if prefix_cache else "native_text_batch" if batch else "native_text")
+    assert not full_cache or prefix_cache
+    root=Path(__file__).parent;exe=out/("native_text_full_cache" if full_cache else "native_text_cached" if prefix_cache else "native_text_batch" if batch else "native_text")
     names=("native_text_main.c","native_architecture.c","native_core.c","native_bank.c","packed_kernel.c",
       "native_tunnel.c","native_adapters.c","native_legacy.c","native_nra_project.c","native_nra_graph.c",
       "native_nra_structured.c","native_npa.c","native_nra_joint.c","native_nra_onpath.c","native_vocab.c",
-      "native_language_head.c","native_copy_head.c","native_tokenizer.c","native_prefix_cache.c")
-    subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp",*(["-DC3_BATCH"] if batch else []),*(["-DC3_PREFIX_CACHE"] if prefix_cache else []),f"-DC3_CONTEXT={context}",
+      "native_language_head.c","native_copy_head.c","native_tokenizer.c","native_prefix_cache.c","native_upper_cache.c")
+    subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp",*(["-DC3_BATCH"] if batch else []),*(["-DC3_PREFIX_CACHE"] if prefix_cache else []),*(["-DC3_FULL_CACHE"] if full_cache else []),f"-DC3_CONTEXT={context}",
         *[str(root/n) for n in names],"-lm","-lpcre2-8","-lz","-o",str(exe)],check=True)
     return exe
 
@@ -26,6 +27,7 @@ class TextRuntime:
         stats=json.loads(p.stdout.split("NATIVE_TEXT ",1)[1])
         stats["seconds"]=time.perf_counter()-start
         if "NATIVE_PREFIX " in p.stdout:stats["prefix_cache"]=json.loads(p.stdout.split("NATIVE_PREFIX ",1)[1].splitlines()[0])
+        if "NATIVE_UPPER " in p.stdout:stats["upper_cache"]=json.loads(p.stdout.split("NATIVE_UPPER ",1)[1].splitlines()[0])
         assert stats["used_matrices"]==409 if "used_matrices" in stats else True
         assert stats["model_loads"]==stats["tokenizer_loads"]==1
         print("NATIVE_TEXT_RUN",name,json.dumps(stats),flush=True)
