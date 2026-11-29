@@ -7,7 +7,7 @@ from tokenizers import Tokenizer
 from transformers import AutoTokenizer
 from .baseline import C_SHA
 from .native_core_test import BANK_SHA
-from .native_language_corpus_l6 import dataset
+from .native_language_corpus_l5 import dataset
 from .native_text_bridge import TextRuntime,build
 from .native_language_train import curriculum
 from .native_full_ffn_train import extract,train_arm,parity
