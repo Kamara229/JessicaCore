@@ -36,7 +36,7 @@ def norm(x,w,eps):
     return x*torch.rsqrt(x.square().mean(-1,keepdim=True)+eps)*w
 
 @torch.no_grad()
-def ref_core(model,p,parts,eps):
+def ref_core(model,p,parts,eps,after_layer=None):
     e=model.model.embed_tokens.source
     c,a=e.fields();codes=e.codes.reshape(e.shape[0],e.shape[1]//8)
     ids=torch.tensor(p,dtype=torch.long)
@@ -45,7 +45,7 @@ def ref_core(model,p,parts,eps):
     cos,sin=model.model.rotary_emb(h,pos)
     mask=torch.triu(torch.full((t,t),float("-inf")),diagonal=1)
     states=[h.clone()]
-    for layer,(at,ff) in zip(model.model.layers,parts):
+    for i,(layer,(at,ff)) in enumerate(zip(model.model.layers,parts)):
         x=norm(h,layer.input_layernorm.weight,eps)
         def att(a):
             q=linear(x,a[0]).reshape(1,t,5,64).transpose(1,2)
@@ -60,12 +60,13 @@ def ref_core(model,p,parts,eps):
         x=norm(h,layer.post_attention_layernorm.weight,eps)
         a,b,c,d,e1,f=[linear(F.silu(linear(x,g))*linear(x,u),d) for g,u,d in ff]
         h=h+(.25*(a+f)+.25*b+.125*c+.0625*(d+e1))
+        if after_layer is not None:h=after_layer(i,h)
         states.append(h.clone())
     logits=linear(norm(h[:,-1],model.model.norm.weight,eps),e)
     return [s.reshape(-1).numpy() for s in states]+[logits.reshape(-1).numpy()]
 
 @torch.no_grad()
-def run(g05,f08,parent,c,bank,out,target):
+def run(g05,f08,parent,c,bank,out,target,gt=False):
     torch.set_num_threads(2);torch.manual_seed(20270208)
     out.mkdir(parents=True,exist_ok=False)
     restored,l6,slot,balance,tok,raw,bpp=load_parent(g05,f08,parent)
@@ -105,12 +106,37 @@ def run(g05,f08,parent,c,bank,out,target):
     q,p=prompt(tok,target);assert len(p)==target
     input_path=out/"INPUT_IDS.bin";input_path.write_bytes(struct.pack("<"+"I"*(len(p)+1),len(p),*p))
     reference=ref_core(model,p,parts,eps)
+    gt_fields={};extra_sources=[];extra_args=[];extra_flags=[]
+    if gt:
+        full=st[3]
+        assert (full.width,full.depth,full.rank)==(320,12,32)
+        weights=(full.encoder,full.decoder,full.gates,full.mix_logits)
+        assert [tuple(w.shape) for w in weights]==[(32,320),(320,32),(12,),(12,)]
+        # Exact restored values, not additional rounding. Compact serialization later.
+        gt_path=out/"GT_PLAN.bin"
+        gt_path.write_bytes(b"".join(w.detach().cpu().numpy().astype("<f4").tobytes() for w in weights))
+        assert gt_path.stat().st_size==4*(2*32*320+24)
+        full._begin(None,None)
+        with full.scope(True):
+            try:
+                extended=ref_core(model,p,parts,eps,lambda i,h:full._layer_hook(i)(None,None,h))
+                full._end(None,None,extended[-1])
+                assert full.last_forward_coverage==tuple(range(12))
+            finally:full._carry=None
+        gt_fields={"tunnel_rank":32,"tunnel_coverage":list(full.last_forward_coverage),
+                   "tunnel_plan_bytes":gt_path.stat().st_size,
+                   "tunnel_carry_bytes":target*32*4,
+                   "nonzero_gates":int(full.gates.count_nonzero()),
+                   "max_logit_effect_vs_core_only":float(np.max(np.abs(reference[-1]-extended[-1])))}
+        assert gt_fields["nonzero_gates"]>0 and gt_fields["max_logit_effect_vs_core_only"]>0
+        reference=extended
+        extra_sources=["native_tunnel.c"];extra_flags=["-DC3_GT"];extra_args=[gt_path]
     root=Path(__file__).parent;exe=out/"native_core"
-    subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp",
-        *[str(root/n) for n in ("native_core_main.c","native_core.c","native_bank.c","packed_kernel.c")],"-lm","-o",str(exe)],check=True)
+    subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp",*extra_flags,
+        *[str(root/n) for n in ("native_core_main.c","native_core.c","native_bank.c","packed_kernel.c",*extra_sources)],"-lm","-o",str(exe)],check=True)
     result=out/"CORE_STATES.bin"
     start=time.perf_counter()
-    proc=subprocess.run([str(x.resolve()) for x in (exe,path,plan,input_path,result)],check=True,capture_output=True,text=True)
+    proc=subprocess.run([str(x.resolve()) for x in (exe,path,plan,input_path,result,*extra_args)],check=True,capture_output=True,text=True)
     elapsed=time.perf_counter()-start
     print(proc.stdout.strip(),flush=True)
     stats=json.loads(proc.stdout.split("NATIVE_CORE ",1)[1])
@@ -121,9 +147,10 @@ def run(g05,f08,parent,c,bank,out,target):
         metrics.append({"stage":("embedding" if i==0 else "logits" if i==13 else "L"+str(i)),
                         "max_abs":float(np.max(np.abs(diff))),"relative_l2":float(np.linalg.norm(diff)/max(1e-12,np.linalg.norm(ref.astype(np.float64))))})
     assert offset==len(actual)
-    report={**stats,"parent_sha":C_SHA,"bank_sha":BANK_SHA,"seconds":elapsed,"per_stage":metrics,
+    report={**stats,**gt_fields,"recurrent_tunnel":gt,"parent_sha":C_SHA,"bank_sha":BANK_SHA,"seconds":elapsed,"per_stage":metrics,
         "reference_top_id":int(reference[-1].argmax()),"weights_unchanged":all(p._version==versions[i] for i,p in params.items()),
         "training_steps":0,"candidate_accepted":False,"limitations":"Core-only causal 12-layer forward, original 48 attention and 72 FFN banks, RMSNorm, RoPE and tied vocabulary head. No GT, NRA, L6 residual, balance hooks, language head, slot or tokenizer inside C. Actual IDs supplied; reference deliberately excludes same hooks. Not full V009c behavior or J7; state trace written only for offline verification; no incremental cache."}
+    if gt:report["limitations"]="Core plus actual rank32 S126 recurrent Green Tunnel only. Other donor/route GT hooks, NRA3, L6 residual, balance, language head and slot omitted in both arms. Exact FP32 export of tunnel fields, no training or full V009c/J7 certification. External tokenizer supplies IDs; no incremental cache."
     (out/"NATIVE_CORE_REPORT.json").write_text(json.dumps(report,indent=2))
     print("NATIVE_CORE_REPORT",json.dumps(report),flush=True)
     assert stats["used_matrices"]==409 and report["weights_unchanged"]
@@ -134,4 +161,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser()
     for n in ("g05","f08","parent","c","bank","out"):p.add_argument("--"+n,type=Path,required=True)
     p.add_argument("--target",type=int,required=True)
-    a=p.parse_args();run(a.g05,a.f08,a.parent,a.c,a.bank,a.out,a.target)
+    p.add_argument("--gt",action="store_true")
+    a=p.parse_args();run(a.g05,a.f08,a.parent,a.c,a.bank,a.out,a.target,a.gt)
