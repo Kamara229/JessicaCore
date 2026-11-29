@@ -10,13 +10,16 @@
 #include "native_vocab.h"
 #include "native_language_head.h"
 #include "native_copy_head.h"
+#ifdef C3_PREFIX_CACHE
+#include "native_prefix_cache.h"
+#endif
 #ifndef C3_CONTEXT
 #define C3_CONTEXT 256
 #endif
 #if C3_CONTEXT < 256 || C3_CONTEXT > 8192
 #error C3_CONTEXT must remain within physical positional capacity
 #endif
-typedef struct {
+typedef struct C3RuntimeTag {
     C3Bank bank;
     CorePlan core;
     TunnelPlan tunnel;
@@ -27,6 +30,9 @@ typedef struct {
     C3Language language;
     C3Copy copy;
     unsigned forwards;
+#ifdef C3_PREFIX_CACHE
+    C3PrefixCache prefix;
+#endif
 } C3Runtime;
 int runtime_open(C3Runtime *r,const char *bank,const char *core,const char *gt,const char *ad,const char *legacy,const char *graph,const char *joint,const char *balance);
 int runtime_forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2]);
