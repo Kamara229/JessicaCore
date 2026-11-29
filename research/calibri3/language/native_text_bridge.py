@@ -9,7 +9,7 @@ def build(out,batch=False,context=256):
     names=("native_text_main.c","native_architecture.c","native_core.c","native_bank.c","packed_kernel.c",
       "native_tunnel.c","native_adapters.c","native_legacy.c","native_nra_project.c","native_nra_graph.c",
       "native_nra_structured.c","native_npa.c","native_nra_joint.c","native_nra_onpath.c","native_vocab.c",
-      "native_language_head.c","native_tokenizer.c")
+      "native_language_head.c","native_copy_head.c","native_tokenizer.c")
     subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp",*(["-DC3_BATCH"] if batch else []),f"-DC3_CONTEXT={context}",
         *[str(root/n) for n in names],"-lm","-lpcre2-8","-lz","-o",str(exe)],check=True)
     return exe
@@ -17,8 +17,9 @@ def build(out,batch=False,context=256):
 class TextRuntime:
     def __init__(self,exe,plans,out):
         self.exe=exe;self.plans=plans;self.out=out
-    def call(self,name,tokenizer,recipe,learned,command,request,response):
+    def call(self,name,tokenizer,recipe,learned,command,request,response,copy=None):
         args=[self.exe,*self.plans,tokenizer,recipe,learned,command,request,response]
+        if copy is not None:args.append(copy)
         start=time.perf_counter()
         p=subprocess.run([str(x.resolve()) if isinstance(x,Path) else x for x in args],
              check=True,capture_output=True,text=True)
@@ -28,13 +29,13 @@ class TextRuntime:
         assert stats["model_loads"]==stats["tokenizer_loads"]==1
         print("NATIVE_TEXT_RUN",name,json.dumps(stats),flush=True)
         return stats
-    def generate(self,name,rows,tokenizer,recipe,learned,hf,backend,mode):
+    def generate(self,name,rows,tokenizer,recipe,learned,hf,backend,mode,copy=None):
         req=self.out/(name+"_req.bin");dest=self.out/(name+"_res.bin")
         with req.open("wb") as f:
             f.write(struct.pack("<I",len(rows)))
             for r in rows:
                 b=r["q"].encode();f.write(struct.pack("<III",len(b),r["cap"],int(mode=="parallel"))+b)
-        stats=self.call(name,tokenizer,recipe,learned,"text",req,dest)
+        stats=self.call(name,tokenizer,recipe,learned,"text",req,dest,copy)
         data=dest.read_bytes();off=0
         def u32():
             nonlocal off
@@ -70,3 +71,20 @@ class TextRuntime:
         data=np.memmap(dest,mode="r",dtype="<f4",offset=4,shape=(len(prefixes),640+2*vocab))
         req.unlink()
         return data,dest,stats
+
+    def context_features(self,prefixes,tokenizer,recipe,vocab):
+        req=self.out/"TRAIN_CONTEXT_PREFIXES.bin";dest=self.out/"TRAIN_CONTEXT.bin"
+        with req.open("wb") as f:
+            f.write(struct.pack("<I",len(prefixes)))
+            for p in prefixes:f.write(struct.pack("<"+"I"*(len(p)+1),len(p),*p))
+        stats=self.call("TRAIN_context",tokenizer,recipe,"-","context",req,dest)
+        assert stats["core_forwards"]==len(prefixes) and stats["vocab"]==vocab
+        with dest.open("rb") as f:assert struct.unpack("<I",f.read(4))[0]==len(prefixes)
+        data=np.memmap(dest,mode="r",dtype="<f4",offset=4)
+        base=[];context=[];off=0
+        for p in prefixes:
+            n=640+2*vocab;base.append(data[off:off+n]);off+=n
+            context.append(data[off:off+len(p)*320].reshape(len(p),320));off+=len(p)*320
+        assert off==data.size
+        req.unlink()
+        return base,context,dest,stats
