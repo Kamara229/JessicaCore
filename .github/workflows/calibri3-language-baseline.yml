@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 native NRA3 NPA1 joint
+name: CALIBRI 3.0 integrated native onpath V009c
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -31,7 +31,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 44
+          test "$(wc -l </tmp/scope)" -eq 47
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -77,12 +77,18 @@ jobs:
           run-id: 46260077148
           path: inputs/prior
           github-token: ${{ github.token }}
-      - name: Physical native NRA3 and NPA1 joint components
-        run: python -m research.calibri3.language.native_nra_graph_test --g05 inputs/g05 --f08 inputs/f08 --parent inputs/parent --c inputs/c --bank inputs/bank --prior inputs/prior --out results/core --target ${{ matrix.target }} --joint
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-nra-joint-${{ matrix.target }}
+          run-id: 46262303390
+          path: inputs/joint
+          github-token: ${{ github.token }}
+      - name: Full physical native onpath comparison
+        run: python -m research.calibri3.language.native_onpath_test --g05 inputs/g05 --f08 inputs/f08 --parent inputs/parent --c inputs/c --bank inputs/bank --prior inputs/prior --joint inputs/joint --out results/core --target ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-native-nra-joint-${{ matrix.target }}
+          name: calibri3-native-onpath-${{ matrix.target }}
           path: results/core/
           retention-days: 30
           if-no-files-found: error
