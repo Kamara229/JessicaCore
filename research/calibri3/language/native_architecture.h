@@ -33,5 +33,6 @@ int runtime_forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint3
 int runtime_scores(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second);
 int runtime_features(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden);
 int runtime_context(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *context);
+int runtime_late(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *late);
 void runtime_close(C3Runtime *r);
 #endif
