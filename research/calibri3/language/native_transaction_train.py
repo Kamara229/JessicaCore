@@ -21,7 +21,7 @@ def same_state(a,b):
     if isinstance(a,(list,tuple)):return type(a)==type(b) and len(a)==len(b) and all(same_state(x,y) for x,y in zip(a,b))
     return a==b
 
-def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out,force_fault=False,paired=None,contrast_weight=0.,reuse_decode=False,displacement=None,model_factory=ArchitectureModel,full_coverage=False,representation_weight=0.,language_margin=0.):
+def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out,force_fault=False,paired=None,contrast_weight=0.,reuse_decode=False,displacement=None,model_factory=ArchitectureModel,full_coverage=False,representation_weight=0.,language_margin=0.,skill_rows=None,skill_required=None,core_lr_scale=1.,head_lr_scale=1.,skill_prefixes=None):
     model=model_factory(plans,recipe)
     head=copy.deepcopy(warm)
     decode_cache=StepDecodeCache(model) if reuse_decode else None
@@ -30,14 +30,15 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
     timings={"update_seconds":0.,"decode_seconds":0.,"vjp_seconds":0.,"validation_seconds":0.,"export_seconds":0.}
     cache_bytes=0
     groups=model.groups()
-    optgroups=[{"params":list(head.parameters()),"lr":1e-4}]
+    optgroups=[{"params":list(head.parameters()),"lr":1e-4*head_lr_scale}]
     for name,ps in groups.items():
-        optgroups.append({"params":ps,"lr":3e-6 if name=="embedding" else 1e-5})
+        optgroups.append({"params":ps,"lr":(3e-6 if name=="embedding" else 1e-5)*core_lr_scale})
     opt=torch.optim.AdamW(optgroups,weight_decay=0.,foreach=False)
     params=[p for group in optgroups for p in group["params"]]
     ids=[torch.tensor(p) for p in prefixes]
-    rp=[i for i in range(len(ids)) if any(samples[j][3]>=4 for j in lookup[i])]
-    lang=[i for i in range(len(ids)) if all(samples[j][3]<4 for j in lookup[i])]
+    skill_prefixes=set(skill_prefixes or ())
+    rp=[i for i in range(len(ids)) if i in skill_prefixes or any(samples[j][3]>=4 for j in lookup[i])]
+    lang=[i for i in range(len(ids)) if i not in skill_prefixes and all(samples[j][3]<4 for j in lookup[i])]
     assert len(rp)>=4 and len(lang)>=4 and len(rp)+len(lang)==len(ids)
     rng=np.random.default_rng(20270211)
     def schedule(pool,n):
@@ -63,7 +64,7 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
         started=time.perf_counter()
         def weight(j):
             w=samples[j][3]
-            return 2*w if w>=4 else w
+            return 2*w if w>=4 else (4*w if samples[j][0] in skill_prefixes else w)
         denom=sum(weight(j) for i in batch for j in lookup[i])
         opt.zero_grad(set_to_none=True)
         loss_value=0.
@@ -131,12 +132,17 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
             candidate=TextRuntime(rt.exe,cand,out)
             t=time.perf_counter()
             evaluated,ev=evaluate_modes(candidate,f"tx_{block}_{retry}",replay,tk,recipe,hp,hf,backend)
+            missed={}
+            if skill_rows is not None:
+                from .native_skill_retention import retained
+                checked,_=evaluate_modes(candidate,f"skill_{block}_{retry}",skill_rows,tk,recipe,hp,hf,backend)
+                missed=retained(checked,skill_required)
             timings["validation_seconds"]+=time.perf_counter()-t
             scores={m:totals(evaluated[m][0])["REPLAY"] for m in modes}
-            passed=all(scores[m]["exact_EOS"]==32 and scores[m]["invalid_utf8"]==0 for m in modes)
+            passed=all(scores[m]["exact_EOS"]==32 and scores[m]["invalid_utf8"]==0 for m in modes) and not any(missed.values())
             if injected:assert not passed and changed and bool(state["state"]), "fault must trigger genuine native rejection after a committed block"
             rec={"block":block,"retry":retry,"fault_injected":injected,"lrs":lrs,"losses":losses,"replay":scores,
-                 "physical_core_changed_vs_previous":changed,"replay_pass":passed,"committed":passed and changed,"eval":ev}
+                 "skill_missed":missed,"physical_core_changed_vs_previous":changed,"replay_pass":passed,"committed":passed and changed,"eval":ev}
             if passed and changed:
                 accepted+=1;accepted_plans=cand;accepted_head=hp
                 committed_prefixes.update(i for b in batches[4*block:4*(block+1)] for i in b)
