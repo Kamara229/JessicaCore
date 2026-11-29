@@ -28,7 +28,8 @@ def layer(l,h,carry,mask):
     h=h+(((.25*(a+f)+.25*b)+.125*c)+.0625*(d+e))
     if l.has_donor:
         h=h+.5*F.linear(F.linear(F.layer_norm(h,(320,)),l.donor_down).tanh(),l.donor_up)
-    carry=l.mix*carry+(1-l.mix)*F.linear(F.layer_norm(h,(320,)),l.enc).tanh()
+    enc=F.linear(F.layer_norm(h,(320,)),l.enc).tanh()
+    carry=enc if l.first else l.mix*carry+(1-l.mix)*enc
     h=h+l.gain*F.linear(carry,l.dec)
     h=h+F.linear(F.gelu(F.linear(F.layer_norm(h,(320,)),l.down)),l.up)
     return h,carry
