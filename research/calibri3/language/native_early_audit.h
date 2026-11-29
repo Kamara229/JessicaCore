@@ -12,7 +12,15 @@ static inline int early_audit_write(C3Runtime *r,size_t t,FILE *out){
     for(unsigned l=0;l<6;l++)memcpy(a+l*t*H,r->prefix.states+l*r->prefix.cap*H,t*H*sizeof(float));
     nra_project(&r->nra.projector,a,a,t);
     int rc=fwrite(a,4,12*t*H,out)!=12*t*H;
-    free(a);return rc;
+    if(rc){free(a);return rc;}
+    float *g=malloc(38*t*sizeof(float));if(!g){free(a);return 4;}
+    NraJointOutput z;
+    rc=nra_graph(&r->nra.graph,a,t,g,g+6*t,g+14*t,g+30*t);
+    if(!rc)rc=fwrite(g,4,38*t,out)!=38*t;
+    if(!rc)rc=nra_joint(&r->nra.graph,&r->nra.joint,a,t,g,&z);
+    if(!rc)rc=fwrite(g,4,38*t,out)!=38*t||fwrite(&z,sizeof z,1,out)!=1;
+    if(!rc)rc=fwrite(r->nra.applied,4,H,out)!=H;
+    free(g);free(a);return rc;
 #else
     return 3;
 #endif
