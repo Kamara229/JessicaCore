@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 exact full twelve-layer cache
+name: CALIBRI 3.0 T4096 L7 full FFN physical learning
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -27,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 89
+          test "$(wc -l </tmp/scope)" -eq 92
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -95,16 +95,16 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: calibri3-native-prefix-cache
-          run-id: 46298343473
-          path: inputs/prefix
+          name: calibri3-t4096-l6-physical-core
+          run-id: 46297489702
+          path: inputs/l6
           github-token: ${{ github.token }}
-      - name: Exact full-cache reuse and NRA invalidation benchmark
-        run: python -m research.calibri3.language.native_full_cache_test --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --prefix inputs/prefix --out results/core
+      - name: Matched full FFN and scale-field compact learning
+        run: python -m research.calibri3.language.native_full_ffn_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --l6 inputs/l6 --out results/core
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-native-full-cache
+          name: calibri3-t4096-l7-full-ffn
           path: results/core/
           retention-days: 30
           if-no-files-found: error
