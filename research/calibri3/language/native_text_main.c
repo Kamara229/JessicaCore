@@ -2,6 +2,7 @@
  * Text requests never contain target tokens. Feature requests contain only
  * causal prefixes, no future tokens beyond those prefixes. */
 #include "native_architecture.h"
+#include "native_early_audit.h"
 #include "native_tokenizer.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,7 +29,8 @@ int main(int argc,char **argv){
     if(argc==16&&strcmp(argv[15],"-")&&copy_open(&r->copy,argv[15],vocab))return 25;
     int contextual=!strcmp(argv[12],"context");
     int late=!strcmp(argv[12],"late");
-    int tail7=!strcmp(argv[12],"tail7");
+    int early=!strcmp(argv[12],"early6");
+    int tail7=early||!strcmp(argv[12],"tail7");
     int tail=tail7||!strcmp(argv[12],"tail11");
     int feature=tail||contextual||late||!strcmp(argv[12],"features");
     if(!feature&&strcmp(argv[12],"text"))return 8;
@@ -51,6 +53,7 @@ int main(int argc,char **argv){
             if(fwrite(h,4,640,out)!=640||fwrite(a,4,vocab,out)!=vocab||fwrite(b,4,vocab,out)!=vocab)return 16;
             if(contextual&&fwrite(context,4,t*320,out)!=t*320)return 27;
             if(tail&&fwrite(trace,4,t*(H+GT_RANK),out)!=t*(H+GT_RANK))return 31;
+            if(early&&early_audit_write(r,t,out))return 32;
             if(late&&fwrite(trace,4,C3_LATE_WIDTH,out)!=C3_LATE_WIDTH)return 29;
             continue;
         }
