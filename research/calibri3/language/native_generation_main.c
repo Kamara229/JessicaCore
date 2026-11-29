@@ -14,9 +14,10 @@ static long peak(void){
     fclose(f);return v;
 }
 int main(int argc,char **argv){
-    if(argc!=11)return 1;
+    if(argc!=11&&argc!=12)return 1;
     C3Runtime *r=malloc(sizeof *r);if(!r)return 2;
     if(runtime_open(r,argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7],argv[8]))return 3;
+    if(argc==12&&vocab_open(&r->vocab,argv[11]))return 14;
     FILE *f=fopen(argv[9],"rb"),*out=fopen(argv[10],"wb");if(!f||!out)return 4;
     char magic[4];uint32_t count;
     if(fread(magic,1,4,f)!=4||memcmp(magic,"C3RQ",4)||fread(&count,4,1,f)!=1||count<1||count>1024)return 5;
@@ -27,7 +28,7 @@ int main(int argc,char **argv){
         if(fread(head,4,3,f)!=3)return 7;
         uint32_t t=head[0],cap=head[1],mode=head[2];
         if(t<2||cap<1||cap>64||t>C3_CONTEXT-cap||mode>1||fread(ids,4,t,f)!=t)return 8;
-        for(unsigned j=0;j<t;j++)if(ids[j]>=C3_VOCAB)return 9;
+        for(unsigned j=0;j<t;j++)if(ids[j]>=C3_VOCAB+r->vocab.count)return 9;
         while(n<cap){
             uint32_t top[2]={0,0};
             if(runtime_forward(r,ids,t+n,mode,top))return 10;
