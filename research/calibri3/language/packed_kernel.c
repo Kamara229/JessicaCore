@@ -51,3 +51,34 @@ int gemv(const uint8_t *p,size_t n,const float *c,const float *s,
     }
     free(lut);return 0;
 }
+
+/* Eight-position LUT tile, same accumulation order as gemv per position.
+ * Decode each packed group once per tile; vectorize across positions rather
+ * than reassociate the dot product. No dense weight reconstruction. */
+int gemm8(const uint8_t *p,size_t n,const float *c,const float *s,
+          size_t rows,size_t cols,unsigned bits,const float *x,float *y,size_t t){
+    if(bits<1||bits>5||cols%8||!t||n!=(rows*(cols/8)*bits+7)/8)return 1;
+    size_t groups=cols/8,k=1u<<bits;
+    float *lut=malloc(groups*k*8*sizeof(float));if(!lut)return 2;
+    for(size_t start=0;start<t;start+=8){
+        unsigned count=t-start<8?(unsigned)(t-start):8;
+        for(size_t g=0;g<groups;g++)for(size_t j=0;j<k;j++){
+            float *v=lut+(g*k+j)*8;
+            for(unsigned a=0;a<8;a++){
+                float z=0;
+                if(a<count)for(size_t d=0;d<8;d++)z+=x[(start+a)*cols+g*8+d]*c[j*8+d];
+                v[a]=z;
+            }
+        }
+        #pragma omp parallel for schedule(static) num_threads(2)
+        for(size_t r=0;r<rows;r++){
+            float z[8]={0};
+            for(size_t g=0;g<groups;g++){
+                const float *v=lut+(g*k+code_at(p,n,r*groups+g,bits))*8;
+                for(unsigned a=0;a<8;a++)z[a]+=v[a];
+            }
+            for(unsigned a=0;a<count;a++)y[(start+a)*rows+r]=z[a]*s[r];
+        }
+    }
+    free(lut);return 0;
+}
