@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 T4096 L5 calibrated transfer
+name: CALIBRI 3.0 T4096 L6 physical compact core learning
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -10,7 +10,7 @@ jobs:
   native_core:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'research/calibri3-language-baseline-20261129'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       PYTHONPATH: .:research:research/calibri
       OMP_NUM_THREADS: '2'
@@ -27,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 79
+          test "$(wc -l </tmp/scope)" -eq 83
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -95,16 +95,16 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: calibri3-t4096-l3-contextual
-          run-id: 46279159965
-          path: inputs/l3
+          name: calibri3-t4096-l5-calibrated
+          run-id: 46290591342
+          path: inputs/l5
           github-token: ${{ github.token }}
-      - name: Calibrated lexical transfer and protected replay
-        run: python -m research.calibri3.language.native_calibrated_language_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --l3 inputs/l3 --out results/core
+      - name: Matched physical L12 compact codebook and GT training
+        run: python -m research.calibri3.language.native_late_language_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --l5 inputs/l5 --out results/core
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-t4096-l5-calibrated
+          name: calibri3-t4096-l6-physical-core
           path: results/core/
           retention-days: 30
           if-no-files-found: error
