@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 T4096 L2 split-slot language
+name: CALIBRI 3.0 T4096 L3 contextual language
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -27,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 69
+          test "$(wc -l </tmp/scope)" -eq 73
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -95,16 +95,16 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: calibri3-t4096-native-language-pilot
-          run-id: 46267432619
-          path: inputs/l1
+          name: calibri3-t4096-l2-split-slot
+          run-id: 46274427149
+          path: inputs/l2
           github-token: ${{ github.token }}
-      - name: Actual native split-slot language training and full corpus evaluation
-        run: python -m research.calibri3.language.native_split_language_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --l1 inputs/l1 --out results/core
+      - name: Actual native contextual lexical attention and full corpus evaluation
+        run: python -m research.calibri3.language.native_context_language_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --l2 inputs/l2 --out results/core
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-t4096-l2-split-slot
+          name: calibri3-t4096-l3-contextual
           path: results/core/
           retention-days: 30
           if-no-files-found: error
