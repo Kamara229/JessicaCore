@@ -1,0 +1,98 @@
+"""Research-only transactions: verify actual native generation on the proposed
+physical files, otherwise restore parameters AND AdamW state. Never use heldout
+language labels to select a checkpoint. Accepted means replay-safe locally,
+not model promotion or complete J7."""
+import copy,hashlib,shutil,time
+import numpy as np
+import torch
+from torch.nn import functional as F
+from .native_architecture_model import ArchitectureModel
+from .native_text_bridge import TextRuntime
+from .native_training_evaluation import evaluate_modes
+from .native_language_pilot import totals
+
+def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out):
+    model=ArchitectureModel(plans,recipe)
+    head=copy.deepcopy(warm)
+    groups=model.groups()
+    optgroups=[{"params":list(head.parameters()),"lr":1e-4}]
+    for name,ps in groups.items():
+        optgroups.append({"params":ps,"lr":3e-6 if name=="embedding" else 1e-5})
+    opt=torch.optim.AdamW(optgroups,weight_decay=0.,foreach=False)
+    params=[p for group in optgroups for p in group["params"]]
+    ids=[torch.tensor(p) for p in prefixes]
+    rp=[i for i in range(len(ids)) if any(samples[j][3]>=4 for j in lookup[i])]
+    lang=[i for i in range(len(ids)) if all(samples[j][3]<4 for j in lookup[i])]
+    assert len(rp)>=4 and len(lang)>=4 and len(rp)+len(lang)==len(ids)
+    rng=np.random.default_rng(20270211)
+    def schedule(pool,n):
+        a=[]
+        while len(a)<n:a.extend(rng.permutation(pool).tolist())
+        return a[:n]
+    # Each step sees 4 protected and 4 language prefixes, length sorted
+    # inside each microbatch; retry identical examples.
+    r=schedule(rp,64);l=schedule(lang,64)
+    batches=[r[i:i+4]+l[i:i+4] for i in range(0,64,4)]
+    def update(batch):
+        def weight(j):
+            w=samples[j][3]
+            return 2*w if w>=4 else w
+        denom=sum(weight(j) for i in batch for j in lookup[i])
+        opt.zero_grad(set_to_none=True)
+        loss_value=0.
+        for part in (batch[:4],batch[4:]):
+            part=sorted(part,key=lambda i:len(ids[i]))
+            h,z=model.batch_forward([ids[i] for i in part]);z=head(h,z)
+            terms=[]
+            for pos,i in enumerate(part):
+                for j in lookup[i]:
+                    _,s,k,w=samples[j];v=z[pos,s];y=torch.tensor([k])
+                    ce=F.cross_entropy(v[None],y)
+                    rival=v.scatter(0,y,-torch.inf).amax()
+                    terms.append((ce+float(w>=4)*F.relu(3.+rival-v[k]))*weight(j))
+            loss=torch.stack(terms).sum()/denom
+            assert torch.isfinite(loss);loss.backward();loss_value+=float(loss.detach())
+        assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in params)
+        torch.nn.utils.clip_grad_norm_(params,5.,error_if_nonfinite=True);opt.step()
+        return loss_value
+    accepted_plans=list(plans);accepted_head=warm_path
+    logs=[];accepted=0;rolled_back=0;start=time.perf_counter()
+    modes=("sequential","parallel")
+    for block in range(4):
+        before=[p.detach().clone() for p in params];state=copy.deepcopy(opt.state_dict())
+        base_lrs=[g["lr"] for g in opt.param_groups]
+        reference_hashes=[sha(p) for p in [*accepted_plans,accepted_head]]
+        for retry in range(3):
+            lrs=[lr*(.25**retry) for lr in base_lrs]
+            for g,lr in zip(opt.param_groups,lrs):g["lr"]=lr
+            losses=[update(b) for b in batches[4*block:4*(block+1)]]
+            proposal=out/f"proposal_{block}_{retry}";proposal.mkdir()
+            cand,physical=model.export(plans,proposal,require_changes=False)
+            hp=proposal/"HEAD.bin";head.save(hp)
+            changed=any(sha(a)!=sha(b) for a,b in zip(cand,accepted_plans))
+            candidate=TextRuntime(rt.exe,cand,out)
+            evaluated,ev=evaluate_modes(candidate,f"tx_{block}_{retry}",replay,tk,recipe,hp,hf,backend)
+            scores={m:totals(evaluated[m][0])["REPLAY"] for m in modes}
+            passed=all(scores[m]["exact_EOS"]==32 and scores[m]["invalid_utf8"]==0 for m in modes)
+            rec={"block":block,"retry":retry,"lrs":lrs,"losses":losses,"replay":scores,
+                 "physical_core_changed_vs_previous":changed,"replay_pass":passed,"committed":passed and changed,"eval":ev}
+            if passed and changed:
+                accepted+=1;accepted_plans=cand;accepted_head=hp
+                rec["committed_plan_shas"]=[sha(p) for p in cand];rec["head_sha"]=sha(hp)
+                logs.append(rec);print("TX_ATTEMPT",rec,flush=True)
+                break
+            with torch.no_grad():
+                for p,b in zip(params,before):p.copy_(b)
+            opt.load_state_dict(copy.deepcopy(state));opt.zero_grad(set_to_none=True)
+            assert all(torch.equal(p,b) for p,b in zip(params,before))
+            assert [sha(p) for p in [*accepted_plans,accepted_head]]==reference_hashes
+            shutil.rmtree(proposal)
+            rolled_back+=1;rec["rollback_verified"]=True
+            logs.append(rec);print("TX_ATTEMPT",rec,flush=True)
+        else:
+            # If no acceptable proposal, shrink future LR and continue with
+            # next TRAIN block from the last committed parameters.
+            for g,lr in zip(opt.param_groups,base_lrs):g["lr"]=lr*.25
+    return accepted_plans,accepted_head,{"accepted_blocks":accepted,"rolled_back_attempts":rolled_back,"attempts":logs,"seconds":time.perf_counter()-start,"trainable_scalars":sum(p.numel() for p in params)}

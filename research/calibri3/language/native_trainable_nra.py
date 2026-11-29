@@ -45,13 +45,13 @@ class PhysicalNRA:
         r={name:list(m.parameters()) for name,m in self.modules.items()}
         r["gates_balance"]=[self.model.nra.gates,self.model.nra.balance_logit]
         return r
-    def save(self,paths):
+    def save(self,paths,require_changes=True):
         b=self.blobs()
         counts={}
         for name,old,new,path in zip(("graph_plan","joint_plan","balance"),self.raw,b,paths):
             assert len(old)==len(new)
             counts[name]=int(np.count_nonzero(np.frombuffer(old,dtype="<u4")!=np.frombuffer(new,dtype="<u4")))
-            assert counts[name]>0
+            assert not require_changes or counts[name]>0
             path.write_bytes(new)
         planner=self.modules["planner"]
         offset=self.modules["structure"].end

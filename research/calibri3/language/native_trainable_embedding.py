@@ -44,7 +44,7 @@ class TiedEmbedding(nn.Module):
         new=ste((total/self.counts).float())
         return old,torch.where(self.patch_mask,self.patch,new)
     @torch.no_grad()
-    def save(self,path):
+    def save(self,path,require_changes=True):
         m=self.matrix;raw=bytearray(self.raw);allowed=np.zeros(len(raw),dtype=bool);counts={}
         for name,offset,v in (("centers",m.center_offset,m.centers),("scales",m.scale_offset,m.actual_scales())):
             b=v.detach().cpu().numpy().astype("<f2").tobytes()
@@ -52,6 +52,6 @@ class TiedEmbedding(nn.Module):
             counts[name]=int(np.count_nonzero(np.frombuffer(b,dtype="<u2")!=np.frombuffer(self.raw[offset:offset+len(b)],dtype="<u2")))
             allowed[offset:offset+len(b)]=True;raw[offset:offset+len(b)]=b
         diff=np.frombuffer(raw,dtype=np.uint8)!=np.frombuffer(self.raw,dtype=np.uint8)
-        assert not np.any(diff&~allowed) and len(raw)==len(self.raw) and all(n>0 for n in counts.values())
+        assert not np.any(diff&~allowed) and len(raw)==len(self.raw) and (not require_changes or all(n>0 for n in counts.values()))
         path.write_bytes(raw)
         return {"changed_fields":counts,"changed_bytes":int(diff.sum()),"bank_bytes":len(raw),"matrix_id":self.matrix_id,"other_matrices_unchanged":True}

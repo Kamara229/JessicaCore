@@ -45,18 +45,18 @@ class ArchitectureModel(JointCoreModel):
         x=FullBatchModel.batch_features(self,h,[len(i) for i in ids],tokens.device)
         return x,self.read(x,old,new)
     @torch.no_grad()
-    def export(self,plans,out):
+    def export(self,plans,out,require_changes=True):
         core=out/"CORE_ONLY_TEMP.c3pk";embed=out/"EMBED_ONLY_TEMP.c3pk"
-        cr=super().save(core);er=self.tied.save(embed)
+        cr=super().save(core,require_changes);er=self.tied.save(embed,require_changes)
         r=records(self.raw)[self.tied.matrix_id];a,b=r[4],r[6]
         cb=bytearray(core.read_bytes());eb=embed.read_bytes()
         assert cb[a:b]==self.raw[a:b] and eb[:a]==self.raw[:a] and eb[b:]==self.raw[b:]
         cb[a:b]=eb[a:b]
         bank=out/"ARCHITECTURE_CANDIDATE.c3pk";bank.write_bytes(cb)
         core.unlink();embed.unlink()
-        gt=out/"GT_CANDIDATE.bin";gr=self.gt.save(gt)
+        gt=out/"GT_CANDIDATE.bin";gr=self.gt.save(gt,require_changes)
         nra=[out/n for n in ("NRA_GRAPH_CANDIDATE.bin","NRA_JOINT_CANDIDATE.bin","NRA_BALANCE_CANDIDATE.bin")]
-        nr=self.physical_nra.save(nra)
+        nr=self.physical_nra.save(nra,require_changes)
         # Report per-export guards in context, rather than misleading
         # standalone component claims that the final bank is unchanged.
         cr.pop("outside_core_fields_unchanged");er.pop("other_matrices_unchanged");nr.pop("matrix_bank_unchanged")

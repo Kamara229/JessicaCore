@@ -15,7 +15,7 @@ class JointCoreModel(FullModel):
         assert not set(ids)&{i for l in self.layers for i in l.ff_ids}
         assert len([p for p in self.parameters() if p.requires_grad])==816
     @torch.no_grad()
-    def save(self,path):
+    def save(self,path,require_changes=True):
         raw=bytearray(self.raw);allowed=np.zeros(len(raw),dtype=bool);counts=[];families=[]
         for l in self.layers:
             n=0;f=[0,0]
@@ -28,6 +28,6 @@ class JointCoreModel(FullModel):
                     allowed[offset:offset+len(b)]=True;raw[offset:offset+len(b)]=b
             counts.append(n);families.append(f)
         diff=np.frombuffer(raw,dtype=np.uint8)!=np.frombuffer(self.raw,dtype=np.uint8)
-        assert not np.any(diff&~allowed) and len(raw)==len(self.raw) and all(n>0 for f in families for n in f)
+        assert not np.any(diff&~allowed) and len(raw)==len(self.raw) and (not require_changes or all(n>0 for f in families for n in f))
         path.write_bytes(raw)
         return {"changed_core_fields_L1_L12":counts,"changed_FFN_attention_by_layer":families,"changed_bytes":int(diff.sum()),"bank_bytes":len(raw),"outside_core_fields_unchanged":True}

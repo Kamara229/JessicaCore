@@ -26,7 +26,7 @@ class TrainableTunnel(nn.Module):
             carry=mix*carry+(1-mix)*enc
         return h+self.gates[layer].tanh()*F.linear(carry,self.decoder),carry
     @torch.no_grad()
-    def save(self,path):
+    def save(self,path,require_changes=True):
         v=torch.cat((self.encoder.reshape(-1),self.decoder.reshape(-1),self.gates,self.first_mix,self.mix_logits))
         assert torch.isfinite(v).all()
         b=v.detach().cpu().numpy().astype("<f4").tobytes()
@@ -35,7 +35,7 @@ class TrainableTunnel(nn.Module):
         diff=a!=z
         assert not diff[20492]
         counts={"encoder":int(diff[:10240].sum()),"decoder":int(diff[10240:20480].sum()),"gates":int(diff[20480:20492].sum()),"mix_logits":int(diff[20493:].sum())}
-        assert all(n>0 for n in counts.values())
+        assert not require_changes or all(n>0 for n in counts.values())
         path.write_bytes(b)
         return {"changed_fields":counts,"plan_bytes":len(b),"unused_first_mix_unchanged":True}
 
