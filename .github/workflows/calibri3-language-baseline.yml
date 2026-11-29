@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 integrated native onpath V009c
+name: CALIBRI 3.0 native resident generation
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [64, 128, 256]
+        mode: [sequential, parallel]
     env:
       PYTHONPATH: .:research:research/calibri
       OMP_NUM_THREADS: '2'
@@ -31,7 +31,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 47
+          test "$(wc -l </tmp/scope)" -eq 51
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -73,22 +73,28 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: calibri3-native-legacy-${{ matrix.target }}
+          name: calibri3-native-legacy-64
           run-id: 46260077148
           path: inputs/prior
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: calibri3-native-nra-joint-${{ matrix.target }}
-          run-id: 46262303390
-          path: inputs/joint
+          name: calibri3-native-onpath-64
+          run-id: 46262831395
+          path: inputs/onpath
           github-token: ${{ github.token }}
-      - name: Full physical native onpath comparison
-        run: python -m research.calibri3.language.native_onpath_test --g05 inputs/g05 --f08 inputs/f08 --parent inputs/parent --c inputs/c --bank inputs/bank --prior inputs/prior --joint inputs/joint --out results/core --target ${{ matrix.target }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-packed-1024
+          run-id: 46256900565
+          path: inputs/replay
+          github-token: ${{ github.token }}
+      - name: Resident native generation and protected replay
+        run: python -m research.calibri3.language.native_generation_test --g05 inputs/g05 --f08 inputs/f08 --parent inputs/parent --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --replay inputs/replay --out results/core --mode ${{ matrix.mode }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-native-onpath-${{ matrix.target }}
+          name: calibri3-native-generation-${{ matrix.mode }}
           path: results/core/
           retention-days: 30
           if-no-files-found: error
