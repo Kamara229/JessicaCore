@@ -66,7 +66,7 @@ def ref_core(model,p,parts,eps,after_layer=None):
     return [s.reshape(-1).numpy() for s in states]+[logits.reshape(-1).numpy()]
 
 @torch.no_grad()
-def run(g05,f08,parent,c,bank,out,target,gt=False,adapters=False):
+def run(g05,f08,parent,c,bank,out,target,gt=False,adapters=False,legacy=False):
     torch.set_num_threads(2);torch.manual_seed(20270208)
     out.mkdir(parents=True,exist_ok=False)
     restored,l6,slot,balance,tok,raw,bpp=load_parent(g05,f08,parent)
@@ -107,7 +107,13 @@ def run(g05,f08,parent,c,bank,out,target,gt=False,adapters=False):
     input_path=out/"INPUT_IDS.bin";input_path.write_bytes(struct.pack("<"+"I"*(len(p)+1),len(p),*p))
     reference=ref_core(model,p,parts,eps)
     assert not adapters or gt
+    assert not legacy or (gt and adapters)
     gt_fields={};extra_sources=[];extra_args=[];extra_flags=[]
+    legacy_fields={};donors={}
+    if legacy:
+        from .native_legacy_export import export_legacy
+        legacy_path=out/'LEGACY_PLAN.bin'
+        donors,legacy_fields=export_legacy(st,legacy_path)
     if gt:
         full=st[3]
         assert (full.width,full.depth,full.rank)==(320,12,32)
@@ -118,16 +124,27 @@ def run(g05,f08,parent,c,bank,out,target,gt=False,adapters=False):
         gt_path.write_bytes(b"".join(w.detach().cpu().numpy().astype("<f4").tobytes() for w in weights))
         assert gt_path.stat().st_size==4*(2*32*320+24)
         def after(i,h):
+            if legacy and i in donors:h=h+donors[i](h)
             h=full._layer_hook(i)(None,None,h)
+            if legacy:h=expansion._layer_hook(i)(None,None,h)
             if adapters and i==5:h=h+balance.bounded(h,l6(h)-h,0)
             return h
         full._begin(None,None)
-        with full.scope(True):
+        expansion=st[4];bridge=st[2]
+        from contextlib import nullcontext
+        from research.calibri2.fusion_growth.f21_native_cpu_integration import prompt_features
+        with full.scope(True),(bridge.prompt_scope('S93',prompt_features(tok,q)) if legacy else nullcontext()):
+            if legacy:
+                expansion._begin(None,None);expansion._active=True
             try:
                 extended=ref_core(model,p,parts,eps,after)
                 full._end(None,None,extended[-1])
                 assert full.last_forward_coverage==tuple(range(12))
-            finally:full._carry=None
+                if legacy:assert expansion._visited==list(range(12))
+            finally:
+                full._carry=None
+                if legacy:
+                    expansion._active=False;expansion._visited=[]
         gt_fields={"tunnel_rank":32,"tunnel_coverage":list(full.last_forward_coverage),
                    "tunnel_plan_bytes":gt_path.stat().st_size,
                    "tunnel_carry_bytes":target*32*4,
@@ -160,6 +177,9 @@ def run(g05,f08,parent,c,bank,out,target,gt=False,adapters=False):
         gt_fields["adapter_plan_bytes"]=ad_path.stat().st_size
         gt_fields["parallel_slots"]=2
         extra_sources.append("native_adapters.c");extra_flags.append("-DC3_ADAPTERS");extra_args.append(ad_path)
+    if legacy:
+        gt_fields.update(legacy_fields)
+        extra_sources.append("native_legacy.c");extra_flags.append("-DC3_LEGACY");extra_args.append(legacy_path)
     root=Path(__file__).parent;exe=out/"native_core"
     subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp",*extra_flags,
         *[str(root/n) for n in ("native_core_main.c","native_core.c","native_bank.c","packed_kernel.c",*extra_sources)],"-lm","-o",str(exe)],check=True)
@@ -187,6 +207,7 @@ def run(g05,f08,parent,c,bank,out,target,gt=False,adapters=False):
     if adapters:
         report["reference_slot2_top_id"]=int(reference[14].argmax())
         report["limitations"]="Native core + S126 recurrent GT + bounded L6 residual + learned rank4 head + rank8 slot2. Actual FP16 adapter sidecar, identical isolated reference. Other GT donor/route hooks, NRA3, its balance cap and native tokenizer absent. No full V009c or J7 certification. Two native full-vocab score vectors from one prefill, not autoregressive generation."
+    if legacy:report["limitations"]="Native S93 core, original S87 donor blocks, rank32 GT, active48 S132 expansion, L6 cap, learned head and two slots. Verified zero S111 bridge, no NRA3 or its cap, native tokenizer absent. Exact FP32 legacy export of fixed/learned active fields increases package size; final bpp not certified. Isolated reference, no full V009c/J7 or autoregressive generation."
     (out/"NATIVE_CORE_REPORT.json").write_text(json.dumps(report,indent=2))
     print("NATIVE_CORE_REPORT",json.dumps(report),flush=True)
     assert stats["used_matrices"]==409 and report["weights_unchanged"]
@@ -200,4 +221,5 @@ if __name__=="__main__":
     p.add_argument("--target",type=int,required=True)
     p.add_argument("--gt",action="store_true")
     p.add_argument("--adapters",action="store_true")
-    a=p.parse_args();run(a.g05,a.f08,a.parent,a.c,a.bank,a.out,a.target,a.gt,a.adapters)
+    p.add_argument("--legacy",action="store_true")
+    a=p.parse_args();run(a.g05,a.f08,a.parent,a.c,a.bank,a.out,a.target,a.gt,a.adapters,a.legacy)
