@@ -21,7 +21,7 @@ def same_state(a,b):
     if isinstance(a,(list,tuple)):return type(a)==type(b) and len(a)==len(b) and all(same_state(x,y) for x,y in zip(a,b))
     return a==b
 
-def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out,force_fault=False,paired=None,contrast_weight=0.,reuse_decode=False,displacement=None,model_factory=ArchitectureModel,full_coverage=False):
+def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out,force_fault=False,paired=None,contrast_weight=0.,reuse_decode=False,displacement=None,model_factory=ArchitectureModel,full_coverage=False,representation_weight=0.,language_margin=0.):
     model=model_factory(plans,recipe)
     head=copy.deepcopy(warm)
     decode_cache=StepDecodeCache(model) if reuse_decode else None
@@ -78,8 +78,11 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
                     _,s,k,w=samples[j];v=z[pos,s];y=torch.tensor([k])
                     ce=F.cross_entropy(v[None],y)
                     rival=v.scatter(0,y,-torch.inf).amax()
-                    terms.append((ce+float(w>=4)*F.relu(3.+rival-v[k]))*weight(j))
+                    terms.append((ce+(1. if w>=4 else language_margin)*F.relu((3. if w>=4 else 2.)+rival-v[k]))*weight(j))
             loss=torch.stack(terms).sum()/denom
+            if part_index==1 and representation_weight:
+                from .native_representation_separation import separation_loss
+                loss=loss+representation_weight*separation_loss(h,part,lookup,samples)
             if ps is not None and part_index==1 and contrast_weight:
                 pos={i:j for j,i in enumerate(part)}
                 margins=[]
@@ -159,4 +162,4 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
         faults=[r for r in logs if r["fault_injected"]]
         assert len(faults)==1 and faults[0]["rollback_verified"] and faults[0]["optimizer_state_exact"]
         assert any(r["block"]==1 and r["retry"]>0 and r["committed"] for r in logs),"retry did not recover"
-    return accepted_plans,accepted_head,{"scheduled_blocks":blocks,"committed_prefixes":len(committed_prefixes),"committed_language_prefixes":len(committed_prefixes.intersection(lang)),"language_prefixes":len(lang),"committed_replay_prefixes":len(committed_prefixes.intersection(rp)),"replay_prefixes":len(rp),"fault_test":force_fault,"displacement":displacement,"displacement_summary":monitor.summary() if monitor else None,"displacement_records":monitor.records if monitor else None,"decode_reuse":reuse_decode,"cache_bytes":cache_bytes,"timings":timings,"accepted_blocks":accepted,"rolled_back_attempts":rolled_back,"attempts":logs,"seconds":time.perf_counter()-start,"trainable_scalars":sum(p.numel() for p in params)}
+    return accepted_plans,accepted_head,{"scheduled_blocks":blocks,"representation_weight":representation_weight,"language_margin":language_margin,"committed_prefixes":len(committed_prefixes),"committed_language_prefixes":len(committed_prefixes.intersection(lang)),"language_prefixes":len(lang),"committed_replay_prefixes":len(committed_prefixes.intersection(rp)),"replay_prefixes":len(rp),"fault_test":force_fault,"displacement":displacement,"displacement_summary":monitor.summary() if monitor else None,"displacement_records":monitor.records if monitor else None,"decode_reuse":reuse_decode,"cache_bytes":cache_bytes,"timings":timings,"accepted_blocks":accepted,"rolled_back_attempts":rolled_back,"attempts":logs,"seconds":time.perf_counter()-start,"trainable_scalars":sum(p.numel() for p in params)}
