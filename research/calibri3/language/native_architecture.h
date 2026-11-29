@@ -12,6 +12,9 @@
 #include "native_copy_head.h"
 #ifdef C3_PREFIX_CACHE
 #include "native_prefix_cache.h"
+#ifdef C3_FULL_CACHE
+#include "native_upper_cache.h"
+#endif
 #endif
 #ifndef C3_CONTEXT
 #define C3_CONTEXT 256
@@ -32,6 +35,9 @@ typedef struct C3RuntimeTag {
     unsigned forwards;
 #ifdef C3_PREFIX_CACHE
     C3PrefixCache prefix;
+#ifdef C3_FULL_CACHE
+    C3UpperCache upper;
+#endif
 #endif
 } C3Runtime;
 int runtime_open(C3Runtime *r,const char *bank,const char *core,const char *gt,const char *ad,const char *legacy,const char *graph,const char *joint,const char *balance);
