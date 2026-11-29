@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 T4096 L4 normalized contextual mixture
+name: CALIBRI 3.0 T4096 L5 calibrated transfer
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -27,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 76
+          test "$(wc -l </tmp/scope)" -eq 79
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -99,11 +99,12 @@ jobs:
           run-id: 46279159965
           path: inputs/l3
           github-token: ${{ github.token }}
-      - name: Actual normalized pointer mixture training and expanded language evaluation
-        run: python -m research.calibri3.language.native_mixture_language_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --l3 inputs/l3 --out results/core
+      - name: Calibrated lexical transfer and protected replay
+        run: python -m research.calibri3.language.native_calibrated_language_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --l3 inputs/l3 --out results/core
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-t4096-l4-mixture
+          name: calibri3-t4096-l5-calibrated
+          path: results/core/
           retention-days: 30
           if-no-files-found: error
