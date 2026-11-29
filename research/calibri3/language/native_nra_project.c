@@ -27,6 +27,13 @@ void nra_project(const NraProjector *p,const float *early,float *out,size_t t){
             nra_linear(p->down,0,x,z,320,8);
             for(unsigned j=0;j<8;j++)z[j]=nra_gelu(z[j]);
             nra_linear(p->up,0,z,y,8,320);
+            for(unsigned bank=0;bank<2;bank++){
+                float v[16],extra[320];
+                nra_linear(p->extra_down[bank],0,z,v,8,16);
+                for(unsigned j=0;j<16;j++)v[j]=nra_gelu(v[j]);
+                nra_linear(p->extra_up[bank],0,v,extra,16,320);
+                for(unsigned j=0;j<320;j++)y[j]+=extra[j];
+            }
             for(unsigned j=0;j<320;j++)out[((slot+6)*t+i)*320+j]=early[(5*t+i)*320+j]+.05f*tanhf(p->gain[slot])*y[j];
         }
     }
