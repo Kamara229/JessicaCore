@@ -6,6 +6,8 @@
 #include <stddef.h>
 typedef struct {
     float down[8*320],up[320*8],mix[6*6],gain[6];
+    /* G03 and G05 actual parallel rank16 projections on the rank8 up input. */
+    float extra_down[2][16*8],extra_up[2][320*16];
 } NraProjector;
 typedef struct {
     float router[4*12],project[24*320],combine[32*96];
