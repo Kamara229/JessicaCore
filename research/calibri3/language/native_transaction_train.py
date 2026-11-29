@@ -19,7 +19,7 @@ def same_state(a,b):
     if isinstance(a,(list,tuple)):return type(a)==type(b) and len(a)==len(b) and all(same_state(x,y) for x,y in zip(a,b))
     return a==b
 
-def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out,force_fault=False):
+def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out,force_fault=False,paired=None,contrast_weight=0.):
     model=ArchitectureModel(plans,recipe)
     head=copy.deepcopy(warm)
     groups=model.groups()
@@ -41,14 +41,19 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
     # inside each microbatch; retry identical examples.
     r=schedule(rp,64);l=schedule(lang,64)
     batches=[r[i:i+4]+l[i:i+4] for i in range(0,64,4)]
-    def update(batch):
+    pair_batches=None
+    if paired is not None:
+        order=schedule(list(range(len(paired))),32)
+        pair_batches=[[paired[k] for k in order[i:i+2]] for i in range(0,32,2)]
+        batches=[b[:4]+[i for a,c,_,_ in ps for i in (a,c)] for b,ps in zip(batches,pair_batches)]
+    def update(batch,ps=None):
         def weight(j):
             w=samples[j][3]
             return 2*w if w>=4 else w
         denom=sum(weight(j) for i in batch for j in lookup[i])
         opt.zero_grad(set_to_none=True)
         loss_value=0.
-        for part in (batch[:4],batch[4:]):
+        for part_index,part in enumerate((batch[:4],batch[4:])):
             part=sorted(part,key=lambda i:len(ids[i]))
             h,z=model.batch_forward([ids[i] for i in part]);z=head(h,z)
             terms=[]
@@ -59,6 +64,13 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
                     rival=v.scatter(0,y,-torch.inf).amax()
                     terms.append((ce+float(w>=4)*F.relu(3.+rival-v[k]))*weight(j))
             loss=torch.stack(terms).sum()/denom
+            if ps is not None and part_index==1 and contrast_weight:
+                pos={i:j for j,i in enumerate(part)}
+                margins=[]
+                for a,b,x,y in ps:
+                    za,zb=z[pos[a],0],z[pos[b],0]
+                    margins.extend((F.relu(2.+za[y]-za[x]),F.relu(2.+zb[x]-zb[y])))
+                loss=loss+contrast_weight*torch.stack(margins).mean()
             assert torch.isfinite(loss);loss.backward();loss_value+=float(loss.detach())
         assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in params)
         torch.nn.utils.clip_grad_norm_(params,5.,error_if_nonfinite=True);opt.step()
@@ -73,7 +85,7 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
         for retry in range(3):
             lrs=[lr*(.25**retry) for lr in base_lrs]
             for g,lr in zip(opt.param_groups,lrs):g["lr"]=lr
-            losses=[update(b) for b in batches[4*block:4*(block+1)]]
+            losses=[update(batches[j],None if pair_batches is None else pair_batches[j]) for j in range(4*block,4*(block+1))]
             injected=force_fault and block==1 and retry==0
             if injected:
                 # Deliberately corrupt the research-only proposal after real
