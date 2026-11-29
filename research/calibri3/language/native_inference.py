@@ -10,6 +10,7 @@ from research.calibri_nra3.s119q2i1_real43m_ru_language_head_joint_training impo
 from calibri2.s160 import real_parallel_slots_j7 as s160
 from v176.operators import clear
 
+@contextmanager
 def inference_early_intervention(model, adapter, *, contextual=True,
                                    view_mapping=PLACEHOLDER_MAPPING):
     """Temporary original decoder hook; one complete forward, never replay.
