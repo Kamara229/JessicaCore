@@ -1,0 +1,72 @@
+/* Native end-to-end text generation and offline TRAIN feature extraction.
+ * Text requests never contain target tokens. Feature requests contain only
+ * causal prefixes, no future tokens beyond those prefixes. */
+#include "native_architecture.h"
+#include "native_tokenizer.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+static long peak(void){
+    FILE *f=fopen("/proc/self/status","r");if(!f)return -1;
+    char line[256];long v=-1;
+    while(fgets(line,sizeof line,f))if(sscanf(line,"VmHWM: %ld",&v)==1)break;
+    fclose(f);return v;
+}
+int main(int argc,char **argv){
+    /* 8 physical plans, tokenizer, vocab recipe (or -), learned head (or -),
+       command, request file, response file. */
+    if(argc!=15)return 1;
+    C3Runtime *r=malloc(sizeof *r);if(!r)return 2;
+    C3Tokenizer tok;
+    if(runtime_open(r,argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7],argv[8]))return 3;
+    if(tok_open(&tok,argv[9]))return 4;
+    if(strcmp(argv[10],"-")&&vocab_open(&r->vocab,argv[10]))return 5;
+    unsigned vocab=C3_VOCAB+r->vocab.count;
+    if(tok.vocab!=vocab)return 6;
+    if(strcmp(argv[11],"-")&&language_open(&r->language,argv[11],vocab))return 7;
+    int feature=!strcmp(argv[12],"features");
+    if(!feature&&strcmp(argv[12],"text"))return 8;
+    if(feature&&r->language.count)return 9;
+    FILE *f=fopen(argv[13],"rb"),*out=fopen(argv[14],"wb");if(!f||!out)return 10;
+    uint32_t count;if(fread(&count,4,1,f)!=1||count<1||count>10000||fwrite(&count,4,1,out)!=1)return 11;
+    float *a=NULL,*b=NULL;
+    if(feature){a=malloc(vocab*4);b=malloc(vocab*4);if(!a||!b)return 12;}
+    unsigned total=0,eos=0;
+    for(unsigned i=0;i<count;i++){
+        uint32_t ids[C3_CONTEXT],n=0,calls=0;
+        if(feature){
+            uint32_t t;float h[640];
+            if(fread(&t,4,1,f)!=1||t<2||t>C3_CONTEXT||fread(ids,4,t,f)!=t)return 13;
+            for(unsigned j=0;j<t;j++)if(ids[j]>=vocab)return 14;
+            if(runtime_features(r,ids,t,a,b,h))return 15;
+            if(fwrite(h,4,640,out)!=640||fwrite(a,4,vocab,out)!=vocab||fwrite(b,4,vocab,out)!=vocab)return 16;
+            continue;
+        }
+        uint32_t hdr[3],generated[64];
+        char text[8192],decoded[16384];size_t t=0,len=0;
+        if(fread(hdr,4,3,f)!=3||hdr[0]>sizeof text||hdr[1]<1||hdr[1]>64||hdr[2]>1||fread(text,1,hdr[0],f)!=hdr[0])return 17;
+        if(tok_chat(&tok,text,hdr[0],ids,C3_CONTEXT,&t)||t<2||t>C3_CONTEXT-hdr[1])return 18;
+        uint32_t prefix=(uint32_t)t;
+        if(fwrite(&prefix,4,1,out)!=1||fwrite(ids,4,t,out)!=t)return 19;
+        while(n<hdr[1]){
+            uint32_t top[2]={0,0};
+            if(runtime_forward(r,ids,t+n,hdr[2],top))return 20;
+            calls++;
+            for(unsigned j=0;j<=hdr[2]&&n<hdr[1];j++){
+                ids[t+n]=generated[n]=top[j];n++;
+                if(top[j]==2)break;
+            }
+            if(generated[n-1]==2)break;
+        }
+        if(tok_decode(&tok,generated,n,1,decoded,sizeof decoded,&len))return 21;
+        uint32_t h[3]={n,calls,(uint32_t)len};
+        if(fwrite(h,4,3,out)!=3||fwrite(generated,4,n,out)!=n||fwrite(decoded,1,len,out)!=len)return 22;
+        total+=n;eos+=generated[n-1]==2;
+    }
+    if(fgetc(f)!=EOF||fclose(f)||fclose(out))return 23;
+    unsigned used=0;for(unsigned j=0;j<409;j++)used+=r->bank.used[j]>0;
+    long rss=peak();if(rss<=0||used!=409)return 24;
+    printf("NATIVE_TEXT {\"rows\":%u,\"feature_mode\":%u,\"vocab\":%u,\"generated_tokens\":%u,\"EOS_rows\":%u,\"core_forwards\":%u,\"peak_rss_kib\":%ld,\"model_loads\":1,\"tokenizer_loads\":1,\"learned_bytes\":%zu}\n",count,feature,vocab,total,eos,r->forwards,rss,r->language.bytes);
+    free(a);free(b);tok_close(&tok);runtime_close(r);free(r);return 0;
+}
