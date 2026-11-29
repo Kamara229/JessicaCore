@@ -9,6 +9,7 @@ from .native_trainable_tunnel import attach_tunnel
 from .native_trainable_nra import PhysicalNRA
 from .native_trainable_embedding import TiedEmbedding
 from .native_late_weights import records
+from .native_adapter_ops import legacy_logits
 
 class ArchitectureModel(JointCoreModel):
     def __init__(self,plans,recipe):
@@ -30,7 +31,7 @@ class ArchitectureModel(JointCoreModel):
                 "embedding":list(self.tied.parameters()),"GT":list(self.gt.parameters()),**self.physical_nra.groups()}
     def read(self,h,old,new):
         r=self.upper.readout
-        z=F.linear(h,old)+.25*F.linear(F.gelu(F.linear(F.layer_norm(h,(320,)),r.head_down)),r.head_up,r.head_bias)
+        z=F.linear(h,old)+legacy_logits(r,h)
         return torch.cat((z,F.linear(h,new)),-1)
     def forward(self,ids):
         old,new=self.tied.weights()

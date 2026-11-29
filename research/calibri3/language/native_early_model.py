@@ -6,6 +6,7 @@ from .native_late_weights import records,f32,f16
 from .native_training_acceleration import FastFullFFN
 from .native_tail_layer import TailLayer
 from .native_nra_projector_torch import Projector
+from .native_adapter_ops import l6
 
 class EarlyModel(nn.Module):
     def __init__(self,plans,recipe):
@@ -27,10 +28,7 @@ class EarlyModel(nn.Module):
         c=h.new_zeros((h.shape[0],32));states=[]
         for j,l in enumerate(self.layers):
             h,c=l(h,c)
-            if j==5:
-                delta=F.linear(F.gelu(F.linear(F.layer_norm(h,(320,)),self.l6_down)),self.l6_up)
-                limit=self.budget*h.norm(dim=-1,keepdim=True).clamp_min(1e-6)
-                h=h+limit/(limit+delta.norm(dim=-1,keepdim=True)+1e-6)*delta
+            if j==5:h=l6(self,h)
             states.append(h)
         early=torch.stack(states)
         return early,c,self.project(early)

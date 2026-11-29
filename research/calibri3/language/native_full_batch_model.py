@@ -5,6 +5,7 @@ from torch.nn import functional as F
 from .native_full_model import FullModel
 from .native_six_batch_model import layer
 from .native_tail_layer import rms
+from .native_adapter_ops import l6,second
 
 class FullBatchModel(FullModel):
     def batch_base(self,ids):
@@ -20,10 +21,7 @@ class FullBatchModel(FullModel):
         early=[]
         for j,l in enumerate(self.early.layers):
             h,c=layer(l,h,c,mask)
-            if j==5:
-                delta=F.linear(F.gelu(F.linear(F.layer_norm(h,(320,)),self.early.l6_down)),self.early.l6_up)
-                limit=self.early.budget*h.norm(dim=-1,keepdim=True).clamp_min(1e-6)
-                h=h+limit/(limit+delta.norm(dim=-1,keepdim=True)+1e-6)*delta
+            if j==5:h=l6(self.early,h)
             early.append(h)
         states=torch.stack(early)
         boundaries=[]
@@ -36,5 +34,5 @@ class FullBatchModel(FullModel):
         h=h[torch.arange(len(lengths),device=dev),torch.tensor(lengths,device=dev)-1]
         r=self.upper.readout
         h=rms(h,r.final_norm,r.eps)
-        s=h+F.linear(F.gelu(F.linear(F.layer_norm(h,(320,)),r.slot_down)),r.slot_up)
+        s=second(r,h)
         return torch.stack((h,s),1)

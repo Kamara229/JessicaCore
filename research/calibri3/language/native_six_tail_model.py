@@ -7,6 +7,7 @@ from torch.nn import functional as F
 from .native_late_weights import records,f32
 from .native_training_acceleration import FastFullFFN
 from .native_tail_layer import TailLayer,rms
+from .native_adapter_ops import second as second_slot
 
 class SixTailModel(nn.Module):
     def __init__(self,plans,recipe,active):
@@ -21,7 +22,7 @@ class SixTailModel(nn.Module):
     def features(self,h,carry):
         for l in self.layers:h,carry=l(h,carry)
         h=rms(h[-1:],self.readout.final_norm,self.readout.eps)
-        second=h+F.linear(F.gelu(F.linear(F.layer_norm(h,(320,)),self.readout.slot_down)),self.readout.slot_up)
+        second=second_slot(self.readout,h)
         return torch.cat((h,second),0)
     def forward(self,h,carry):
         x=self.features(h,carry)
