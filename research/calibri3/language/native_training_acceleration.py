@@ -47,7 +47,7 @@ class FrozenHeadBatch:
         self.base=base[:,self.active].contiguous()
         self.other_lse=base[:,mask].logsumexp(-1)
         self.other_max=base[:,mask].amax(-1)
-    def loss(self,heads,idx):
+    def loss(self,heads,idx,return_ce=False):
         h=self.hidden[idx];s=self.slots[idx]
         z=self.base[idx]+torch.where(s[:,None].bool(),heads[1](h),heads[0](h))
         y=self.y[idx];w=self.w[idx]
@@ -55,4 +55,4 @@ class FrozenHeadBatch:
         ce=torch.logaddexp(z.logsumexp(-1),self.other_lse[idx])-gold
         rival=torch.maximum(z.scatter(1,y[:,None],-torch.inf).amax(-1),self.other_max[idx])
         loss=((ce+.5*(w>=4).float()*F.relu(2.+rival-gold))*w).sum()/w.sum()
-        return loss
+        return (loss,ce) if return_ce else loss
