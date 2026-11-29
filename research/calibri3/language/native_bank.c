@@ -53,7 +53,22 @@ int c3_linear(C3Bank *b,unsigned id,const float *x,float *y,size_t in,size_t out
     return gemv(m->codes,m->n,b->centers,b->scales,m->rows,m->cols,m->bits,x,y);
 }
 int c3_embed(C3Bank *b,unsigned id,unsigned row,float *y,size_t width){
-    if(id>=409||b->m[id].cols!=width||row>=b->m[id].rows||prep(b,id))return 1;
+    if(id>=409||b->m[id].cols!=width||row>=b->m[id].rows)return 1;
     C3Matrix *m=b->m+id;
-    return slab(m->codes,m->n,b->centers,b->scales,m->rows,m->cols,m->bits,row,1,y);
+    /* Only requested row's scale, never walk the entire embedding table. */
+    float scale=half(m->scales+2*row);
+    if(!isfinite(scale))return 2;
+    size_t groups=width/8;
+    for(size_t g=0;g<groups;g++){
+        size_t pos=(row*groups+g)*m->bits, byte=pos>>3;
+        unsigned shift=pos&7,v=m->codes[byte];
+        if(shift+m->bits>8&&byte+1<m->n)v|=(unsigned)m->codes[byte+1]<<8;
+        unsigned k=(v>>shift)&((1u<<m->bits)-1);
+        for(unsigned j=0;j<8;j++){
+            float z=half(m->centers+2*(k*8+j));if(!isfinite(z))return 3;
+            y[g*8+j]=z*scale;
+        }
+    }
+    b->used[id]++;
+    return 0;
 }
