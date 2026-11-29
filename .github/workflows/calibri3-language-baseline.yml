@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 T4096 native language pilot
+name: CALIBRI 3.0 native eight-position CPU benchmark
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -27,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 65
+          test "$(wc -l </tmp/scope)" -eq 66
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -99,12 +99,12 @@ jobs:
           run-id: 46263475380
           path: inputs/oldpar
           github-token: ${{ github.token }}
-      - name: Native text baseline and actual compact language training
-        run: python -m research.calibri3.language.native_language_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --oldseq inputs/oldseq --oldpar inputs/oldpar --out results/core
+      - name: Matched native packed eight-position CPU benchmark
+        run: python -m research.calibri3.language.native_batch_test --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --oldseq inputs/oldseq --oldpar inputs/oldpar --out results/core
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-t4096-native-language-pilot
+          name: calibri3-native-eight-position-benchmark
           path: results/core/
           retention-days: 30
           if-no-files-found: error
