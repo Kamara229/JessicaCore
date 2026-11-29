@@ -16,7 +16,7 @@ static long peak(void){
 int main(int argc,char **argv){
     /* 8 physical plans, tokenizer, vocab recipe (or -), learned head (or -),
        command, request file, response file. */
-    if(argc!=15)return 1;
+    if(argc!=15&&argc!=16)return 1;
     C3Runtime *r=malloc(sizeof *r);if(!r)return 2;
     C3Tokenizer tok;
     if(runtime_open(r,argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7],argv[8]))return 3;
@@ -25,12 +25,15 @@ int main(int argc,char **argv){
     unsigned vocab=C3_VOCAB+r->vocab.count;
     if(tok.vocab!=vocab)return 6;
     if(strcmp(argv[11],"-")&&language_open(&r->language,argv[11],vocab))return 7;
-    int feature=!strcmp(argv[12],"features");
+    if(argc==16&&strcmp(argv[15],"-")&&copy_open(&r->copy,argv[15],vocab))return 25;
+    int contextual=!strcmp(argv[12],"context");
+    int feature=contextual||!strcmp(argv[12],"features");
     if(!feature&&strcmp(argv[12],"text"))return 8;
-    if(feature&&r->language.count)return 9;
+    if(feature&&(r->language.count||r->copy.data))return 9;
     FILE *f=fopen(argv[13],"rb"),*out=fopen(argv[14],"wb");if(!f||!out)return 10;
     uint32_t count;if(fread(&count,4,1,f)!=1||count<1||count>10000||fwrite(&count,4,1,out)!=1)return 11;
-    float *a=NULL,*b=NULL;
+    float *a=NULL,*b=NULL,*context=NULL;
+    if(contextual){context=malloc(C3_CONTEXT*320*sizeof(float));if(!context)return 26;}
     if(feature){a=malloc(vocab*4);b=malloc(vocab*4);if(!a||!b)return 12;}
     unsigned total=0,eos=0;
     for(unsigned i=0;i<count;i++){
@@ -39,8 +42,9 @@ int main(int argc,char **argv){
             uint32_t t;float h[640];
             if(fread(&t,4,1,f)!=1||t<2||t>C3_CONTEXT||fread(ids,4,t,f)!=t)return 13;
             for(unsigned j=0;j<t;j++)if(ids[j]>=vocab)return 14;
-            if(runtime_features(r,ids,t,a,b,h))return 15;
+            if(contextual?runtime_context(r,ids,t,a,b,h,context):runtime_features(r,ids,t,a,b,h))return 15;
             if(fwrite(h,4,640,out)!=640||fwrite(a,4,vocab,out)!=vocab||fwrite(b,4,vocab,out)!=vocab)return 16;
+            if(contextual&&fwrite(context,4,t*320,out)!=t*320)return 27;
             continue;
         }
         uint32_t hdr[3],generated[64];
@@ -68,5 +72,5 @@ int main(int argc,char **argv){
     unsigned used=0;for(unsigned j=0;j<409;j++)used+=r->bank.used[j]>0;
     long rss=peak();if(rss<=0||used!=409)return 24;
     printf("NATIVE_TEXT {\"rows\":%u,\"feature_mode\":%u,\"vocab\":%u,\"generated_tokens\":%u,\"EOS_rows\":%u,\"core_forwards\":%u,\"peak_rss_kib\":%ld,\"model_loads\":1,\"tokenizer_loads\":1,\"learned_bytes\":%zu}\n",count,feature,vocab,total,eos,r->forwards,rss,r->language.bytes);
-    free(a);free(b);tok_close(&tok);runtime_close(r);free(r);return 0;
+    free(context);free(a);free(b);tok_close(&tok);runtime_close(r);free(r);return 0;
 }
