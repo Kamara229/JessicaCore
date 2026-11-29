@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 native resident generation
+name: CALIBRI 3.0 compact native tied vocabulary sweep
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [sequential, parallel]
+        n: [512, 1024, 2048, 4096]
     env:
       PYTHONPATH: .:research:research/calibri
       OMP_NUM_THREADS: '2'
@@ -31,7 +31,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 51
+          test "$(wc -l </tmp/scope)" -eq 55
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -85,16 +85,22 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: calibri3-packed-1024
-          run-id: 46256900565
-          path: inputs/replay
+          name: calibri3-integrated-tokenizer-sweep
+          run-id: 46245763485
+          path: inputs/sweep
           github-token: ${{ github.token }}
-      - name: Resident native generation and protected replay
-        run: python -m research.calibri3.language.native_generation_test --g05 inputs/g05 --f08 inputs/f08 --parent inputs/parent --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --replay inputs/replay --out results/core --mode ${{ matrix.mode }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-integrated-vocab-migration
+          run-id: 46247299867
+          path: inputs/migration
+          github-token: ${{ github.token }}
+      - name: Exact tied recipes and expanded native ABI
+        run: python -m research.calibri3.language.native_vocab_test --g05 inputs/g05 --f08 inputs/f08 --parent inputs/parent --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --migration inputs/migration --out results/core --n ${{ matrix.n }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-native-generation-${{ matrix.mode }}
+          name: calibri3-native-vocab-${{ matrix.n }}
           path: results/core/
           retention-days: 30
           if-no-files-found: error
