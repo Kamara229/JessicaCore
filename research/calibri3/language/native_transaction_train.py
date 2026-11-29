@@ -21,8 +21,8 @@ def same_state(a,b):
     if isinstance(a,(list,tuple)):return type(a)==type(b) and len(a)==len(b) and all(same_state(x,y) for x,y in zip(a,b))
     return a==b
 
-def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out,force_fault=False,paired=None,contrast_weight=0.,reuse_decode=False,displacement=None):
-    model=ArchitectureModel(plans,recipe)
+def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out,force_fault=False,paired=None,contrast_weight=0.,reuse_decode=False,displacement=None,model_factory=ArchitectureModel):
+    model=model_factory(plans,recipe)
     head=copy.deepcopy(warm)
     decode_cache=StepDecodeCache(model) if reuse_decode else None
     assert displacement in (None,'observe','project')
