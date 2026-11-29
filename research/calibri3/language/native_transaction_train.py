@@ -26,7 +26,6 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
     head=copy.deepcopy(warm)
     decode_cache=StepDecodeCache(model) if reuse_decode else None
     assert displacement in (None,'observe','project')
-    assert not (displacement and reuse_decode), 'replay gradient must be available before the second backward'
     monitor=ReplayDisplacement(model,head,displacement=='project') if displacement else None
     timings={"update_seconds":0.,"decode_seconds":0.,"vjp_seconds":0.,"validation_seconds":0.,"export_seconds":0.}
     cache_bytes=0
@@ -84,7 +83,10 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
                     margins.extend((F.relu(2.+za[y]-za[x]),F.relu(2.+zb[x]-zb[y])))
                 loss=loss+contrast_weight*torch.stack(margins).mean()
             assert torch.isfinite(loss);loss.backward();loss_value+=float(loss.detach())
-            if monitor and part_index==0:monitor.capture_replay()
+            if monitor and part_index==0:
+                if decode_cache:
+                    t=time.perf_counter();decode_cache.checkpoint_replay();timings["vjp_seconds"]+=time.perf_counter()-t
+                monitor.capture_replay()
         if decode_cache:
             t=time.perf_counter();decode_cache.finish();timings["vjp_seconds"]+=time.perf_counter()-t
         assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in params)

@@ -31,6 +31,20 @@ class StepDecodeCache:
             self.embedding=(tied,tied.weights,leaves)
             tied.weights=lambda:leaves
         return sum(w.numel()*w.element_size() for _,_,w in self.entries)+sum(x.numel()*x.element_size() for x in leaves)
+    def checkpoint_replay(self):
+        # Transfer replay adjoints to compact parameters before projection captures them.
+        # Keep decoded leaves for language forward, but clear replay leaf gradients.
+        assert self.entries and self.embedding is not None
+        with torch.enable_grad():
+            for m,fn,w in self.entries:
+                assert w.grad is not None
+                torch.autograd.backward(decode(m),w.grad)
+                w.grad=None
+            tied,fn,leaves=self.embedding
+            assert all(x.grad is not None for x in leaves)
+            torch.autograd.backward(fn(),tuple(x.grad for x in leaves))
+            for x in leaves:x.grad=None
+
     def finish(self):
         # Reconstruct one record at a time so the whole differentiable decode
         # graph is not resident simultaneously. VJP uses the same STE as base.
