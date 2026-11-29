@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 training RAM acceleration
+name: CALIBRI 3.0 L7 accelerated full training
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -27,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 95
+          test "$(wc -l </tmp/scope)" -eq 98
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -93,12 +93,24 @@ jobs:
           run-id: 46268657113
           path: inputs/batch
           github-token: ${{ github.token }}
-      - name: Matched RAM-assisted training throughput and gradients
-        run: python -m research.calibri3.language.native_training_speed_test --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --out results/core
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-t4096-l6-physical-core
+          run-id: 46297489702
+          path: inputs/l6
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-training-speed
+          run-id: 46301893801
+          path: inputs/speed
+          github-token: ${{ github.token }}
+      - name: Full accelerated L7 training and parallel native evaluation
+        run: python -m research.calibri3.language.native_fast_ffn_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --l6 inputs/l6 --speed inputs/speed --out results/core
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-training-speed
+          name: calibri3-t4096-l7-accelerated
           path: results/core/
           retention-days: 30
           if-no-files-found: error
