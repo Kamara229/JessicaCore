@@ -23,24 +23,25 @@ int runtime_open(C3Runtime *r,const char *bank,const char *core,const char *gt,c
     }
     return 0;
 }
-void runtime_close(C3Runtime *r){nra_close(&r->nra);c3_close(&r->bank);}
+void runtime_close(C3Runtime *r){nra_close(&r->nra);c3_close(&r->bank);vocab_close(&r->vocab);}
 static int readout(C3Runtime *r,const float *h,float *logits,uint32_t *top){
     if(c3_linear(&r->bank,r->core.embedding,h,logits,H,C3_VOCAB))return 1;
     c3_head(&r->adapters,h,logits);
+    if(vocab_scores(&r->vocab,&r->bank,r->core.embedding,h,logits+C3_VOCAB))return 3;
     *top=0;
-    for(unsigned j=0;j<C3_VOCAB;j++){
+    for(unsigned j=0;j<C3_VOCAB+r->vocab.count;j++){
         if(!isfinite(logits[j]))return 2;
         if(logits[j]>logits[*top])*top=j;
     }
     return 0;
 }
-int runtime_forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2]){
+static int forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2],float *first,float *second_scores){
     if(t<2||t>C3_CONTEXT||r->nra.hidden)return 1;
     r->nra.captured=r->nra.called=0;r->nra.tokens=0;
     float *h=malloc(t*H*sizeof(float)),*carry=calloc(t*GT_RANK,sizeof(float)),
-          *logits=malloc(C3_VOCAB*sizeof(float));
+          *logits=malloc((C3_VOCAB+r->vocab.count)*sizeof(float));
     int rc=2;if(!h||!carry||!logits)goto done;
-    for(size_t i=0;i<t;i++)if(c3_embed(&r->bank,r->core.embedding,ids[i],h+i*H,H))goto done;
+    for(size_t i=0;i<t;i++)if(vocab_row(&r->vocab,&r->bank,r->core.embedding,ids[i],h+i*H))goto done;
     for(unsigned l=0;l<NL;l++){
         if(core_layer(&r->bank,&r->core.layer[l],h,t,r->core.epsilon,r->core.theta))goto done;
         legacy_donor(&r->legacy,h,t,l);
@@ -53,8 +54,13 @@ int runtime_forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint3
     if(r->nra.called!=1||r->nra.captured!=6||r->nra.hidden)goto done;
     float last[H];core_norm(last,h+(t-1)*H,r->core.final_norm,1,r->core.epsilon);
     if(readout(r,last,logits,top))goto done;
+    if(first)memcpy(first,logits,(C3_VOCAB+r->vocab.count)*sizeof(float));
     if(parallel){float second[H];c3_slot(&r->adapters,last,second);
-        if(readout(r,second,logits,top+1))goto done;}
+        if(readout(r,second,logits,top+1))goto done;
+        if(second_scores)memcpy(second_scores,logits,(C3_VOCAB+r->vocab.count)*sizeof(float));}
     r->forwards++;rc=0;
 done:free(h);free(carry);free(logits);nra_close(&r->nra);return rc;
 }
+
+int runtime_forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2]){return forward(r,ids,t,parallel,top,0,0);}
+int runtime_scores(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second){uint32_t top[2];return forward(r,ids,t,1,top,first,second);}
