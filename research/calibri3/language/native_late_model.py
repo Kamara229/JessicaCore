@@ -19,6 +19,8 @@ class LateModel(nn.Module):
         layer=12+11*stride
         ids=struct.unpack_from("<34I",core,layer)
         self.down_ids=[ids[16+3*i+2] for i in range(6)]
+        all_ids=[struct.unpack_from('<I',core)[0]]+[k for j in range(12) for k in struct.unpack_from('<34I',core,12+j*stride)]
+        assert len(set(all_ids))==len(all_ids)==409, 'no earlier source aliases permitted in cached trace'
         assert len(set(self.down_ids))==6 and all(rec[i][:2]==(320,1536) for i in self.down_ids)
         self.down=nn.ModuleList([Matrix(self.raw,rec[i],train_core) for i in self.down_ids])
         embed,eps,theta=struct.unpack_from("<Iff",core)
