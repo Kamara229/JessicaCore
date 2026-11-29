@@ -121,6 +121,7 @@ def main():
     # Establish immutable full-answer protection from the authorized cohort.
     from calibri2.s87.guard_all_456_full_cpu import families
     protected = {}
+    cohort_baseline = {}
     cohort_ids = set()
     baseline_start = time.perf_counter()
     for family, family_pairs in families(tok).items():
@@ -133,6 +134,7 @@ def main():
                 cohort_ids.add(identity)
                 gold = tok.encode(row["answer"], add_special_tokens=False) + [tok.eos_token_id]
                 actual = _original_cpu(cpu, cpu_src, weights, tok, row["question"], ptr)
+                cohort_baseline[identity] = (row["question"], actual)
                 if actual == gold:
                     protected[identity] = {
                         "question": row["question"],
@@ -196,6 +198,10 @@ def main():
     try:
         unchanged = {i: _original_cpu(cpu, cpu_src, weights, tok, r["question"], ptr)
                      for i, r in enumerate(old_rows+new_rows)}
+        for identity, (question, expected_ids) in cohort_baseline.items():
+            actual = _original_cpu(cpu, cpu_src, weights, tok, question, ptr)
+            if actual != expected_ids:
+                raise AssertionError(f"Zero-init full TRAIN identity regression: {identity}")
         unchanged_new_train = {
             row["train_id"]: _original_cpu(cpu, cpu_src, weights, tok, row["question"], ptr)
             for row in chatgpt_train
@@ -443,6 +449,8 @@ def main():
         "trainable_paid_core_operators":list(paid_core),
         "trainable_internal_tunnel_parameters":inner.unique_parameter_count(),
         "original_8_train_outputs_identical_at_zero_initialization":True,
+        "zero_init_full_456_train_outputs_identical":True,
+        "zero_init_full_train_identity_count":len(cohort_baseline),
         "zero_init_integrated_forward_calls_by_layer":zero_forward_calls,
         "only_previously_authorized_TRAIN":True,
         "all_previous_inspected_QA_permanently_embargoed":True,
