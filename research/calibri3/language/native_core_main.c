@@ -5,6 +5,9 @@
 #ifdef C3_GT
 #include "native_tunnel.h"
 #endif
+#ifdef C3_ADAPTERS
+#include "native_adapters.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -18,7 +21,15 @@ static long peak_kib(void){
 }
 int main(int argc,char **argv){
     #ifdef C3_GT
+    #ifdef C3_ADAPTERS
+    if(argc!=7)return 1;
+    AdapterPlan *ad=malloc(sizeof *ad);if(!ad)return 25;
+    FILE *af=fopen(argv[6],"rb");if(!af)return 26;
+    if(fread(ad,sizeof *ad,1,af)!=1||fgetc(af)!=EOF)return 27;
+    fclose(af);
+    #else
     if(argc!=6)return 1;
+    #endif
     TunnelPlan tunnel;
     FILE *gt=fopen(argv[5],"rb");if(!gt)return 21;
     if(fread(&tunnel,sizeof tunnel,1,gt)!=1||fgetc(gt)!=EOF)return 22;
@@ -48,13 +59,30 @@ int main(int argc,char **argv){
         #ifdef C3_GT
         if(tunnel_layer(&tunnel,h,carry,t,i))return 24;
         #endif
+        #ifdef C3_ADAPTERS
+        if(i==5)c3_l6(ad,h,t);
+        #endif
         for(size_t j=0;j<t*H;j++)if(!isfinite(h[j]))return 14;
         if(fwrite(h,4,t*H,f)!=t*H)return 15;
     }
     float last[H];core_norm(last,h+(t-1)*H,plan.final_norm,1,plan.epsilon);
     if(c3_linear(&bank,plan.embedding,last,logits,H,49152))return 16;
+    #ifdef C3_ADAPTERS
+    c3_head(ad,last,logits);
+    #endif
     unsigned top=0;for(unsigned i=0;i<49152;i++){if(!isfinite(logits[i]))return 17;if(logits[i]>logits[top])top=i;}
-    if(fwrite(logits,4,49152,f)!=49152||fclose(f))return 18;
+    if(fwrite(logits,4,49152,f)!=49152)return 18;
+    #ifdef C3_ADAPTERS
+    float second[H];c3_slot(ad,last,second);
+    if(c3_linear(&bank,plan.embedding,second,logits,H,49152))return 28;
+    c3_head(ad,second,logits);
+    unsigned top2=0;
+    for(unsigned i=0;i<49152;i++){if(!isfinite(logits[i]))return 29;if(logits[i]>logits[top2])top2=i;}
+    if(fwrite(logits,4,49152,f)!=49152)return 30;
+    printf("NATIVE_SLOT {\"top_id\":%u,\"adapter_plan_bytes\":%zu}\n",top2,sizeof *ad);
+    free(ad);
+    #endif
+    if(fclose(f))return 18;
     unsigned used=0;for(unsigned i=0;i<409;i++)used+=bank.used[i]>0;
     long peak=peak_kib();if(peak<=0)return 19;
     printf("NATIVE_CORE {\"tokens\":%u,\"layers\":12,\"used_matrices\":%u,\"peak_rss_kib\":%ld,\"top_id\":%u,\"bank_bytes\":%zu,\"plan_bytes\":%zu}\n",t,used,peak,top,bank.bytes,sizeof plan);
