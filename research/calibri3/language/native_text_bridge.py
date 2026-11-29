@@ -1,0 +1,71 @@
+"""Native text-to-text ABI, offline extraction of actual causal TRAIN features."""
+import json,struct,subprocess,time
+from pathlib import Path
+import numpy as np
+
+def build(out):
+    root=Path(__file__).parent;exe=out/"native_text"
+    names=("native_text_main.c","native_architecture.c","native_core.c","native_bank.c","packed_kernel.c",
+      "native_tunnel.c","native_adapters.c","native_legacy.c","native_nra_project.c","native_nra_graph.c",
+      "native_nra_structured.c","native_npa.c","native_nra_joint.c","native_nra_onpath.c","native_vocab.c",
+      "native_language_head.c","native_tokenizer.c")
+    subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp",
+        *[str(root/n) for n in names],"-lm","-lpcre2-8","-lz","-o",str(exe)],check=True)
+    return exe
+
+class TextRuntime:
+    def __init__(self,exe,plans,out):
+        self.exe=exe;self.plans=plans;self.out=out
+    def call(self,name,tokenizer,recipe,learned,command,request,response):
+        args=[self.exe,*self.plans,tokenizer,recipe,learned,command,request,response]
+        start=time.perf_counter()
+        p=subprocess.run([str(x.resolve()) if isinstance(x,Path) else x for x in args],
+             check=True,capture_output=True,text=True)
+        stats=json.loads(p.stdout.split("NATIVE_TEXT ",1)[1])
+        stats["seconds"]=time.perf_counter()-start
+        assert stats["used_matrices"]==409 if "used_matrices" in stats else True
+        assert stats["model_loads"]==stats["tokenizer_loads"]==1
+        print("NATIVE_TEXT_RUN",name,json.dumps(stats),flush=True)
+        return stats
+    def generate(self,name,rows,tokenizer,recipe,learned,hf,backend,mode):
+        req=self.out/(name+"_req.bin");dest=self.out/(name+"_res.bin")
+        with req.open("wb") as f:
+            f.write(struct.pack("<I",len(rows)))
+            for r in rows:
+                b=r["q"].encode();f.write(struct.pack("<III",len(b),r["cap"],int(mode=="parallel"))+b)
+        stats=self.call(name,tokenizer,recipe,learned,"text",req,dest)
+        data=dest.read_bytes();off=0
+        def u32():
+            nonlocal off
+            k=struct.unpack_from("<I",data,off)[0];off+=4;return k
+        def ids(n):
+            nonlocal off
+            v=list(struct.unpack_from("<"+"I"*n,data,off));off+=4*n;return v
+        assert u32()==len(rows)
+        result=[]
+        for r in rows:
+            p=ids(u32());n,calls,nbytes=u32(),u32(),u32();g=ids(n)
+            answer=data[off:off+nbytes].decode("utf8",errors="replace");off+=nbytes
+            chat=hf.apply_chat_template([{"role":"user","content":r["q"]}],tokenize=False,add_generation_prompt=True)
+            assert p==backend.encode(chat,add_special_tokens=False).ids
+            assert answer==backend.decode(g,skip_special_tokens=True)
+            assert 1<=n<=r["cap"] and 2 not in g[:-1] and (n==r["cap"] or g[-1]==2)
+            assert calls==(n if mode=="sequential" else (n+1)//2)
+            result.append({"id":r["id"],"split":r["split"],"task":r["task"],"q":r["q"],
+                 "expected":r["answer"],"answer":answer.strip(),"ids":g,"prefix_tokens":len(p),
+                 "calls":calls,"EOS":g[-1]==2,"exact_EOS":g[-1]==2 and answer.strip()==r["answer"]})
+        assert off==len(data) and stats["core_forwards"]==sum(r["calls"] for r in result)
+        req.unlink();dest.unlink()
+        return result,stats
+    def features(self,prefixes,tokenizer,recipe,vocab):
+        req=self.out/"TRAIN_PREFIXES.bin";dest=self.out/"TRAIN_FEATURES.bin"
+        with req.open("wb") as f:
+            f.write(struct.pack("<I",len(prefixes)))
+            for p in prefixes:f.write(struct.pack("<"+"I"*(len(p)+1),len(p),*p))
+        stats=self.call("TRAIN_features",tokenizer,recipe,"-","features",req,dest)
+        assert stats["core_forwards"]==len(prefixes) and stats["vocab"]==vocab
+        with dest.open("rb") as f:assert struct.unpack("<I",f.read(4))[0]==len(prefixes)
+        assert dest.stat().st_size==4+len(prefixes)*(640+2*vocab)*4
+        data=np.memmap(dest,mode="r",dtype="<f4",offset=4,shape=(len(prefixes),640+2*vocab))
+        req.unlink()
+        return data,dest,stats
