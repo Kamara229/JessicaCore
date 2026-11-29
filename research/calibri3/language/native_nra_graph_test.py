@@ -10,11 +10,14 @@ from .native_core_test import BANK_SHA
 from .nra_graph_tiled import last_graph
 from research.calibri2.fusion_growth.g30_l6_parallel_preflight import digest
 
-def export(proj,g,path):
+def export(proj,g,path,banks):
     assert sum(p.numel() for p in g.parameters())==53751
     assert proj.projection_enabled
     mini=list(g.mini_areas.values());assert len(mini)==8
+    assert len(banks)==2 and len(proj.up._forward_hooks)==2
+    assert all(b.down.weight.shape==(16,8) and b.up.weight.shape==(320,16) for b in banks)
     fields=[proj.down.weight,proj.up.weight,proj.mix_logits,proj.slot_gain,
+        *[b.down.weight for b in banks],*[b.up.weight for b in banks],
         g.layer_router_logits,g.shared_hidden_projector.weight,g.combine_streams.weight,
         g.role_query.weight,g.role_key.weight,g.role_bilinear,g.role_attention_mix,
         g.event_memory_slots,g.memory_query.weight,g.event_state_head.weight,g.event_state_head.bias]
@@ -26,7 +29,7 @@ def export(proj,g,path):
     fields.extend([g.role_morph_affinity,g.role_morph_affinity_gate,g.structural_predicate_query.weight,
         g.structural_argument_key.weight,g.structural_role_bilinear,g.structural_native_BPE_distance.weight,
         g.structural_trust_gate])
-    assert sum(w.numel() for w in fields)==5162+53751-33-8
+    assert sum(w.numel() for w in fields)==5162+2*(16*8+320*16)+53751-33-8
     with path.open("wb") as f:
         for w in fields:
             assert torch.isfinite(w).all()
@@ -43,7 +46,8 @@ def run(g05,f08,parent,c,bank,prior,out,target):
     assert digest(packet)==C_SHA;apply_packet(st,l6,slot,balance,packet)
     proj=st[5].child;g=proj.child.shadow.unified.nra3_neural_weights
     versions={id(p):p._version for p in proj.parameters()}
-    plan=out/"NRA_GRAPH_PLAN.bin";nbytes=export(proj,g,plan)
+    banks=[st[0].model.g03_expanded_regions["causal"],st[0].model.g05_expanded_regions["causal"]]
+    plan=out/"NRA_GRAPH_PLAN.bin";nbytes=export(proj,g,plan,banks)
     root=Path(__file__).parent
     previous=json.loads((prior/"NATIVE_CORE_REPORT.json").read_text())
     assert previous["parent_sha"]==C_SHA and previous["bank_sha"]==BANK_SHA and previous["tokens"]==target
@@ -61,7 +65,22 @@ def run(g05,f08,parent,c,bank,prior,out,target):
     assert len(data)==13*target*320+2*49152
     early=torch.from_numpy(data[target*320:7*target*320].copy()).reshape(1,6,target,320)
     original=torch.cat((early,early[:,5:6].expand(-1,6,-1,-1)),dim=1)
+    # Diagnose exact omission that invalidated first native port: two existing
+    # causal expansion hooks. Verify explicitly without changing original hooks.
+    from torch.nn import functional as F
+    mixed=torch.einsum('ij,bjth->bith',proj.mix_logits.softmax(-1),early)
+    compressed=F.gelu(proj.down(F.layer_norm(mixed,(320,))))
+    base=F.linear(compressed,proj.up.weight)
+    expanded=base
+    for b in banks:expanded=expanded+b(compressed)
+    gain=.05*proj.slot_gain.tanh().view(1,6,1,1)
+    without_extra=torch.cat((early,original[:,6:]+gain*base),dim=1)
+    explicit=torch.cat((early,original[:,6:]+gain*expanded),dim=1)
     h=proj.representation(original,contextual=True)
+    explicit_error=float((explicit-h).abs().max())
+    omitted_error=float((without_extra-h).abs().max())
+    print('NRA_CAUSAL_HOOK_AUDIT',json.dumps({'explicit_error':explicit_error,'omitted_error':omitted_error,'banks':2}),flush=True)
+    assert explicit_error<1e-6 and omitted_error>.002
     valid=torch.ones((1,target),dtype=torch.bool)
     ref=last_graph(g,h,valid)
     full=g(h,valid)
@@ -84,7 +103,7 @@ def run(g05,f08,parent,c,bank,prior,out,target):
         metrics[name]={"max_abs":float(np.max(np.abs(d))),"relative_l2":float(np.linalg.norm(d)/max(1e-12,np.linalg.norm(v.astype(np.float64))))}
     assert offset==len(actual)
     report={**stats,"seconds":elapsed,"parent_sha":C_SHA,"source":"native_core_actual_L1_L6",
-        "native_graph_plan_bytes":nbytes,"graph_reference_max_abs":old_delta,"metrics":metrics,
+        "native_graph_plan_bytes":nbytes,"causal_expansion_banks":2,"explicit_hook_max_abs":explicit_error,"omitted_hook_max_abs":omitted_error,"graph_reference_max_abs":old_delta,"metrics":metrics,
         "weights_unchanged":all(p._version==versions[id(p)] for p in proj.parameters()),
         "training_steps":0,"candidate_accepted":False,
         "limitations":"Isolated native causal projector plus event graph including morphology and structural last-row corrections. Native graph reads trace of real early layers, not yet in-process L6 injection. NPA1, structured interface, core-growth and midlayer gates remain to port. Exact FP32 export; no final bpp or J7. Peak RSS is graph-only process, not total model. No generation or quality claim."}
