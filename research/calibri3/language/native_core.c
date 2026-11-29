@@ -24,12 +24,21 @@ static int attention(C3Bank *b,const uint32_t *ids,const float *x,float *out,siz
     float *q=malloc(t*H*sizeof(float)),*k=malloc(t*D*sizeof(float)),*v=malloc(t*D*sizeof(float)),
           *scores=malloc(t*sizeof(float));float z[H];
     int rc=1;if(!q||!k||!v||!scores)goto done;
+    #ifdef C3_BATCH
+    if(c3_linear_many(b,ids[0],x,q,H,H,t)||
+       c3_linear_many(b,ids[1],x,k,H,D,t)||
+       c3_linear_many(b,ids[2],x,v,H,D,t))goto done;
+    for(size_t p=0;p<t;p++){
+        rope(q+p*H,p,H/D,theta);rope(k+p*D,p,1,theta);
+    }
+    #else
     for(size_t p=0;p<t;p++){
         if(c3_linear(b,ids[0],x+p*H,q+p*H,H,H)||
            c3_linear(b,ids[1],x+p*H,k+p*D,H,D)||
            c3_linear(b,ids[2],x+p*H,v+p*D,H,D))goto done;
         rope(q+p*H,p,H/D,theta);rope(k+p*D,p,1,theta);
     }
+    #endif
     for(size_t p=0;p<t;p++){
         for(unsigned a=0;a<H/D;a++){
             const float *query=q+p*H+a*D;float mx=-INFINITY;
@@ -43,18 +52,41 @@ static int attention(C3Bank *b,const uint32_t *ids,const float *x,float *out,siz
                 z[a*D+d]=value;
             }
         }
+        #ifdef C3_BATCH
+        /* The query for this position is no longer needed; reuse its row. */
+        memcpy(q+p*H,z,H*sizeof(float));
+        #else
         if(c3_linear(b,ids[3],z,out+p*H,H,H))goto done;
+        #endif
     }
+    #ifdef C3_BATCH
+    if(c3_linear_many(b,ids[3],q,out,H,H,t))goto done;
+    #endif
     rc=0;
 done:free(q);free(k);free(v);free(scores);return rc;
 }
 static int ffn(C3Bank *b,const uint32_t *ids,const float *x,float *out,size_t t){
+    #ifdef C3_BATCH
+    float *gate=malloc(8*FF*sizeof(float)),*up=malloc(8*FF*sizeof(float));
+    int rc=1;
+    if(!gate||!up)goto finish;
+    for(size_t p=0;p<t;p+=8){
+        size_t n=t-p<8?t-p:8;
+        if(c3_linear_many(b,ids[0],x+p*H,gate,H,FF,n)||
+           c3_linear_many(b,ids[1],x+p*H,up,H,FF,n))goto finish;
+        for(size_t j=0;j<n*FF;j++)gate[j]=(gate[j]/(1.f+expf(-gate[j])))*up[j];
+        if(c3_linear_many(b,ids[2],gate,out+p*H,FF,H,n))goto finish;
+    }
+    rc=0;
+finish:free(gate);free(up);return rc;
+    #else
     float gate[FF],up[FF];
     for(size_t p=0;p<t;p++){
         if(c3_linear(b,ids[0],x+p*H,gate,H,FF)||c3_linear(b,ids[1],x+p*H,up,H,FF))return 1;
         for(unsigned j=0;j<FF;j++)gate[j]=(gate[j]/(1.f+expf(-gate[j])))*up[j];
         if(c3_linear(b,ids[2],gate,out+p*H,FF,H))return 2;
     }return 0;
+    #endif
 }
 int core_layer(C3Bank *b,const CoreLayer *p,float *h,size_t t,float eps,float theta){
     size_t n=t*H;float *x=malloc(n*sizeof(float)),*parts=malloc(4*n*sizeof(float));
