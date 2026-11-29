@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 integrated language physical context preflight
+name: CALIBRI 3.0 integrated Russian vocabulary sweep
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -7,33 +7,16 @@ permissions:
   contents: read
   actions: read
 jobs:
-  context:
+  tokenizer:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'research/calibri3-language-baseline-20261129'
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - group: short
-            targets: '159 256 512 1024'
-          - group: medium
-            targets: '2048'
-          - group: long
-            targets: '4096'
-    env:
-      PYTHONPATH: .:research:research/calibri
-      OMP_NUM_THREADS: '2'
-      MKL_NUM_THREADS: '2'
-      OPENBLAS_NUM_THREADS: '2'
-      HF_HUB_DISABLE_TELEMETRY: '1'
-      TOKENIZERS_PARALLELISM: 'false'
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
           fetch-depth: 0
+          persist-credentials: false
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
@@ -43,16 +26,7 @@ jobs:
       - uses: actions/setup-python@v4
         with:
           python-version: '3.12'
-      - name: Pinned CPU dependencies
-        run: |
-          python -m pip install 'torch==2.5.1' --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install 'numpy==1.26.4' 'scipy==1.14.1' 'transformers==4.46.3' 'datasets==2.21.0' 'pyarrow==17.0.0' 'pandas==2.2.3' 'python-dateutil==2.9.0.post0' 'safetensors==0.4.5' 'huggingface_hub==0.27.1' 'accelerate==1.1.1' 'protobuf==5.28.3' 'Jinja2==3.1.6' 'wordfreq==3.1.1'
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri-fusion-growth-g05-134m-G0
-          run-id: 45823877120
-          path: inputs/g05
-          github-token: ${{ github.token }}
+      - run: python -m pip install 'transformers==4.46.3' 'tokenizers==0.20.3' 'Jinja2==3.1.6' 'numpy==1.26.4' 'wordfreq==3.1.1'
       - uses: actions/download-artifact@v4
         with:
           name: calibri-fusion-growth-f08-runtime-budget-G0
@@ -61,22 +35,27 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: calibri-fusion-growth-g43-balanced
-          run-id: 46120770020
-          path: inputs/parent
+          name: calibri3-integrated-tokenizer-upgrade
+          run-id: 46243659523
+          path: inputs/previous512
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-v009c-frozen-l6
-          run-id: 46175642651
-          path: inputs/c
-          github-token: ${{ github.token }}
-      - name: Native CPU context feasibility
-        run: python -m research.calibri3.language.context_preflight --g05 inputs/g05 --f08 inputs/f08 --parent inputs/parent --c inputs/c --out results/context --targets ${{ matrix.targets }}
+      - name: Matched nested Russian BPE budgets
+        run: python -m research.calibri3.language.tokenizer_upgrade --f08 inputs/f08 --out results/tokenizer-sweep --budgets 512 1024 2048 4096
+      - name: Verify previously measured 512-token candidate
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          a=Path('inputs/previous512');b=Path('results/tokenizer-sweep/512')
+          for n in ('candidate_tokenizer.json','NEW_ID_MAP.json'):
+              assert json.loads((a/n).read_text())==json.loads((b/n).read_text()),n
+          assert json.loads((a/'TOKENIZER_UPGRADE_REPORT.json').read_text())['results']==json.loads((b/'TOKENIZER_UPGRADE_REPORT.json').read_text())['results']
+          print('PREVIOUS512_EXACT_REPRODUCTION PASS')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-context-${{ matrix.group }}
-          path: results/context/
+          name: calibri3-integrated-tokenizer-sweep
+          path: results/tokenizer-sweep/
           retention-days: 30
           if-no-files-found: error
