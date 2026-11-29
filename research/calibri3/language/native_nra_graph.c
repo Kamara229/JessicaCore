@@ -18,7 +18,7 @@ static float logsum(const float *x,size_t n){
 int nra_graph(const NraGraphPlan *p,const float *h,size_t t,float *states,float *minis,float *memory,float *arcs){
     if(t<2||t>8192)return 1;
     /* 96+32+16+16+32+32+128+12+32+1 = 397 floats/token. */
-    float *buf=malloc(t*397*sizeof(float));if(!buf)return 2;
+    float *buf=malloc(t*(96+32+16+16+32+32+128+12+32+1)*sizeof(float));if(!buf)return 2;
     float *flat=buf,*base=flat+t*96,*q=base+t*32,*k=q+t*16,
           *morph=k+t*16,*mp=morph+t*32,*feat=mp+t*32,
           *mk=feat+t*128,*sk=mk+t*12,*score=sk+t*32;
