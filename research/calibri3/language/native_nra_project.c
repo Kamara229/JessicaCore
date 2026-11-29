@@ -11,7 +11,7 @@ void nra_softmax(float *x,size_t n){
 }
 float nra_gelu(float x){return .5f*x*(1.f+erff(x*.7071067811865475244f));}
 void nra_project(const NraProjector *p,const float *early,float *out,size_t t){
-    memcpy(out,early,6*t*320*sizeof(float));
+    if(out!=early)memcpy(out,early,6*t*320*sizeof(float));
     for(unsigned slot=0;slot<6;slot++){
         float mix[6];memcpy(mix,p->mix+slot*6,sizeof mix);nra_softmax(mix,6);
         for(size_t i=0;i<t;i++){
