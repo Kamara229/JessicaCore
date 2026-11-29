@@ -28,12 +28,14 @@ int main(int argc,char **argv){
     if(argc==16&&strcmp(argv[15],"-")&&copy_open(&r->copy,argv[15],vocab))return 25;
     int contextual=!strcmp(argv[12],"context");
     int late=!strcmp(argv[12],"late");
-    int feature=contextual||late||!strcmp(argv[12],"features");
+    int tail=!strcmp(argv[12],"tail11");
+    int feature=tail||contextual||late||!strcmp(argv[12],"features");
     if(!feature&&strcmp(argv[12],"text"))return 8;
     if(feature&&(r->language.count||r->copy.data))return 9;
     FILE *f=fopen(argv[13],"rb"),*out=fopen(argv[14],"wb");if(!f||!out)return 10;
     uint32_t count;if(fread(&count,4,1,f)!=1||count<1||count>10000||fwrite(&count,4,1,out)!=1)return 11;
     float *a=NULL,*b=NULL,*context=NULL,*trace=NULL;
+    if(tail){trace=malloc(C3_CONTEXT*(H+GT_RANK)*sizeof(float));if(!trace)return 30;}
     if(late){trace=malloc(C3_LATE_WIDTH*sizeof(float));if(!trace)return 28;}
     if(contextual){context=malloc(C3_CONTEXT*320*sizeof(float));if(!context)return 26;}
     if(feature){a=malloc(vocab*4);b=malloc(vocab*4);if(!a||!b)return 12;}
@@ -44,9 +46,10 @@ int main(int argc,char **argv){
             uint32_t t;float h[640];
             if(fread(&t,4,1,f)!=1||t<2||t>C3_CONTEXT||fread(ids,4,t,f)!=t)return 13;
             for(unsigned j=0;j<t;j++)if(ids[j]>=vocab)return 14;
-            if(late?runtime_late(r,ids,t,a,b,h,trace):(contextual?runtime_context(r,ids,t,a,b,h,context):runtime_features(r,ids,t,a,b,h)))return 15;
+            if(tail?runtime_tail_boundary(r,ids,t,a,b,h,trace):(late?runtime_late(r,ids,t,a,b,h,trace):(contextual?runtime_context(r,ids,t,a,b,h,context):runtime_features(r,ids,t,a,b,h))))return 15;
             if(fwrite(h,4,640,out)!=640||fwrite(a,4,vocab,out)!=vocab||fwrite(b,4,vocab,out)!=vocab)return 16;
             if(contextual&&fwrite(context,4,t*320,out)!=t*320)return 27;
+            if(tail&&fwrite(trace,4,t*(H+GT_RANK),out)!=t*(H+GT_RANK))return 31;
             if(late&&fwrite(trace,4,C3_LATE_WIDTH,out)!=C3_LATE_WIDTH)return 29;
             continue;
         }
