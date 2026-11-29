@@ -7,6 +7,7 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 from .native_architecture_model import ArchitectureModel
+from .native_step_decode_cache import StepDecodeCache
 from .native_text_bridge import TextRuntime
 from .native_training_evaluation import evaluate_modes
 from .native_language_pilot import totals
@@ -19,9 +20,12 @@ def same_state(a,b):
     if isinstance(a,(list,tuple)):return type(a)==type(b) and len(a)==len(b) and all(same_state(x,y) for x,y in zip(a,b))
     return a==b
 
-def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out,force_fault=False,paired=None,contrast_weight=0.):
+def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out,force_fault=False,paired=None,contrast_weight=0.,reuse_decode=False):
     model=ArchitectureModel(plans,recipe)
     head=copy.deepcopy(warm)
+    decode_cache=StepDecodeCache(model) if reuse_decode else None
+    timings={"update_seconds":0.,"decode_seconds":0.,"vjp_seconds":0.,"validation_seconds":0.,"export_seconds":0.}
+    cache_bytes=0
     groups=model.groups()
     optgroups=[{"params":list(head.parameters()),"lr":1e-4}]
     for name,ps in groups.items():
@@ -47,12 +51,16 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
         pair_batches=[[paired[k] for k in order[i:i+2]] for i in range(0,32,2)]
         batches=[b[:4]+[i for a,c,_,_ in ps for i in (a,c)] for b,ps in zip(batches,pair_batches)]
     def update(batch,ps=None):
+        nonlocal cache_bytes
+        started=time.perf_counter()
         def weight(j):
             w=samples[j][3]
             return 2*w if w>=4 else w
         denom=sum(weight(j) for i in batch for j in lookup[i])
         opt.zero_grad(set_to_none=True)
         loss_value=0.
+        if decode_cache:
+            t=time.perf_counter();cache_bytes=decode_cache.begin();timings["decode_seconds"]+=time.perf_counter()-t
         for part_index,part in enumerate((batch[:4],batch[4:])):
             part=sorted(part,key=lambda i:len(ids[i]))
             h,z=model.batch_forward([ids[i] for i in part]);z=head(h,z)
@@ -72,8 +80,11 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
                     margins.extend((F.relu(2.+za[y]-za[x]),F.relu(2.+zb[x]-zb[y])))
                 loss=loss+contrast_weight*torch.stack(margins).mean()
             assert torch.isfinite(loss);loss.backward();loss_value+=float(loss.detach())
+        if decode_cache:
+            t=time.perf_counter();decode_cache.finish();timings["vjp_seconds"]+=time.perf_counter()-t
         assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in params)
         torch.nn.utils.clip_grad_norm_(params,5.,error_if_nonfinite=True);opt.step()
+        timings["update_seconds"]+=time.perf_counter()-started
         return loss_value
     accepted_plans=list(plans);accepted_head=warm_path
     logs=[];accepted=0;rolled_back=0;start=time.perf_counter()
@@ -94,11 +105,15 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
                     for slot in head.heads:
                         slot.up.bias[head.active.index(2)]+=1000.
             proposal=out/f"proposal_{block}_{retry}";proposal.mkdir()
+            t=time.perf_counter()
             cand,physical=model.export(plans,proposal,require_changes=False)
             hp=proposal/"HEAD.bin";head.save(hp)
+            timings["export_seconds"]+=time.perf_counter()-t
             changed=any(sha(a)!=sha(b) for a,b in zip(cand,accepted_plans))
             candidate=TextRuntime(rt.exe,cand,out)
+            t=time.perf_counter()
             evaluated,ev=evaluate_modes(candidate,f"tx_{block}_{retry}",replay,tk,recipe,hp,hf,backend)
+            timings["validation_seconds"]+=time.perf_counter()-t
             scores={m:totals(evaluated[m][0])["REPLAY"] for m in modes}
             passed=all(scores[m]["exact_EOS"]==32 and scores[m]["invalid_utf8"]==0 for m in modes)
             if injected:assert not passed and changed and bool(state["state"]), "fault must trigger genuine native rejection after a committed block"
@@ -128,4 +143,4 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
         faults=[r for r in logs if r["fault_injected"]]
         assert len(faults)==1 and faults[0]["rollback_verified"] and faults[0]["optimizer_state_exact"]
         assert any(r["block"]==1 and r["retry"]>0 and r["committed"] for r in logs),"retry did not recover"
-    return accepted_plans,accepted_head,{"fault_test":force_fault,"accepted_blocks":accepted,"rolled_back_attempts":rolled_back,"attempts":logs,"seconds":time.perf_counter()-start,"trainable_scalars":sum(p.numel() for p in params)}
+    return accepted_plans,accepted_head,{"fault_test":force_fault,"decode_reuse":reuse_decode,"cache_bytes":cache_bytes,"timings":timings,"accepted_blocks":accepted,"rolled_back_attempts":rolled_back,"attempts":logs,"seconds":time.perf_counter()-start,"trainable_scalars":sum(p.numel() for p in params)}
