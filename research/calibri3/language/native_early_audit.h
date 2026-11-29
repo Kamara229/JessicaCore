@@ -5,14 +5,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-static inline int early_audit_write(C3Runtime *r,size_t t,FILE *out){
+static inline int early_audit_write(C3Runtime *r,size_t t,FILE *out,int joint){
 #ifdef C3_PREFIX_CACHE
     if(r->prefix.len!=t)return 1;
     float *a=malloc(12*t*H*sizeof(float));if(!a)return 2;
     for(unsigned l=0;l<6;l++)memcpy(a+l*t*H,r->prefix.states+l*r->prefix.cap*H,t*H*sizeof(float));
     nra_project(&r->nra.projector,a,a,t);
     int rc=fwrite(a,4,12*t*H,out)!=12*t*H;
-    if(rc){free(a);return rc;}
+    if(rc||!joint){free(a);return rc;}
     float *g=malloc(38*t*sizeof(float));if(!g){free(a);return 4;}
     NraJointOutput z;
     rc=nra_graph(&r->nra.graph,a,t,g,g+6*t,g+14*t,g+30*t);

@@ -13,7 +13,13 @@ from .native_language_pilot import totals
 
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 
-def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out):
+def same_state(a,b):
+    if torch.is_tensor(a):return torch.is_tensor(b) and torch.equal(a,b)
+    if isinstance(a,dict):return isinstance(b,dict) and a.keys()==b.keys() and all(same_state(a[k],b[k]) for k in a)
+    if isinstance(a,(list,tuple)):return type(a)==type(b) and len(a)==len(b) and all(same_state(x,y) for x,y in zip(a,b))
+    return a==b
+
+def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out,force_fault=False):
     model=ArchitectureModel(plans,recipe)
     head=copy.deepcopy(warm)
     groups=model.groups()
@@ -68,6 +74,13 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
             lrs=[lr*(.25**retry) for lr in base_lrs]
             for g,lr in zip(opt.param_groups,lrs):g["lr"]=lr
             losses=[update(b) for b in batches[4*block:4*(block+1)]]
+            injected=force_fault and block==1 and retry==0
+            if injected:
+                # Deliberately corrupt the research-only proposal after real
+                # optimizer updates; never write accepted files.
+                with torch.no_grad():
+                    for slot in head.heads:
+                        slot.up.bias[head.active.index(2)]+=1000.
             proposal=out/f"proposal_{block}_{retry}";proposal.mkdir()
             cand,physical=model.export(plans,proposal,require_changes=False)
             hp=proposal/"HEAD.bin";head.save(hp)
@@ -76,7 +89,8 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
             evaluated,ev=evaluate_modes(candidate,f"tx_{block}_{retry}",replay,tk,recipe,hp,hf,backend)
             scores={m:totals(evaluated[m][0])["REPLAY"] for m in modes}
             passed=all(scores[m]["exact_EOS"]==32 and scores[m]["invalid_utf8"]==0 for m in modes)
-            rec={"block":block,"retry":retry,"lrs":lrs,"losses":losses,"replay":scores,
+            if injected:assert not passed and changed and bool(state["state"]), "fault must trigger genuine native rejection after a committed block"
+            rec={"block":block,"retry":retry,"fault_injected":injected,"lrs":lrs,"losses":losses,"replay":scores,
                  "physical_core_changed_vs_previous":changed,"replay_pass":passed,"committed":passed and changed,"eval":ev}
             if passed and changed:
                 accepted+=1;accepted_plans=cand;accepted_head=hp
@@ -87,12 +101,19 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
                 for p,b in zip(params,before):p.copy_(b)
             opt.load_state_dict(copy.deepcopy(state));opt.zero_grad(set_to_none=True)
             assert all(torch.equal(p,b) for p,b in zip(params,before))
+            assert same_state(opt.state_dict(),state)
+            rec["optimizer_state_exact"]=True
             assert [sha(p) for p in [*accepted_plans,accepted_head]]==reference_hashes
             shutil.rmtree(proposal)
+            assert not proposal.exists()
             rolled_back+=1;rec["rollback_verified"]=True
             logs.append(rec);print("TX_ATTEMPT",rec,flush=True)
         else:
             # If no acceptable proposal, shrink future LR and continue with
             # next TRAIN block from the last committed parameters.
             for g,lr in zip(opt.param_groups,base_lrs):g["lr"]=lr*.25
-    return accepted_plans,accepted_head,{"accepted_blocks":accepted,"rolled_back_attempts":rolled_back,"attempts":logs,"seconds":time.perf_counter()-start,"trainable_scalars":sum(p.numel() for p in params)}
+    if force_fault:
+        faults=[r for r in logs if r["fault_injected"]]
+        assert len(faults)==1 and faults[0]["rollback_verified"] and faults[0]["optimizer_state_exact"]
+        assert any(r["block"]==1 and r["retry"]>0 and r["committed"] for r in logs),"retry did not recover"
+    return accepted_plans,accepted_head,{"fault_test":force_fault,"accepted_blocks":accepted,"rolled_back_attempts":rolled_back,"attempts":logs,"seconds":time.perf_counter()-start,"trainable_scalars":sum(p.numel() for p in params)}

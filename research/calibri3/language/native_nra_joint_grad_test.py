@@ -40,7 +40,7 @@ def run(f08,c,bank,prior,onpath,sweep,vocab,tokenizer,batch,out):
     with req.open("wb") as f:
         f.write(struct.pack("<I",len(chosen)))
         for p in chosen:f.write(struct.pack("<"+"I"*(len(p)+1),len(p),*p))
-    stats=rt.call("EARLY6",newtok,recipe,"-","early6",req,dest)
+    stats=rt.call("EARLY6",newtok,recipe,"-","joint6",req,dest)
     raw=np.fromfile(dest,dtype="<f4",offset=4)
     with dest.open("rb") as f:assert struct.unpack("<I",f.read(4))[0]==len(chosen)
     torch.set_num_threads(2);torch.manual_seed(20270208)

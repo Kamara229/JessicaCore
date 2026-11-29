@@ -29,7 +29,8 @@ int main(int argc,char **argv){
     if(argc==16&&strcmp(argv[15],"-")&&copy_open(&r->copy,argv[15],vocab))return 25;
     int contextual=!strcmp(argv[12],"context");
     int late=!strcmp(argv[12],"late");
-    int early=!strcmp(argv[12],"early6");
+    int joint=!strcmp(argv[12],"joint6");
+    int early=joint||!strcmp(argv[12],"early6");
     int tail7=early||!strcmp(argv[12],"tail7");
     int tail=tail7||!strcmp(argv[12],"tail11");
     int feature=tail||contextual||late||!strcmp(argv[12],"features");
@@ -53,7 +54,7 @@ int main(int argc,char **argv){
             if(fwrite(h,4,640,out)!=640||fwrite(a,4,vocab,out)!=vocab||fwrite(b,4,vocab,out)!=vocab)return 16;
             if(contextual&&fwrite(context,4,t*320,out)!=t*320)return 27;
             if(tail&&fwrite(trace,4,t*(H+GT_RANK),out)!=t*(H+GT_RANK))return 31;
-            if(early&&early_audit_write(r,t,out))return 32;
+            if(early&&early_audit_write(r,t,out,joint))return 32;
             if(late&&fwrite(trace,4,C3_LATE_WIDTH,out)!=C3_LATE_WIDTH)return 29;
             continue;
         }
