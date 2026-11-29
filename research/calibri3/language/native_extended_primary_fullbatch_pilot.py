@@ -107,7 +107,7 @@ def run(f08,c,bank,prior,onpath,sweep,vocab,tokenizer,batch,parent,secondary,out
     denom=json.loads((vocab/"VOCAB_REPORT.json").read_text())["fixed_denominator"]
     size=sum(p.stat().st_size for p in plans)+recipe.stat().st_size+newtok.stat().st_size+rt.exe.stat().st_size+candidate.stat().st_size
     bpp=8*size/denom
-    gates={"primary_bytes_exact":blob[:boundary]==raw[:boundary],"secondary_changed":blob[boundary:]!=raw[boundary:],
+    gates={"secondary_bytes_exact":blob[boundary:]==raw[boundary:],"primary_changed":blob[:boundary]!=raw[:boundary],
            "sequential_train_improvement":scores["sequential"]["TRAIN"]["exact_EOS"]>before["sequential"]["TRAIN"]["exact_EOS"],
            "replay32":all(scores[m]["REPLAY"]["exact_EOS"]==32 for m in scores),
            "parallel_train_nonregression":scores["parallel"]["TRAIN"]["exact_EOS"]>=before["parallel"]["TRAIN"]["exact_EOS"],
