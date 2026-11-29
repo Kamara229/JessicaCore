@@ -4,6 +4,7 @@
 #include "native_architecture.h"
 #include "native_early_audit.h"
 #include "native_tokenizer.h"
+#include "native_adaptive_generation.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,15 +35,18 @@ int main(int argc,char **argv){
     int tail7=early||!strcmp(argv[12],"tail7");
     int tail=tail7||!strcmp(argv[12],"tail11");
     int feature=tail||contextual||late||!strcmp(argv[12],"features");
-    if(!feature&&strcmp(argv[12],"text"))return 8;
+    int adaptive=!strcmp(argv[12],"adaptive");
+    if(!feature&&!adaptive&&strcmp(argv[12],"text"))return 8;
     if(feature&&(r->language.count||r->copy.data))return 9;
     FILE *f=fopen(argv[13],"rb"),*out=fopen(argv[14],"wb");if(!f||!out)return 10;
     uint32_t count;if(fread(&count,4,1,f)!=1||count<1||count>10000||fwrite(&count,4,1,out)!=1)return 11;
+    float threshold=0;
+    if(adaptive&&(fread(&threshold,4,1,f)!=1||!isfinite(threshold)||threshold<0))return 33;
     float *a=NULL,*b=NULL,*context=NULL,*trace=NULL;
     if(tail){trace=malloc(C3_CONTEXT*(H+GT_RANK)*sizeof(float));if(!trace)return 30;}
     if(late){trace=malloc(C3_LATE_WIDTH*sizeof(float));if(!trace)return 28;}
     if(contextual){context=malloc(C3_CONTEXT*320*sizeof(float));if(!context)return 26;}
-    if(feature){a=malloc(vocab*4);b=malloc(vocab*4);if(!a||!b)return 12;}
+    if(feature||adaptive){a=malloc(vocab*4);b=malloc(vocab*4);if(!a||!b)return 12;}
     unsigned total=0,eos=0;
     for(unsigned i=0;i<count;i++){
         uint32_t ids[C3_CONTEXT],n=0,calls=0;
@@ -66,9 +70,16 @@ int main(int argc,char **argv){
         if(fwrite(&prefix,4,1,out)!=1||fwrite(ids,4,t,out)!=t)return 19;
         while(n<hdr[1]){
             uint32_t top[2]={0,0};
-            if(runtime_forward(r,ids,t+n,hdr[2],top))return 20;
+            unsigned use=hdr[2];
+            if(adaptive){
+                float first_margin,second_margin;
+                if(runtime_scores(r,ids,t+n,a,b))return 20;
+                top[0]=adaptive_top(a,vocab,&first_margin);
+                top[1]=adaptive_top(b,vocab,&second_margin);
+                use=top[0]!=2&&second_margin>=threshold;
+            }else if(runtime_forward(r,ids,t+n,hdr[2],top))return 20;
             calls++;
-            for(unsigned j=0;j<=hdr[2]&&n<hdr[1];j++){
+            for(unsigned j=0;j<=use&&n<hdr[1];j++){
                 ids[t+n]=generated[n]=top[j];n++;
                 if(top[j]==2)break;
             }

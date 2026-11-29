@@ -32,13 +32,16 @@ class TextRuntime:
         assert stats["model_loads"]==stats["tokenizer_loads"]==1
         print("NATIVE_TEXT_RUN",name,json.dumps(stats),flush=True)
         return stats
-    def generate(self,name,rows,tokenizer,recipe,learned,hf,backend,mode,copy=None):
+    def generate(self,name,rows,tokenizer,recipe,learned,hf,backend,mode,copy=None,adaptive_margin=None):
         req=self.out/(name+"_req.bin");dest=self.out/(name+"_res.bin")
         with req.open("wb") as f:
             f.write(struct.pack("<I",len(rows)))
+            if adaptive_margin is not None:
+                assert mode=="adaptive" and np.isfinite(adaptive_margin) and adaptive_margin>=0
+                f.write(struct.pack("<f",adaptive_margin))
             for r in rows:
-                b=r["q"].encode();f.write(struct.pack("<III",len(b),r["cap"],int(mode=="parallel"))+b)
-        stats=self.call(name,tokenizer,recipe,learned,"text",req,dest,copy)
+                b=r["q"].encode();f.write(struct.pack("<III",len(b),r["cap"],int(mode in ("parallel","adaptive")))+b)
+        stats=self.call(name,tokenizer,recipe,learned,"adaptive" if adaptive_margin is not None else "text",req,dest,copy)
         data=dest.read_bytes();off=0
         def u32():
             nonlocal off
@@ -55,7 +58,8 @@ class TextRuntime:
             assert p==backend.encode(chat,add_special_tokens=False).ids
             assert answer==backend.decode(g,skip_special_tokens=True)
             assert 1<=n<=r["cap"] and 2 not in g[:-1] and (n==r["cap"] or g[-1]==2)
-            assert calls==(n if mode=="sequential" else (n+1)//2)
+            if mode=="adaptive":assert (n+1)//2<=calls<=n
+            else:assert calls==(n if mode=="sequential" else (n+1)//2)
             result.append({"id":r["id"],"split":r["split"],"task":r["task"],"q":r["q"],
                  "expected":r["answer"],"answer":answer.strip(),"ids":g,"prefix_tokens":len(p),
                  "calls":calls,"EOS":g[-1]==2,"exact_EOS":g[-1]==2 and answer.strip()==r["answer"]})
