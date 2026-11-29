@@ -21,7 +21,7 @@ def same_state(a,b):
     if isinstance(a,(list,tuple)):return type(a)==type(b) and len(a)==len(b) and all(same_state(x,y) for x,y in zip(a,b))
     return a==b
 
-def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out,force_fault=False,paired=None,contrast_weight=0.,reuse_decode=False,displacement=None,model_factory=ArchitectureModel):
+def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,replay,tk,hf,backend,out,force_fault=False,paired=None,contrast_weight=0.,reuse_decode=False,displacement=None,model_factory=ArchitectureModel,full_coverage=False):
     model=model_factory(plans,recipe)
     head=copy.deepcopy(warm)
     decode_cache=StepDecodeCache(model) if reuse_decode else None
@@ -46,8 +46,13 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
         return a[:n]
     # Each step sees 4 protected and 4 language prefixes, length sorted
     # inside each microbatch; retry identical examples.
-    r=schedule(rp,64);l=schedule(lang,64)
-    batches=[r[i:i+4]+l[i:i+4] for i in range(0,64,4)]
+    assert not full_coverage or paired is None
+    blocks=(max(len(rp),len(lang))+15)//16 if full_coverage else 4
+    n=16*blocks
+    r=schedule(rp,n);l=schedule(lang,n)
+    batches=[r[i:i+4]+l[i:i+4] for i in range(0,n,4)]
+    if full_coverage:assert set(r)==set(rp) and set(l)==set(lang)
+    committed_prefixes=set()
     pair_batches=None
     if paired is not None:
         order=schedule(list(range(len(paired))),32)
@@ -99,7 +104,7 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
     accepted_plans=list(plans);accepted_head=warm_path
     logs=[];accepted=0;rolled_back=0;start=time.perf_counter()
     modes=("sequential","parallel")
-    for block in range(4):
+    for block in range(blocks):
         before=[p.detach().clone() for p in params];state=copy.deepcopy(opt.state_dict())
         base_lrs=[g["lr"] for g in opt.param_groups]
         reference_hashes=[sha(p) for p in [*accepted_plans,accepted_head]]
@@ -131,6 +136,7 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
                  "physical_core_changed_vs_previous":changed,"replay_pass":passed,"committed":passed and changed,"eval":ev}
             if passed and changed:
                 accepted+=1;accepted_plans=cand;accepted_head=hp
+                committed_prefixes.update(i for b in batches[4*block:4*(block+1)] for i in b)
                 rec["committed_plan_shas"]=[sha(p) for p in cand];rec["head_sha"]=sha(hp)
                 logs.append(rec);print("TX_ATTEMPT",rec,flush=True)
                 break
@@ -153,4 +159,4 @@ def transaction_fit(plans,recipe,prefixes,samples,lookup,warm,warm_path,rt,repla
         faults=[r for r in logs if r["fault_injected"]]
         assert len(faults)==1 and faults[0]["rollback_verified"] and faults[0]["optimizer_state_exact"]
         assert any(r["block"]==1 and r["retry"]>0 and r["committed"] for r in logs),"retry did not recover"
-    return accepted_plans,accepted_head,{"fault_test":force_fault,"displacement":displacement,"displacement_summary":monitor.summary() if monitor else None,"displacement_records":monitor.records if monitor else None,"decode_reuse":reuse_decode,"cache_bytes":cache_bytes,"timings":timings,"accepted_blocks":accepted,"rolled_back_attempts":rolled_back,"attempts":logs,"seconds":time.perf_counter()-start,"trainable_scalars":sum(p.numel() for p in params)}
+    return accepted_plans,accepted_head,{"scheduled_blocks":blocks,"committed_prefixes":len(committed_prefixes),"committed_language_prefixes":len(committed_prefixes.intersection(lang)),"language_prefixes":len(lang),"committed_replay_prefixes":len(committed_prefixes.intersection(rp)),"replay_prefixes":len(rp),"fault_test":force_fault,"displacement":displacement,"displacement_summary":monitor.summary() if monitor else None,"displacement_records":monitor.records if monitor else None,"decode_reuse":reuse_decode,"cache_bytes":cache_bytes,"timings":timings,"accepted_blocks":accepted,"rolled_back_attempts":rolled_back,"attempts":logs,"seconds":time.perf_counter()-start,"trainable_scalars":sum(p.numel() for p in params)}
