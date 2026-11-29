@@ -11,5 +11,8 @@
 typedef struct {uint32_t att[4][4],ff[6][3];float norm1[H],norm2[H];} CoreLayer;
 typedef struct {uint32_t embedding;float epsilon,theta;CoreLayer layer[NL];float final_norm[H];} CorePlan;
 int core_layer(C3Bank *bank,const CoreLayer *p,float *h,size_t t,float eps,float theta);
+#define C3_LATE_WIDTH (H+6*FF+GT_TRACE_RANK)
+#define GT_TRACE_RANK 32
+int core_layer_trace(C3Bank *bank,const CoreLayer *p,float *h,size_t t,float eps,float theta,float *trace);
 void core_norm(float *out,const float *in,const float *w,size_t t,float eps);
 #endif
