@@ -27,12 +27,14 @@ int main(int argc,char **argv){
     if(strcmp(argv[11],"-")&&language_open(&r->language,argv[11],vocab))return 7;
     if(argc==16&&strcmp(argv[15],"-")&&copy_open(&r->copy,argv[15],vocab))return 25;
     int contextual=!strcmp(argv[12],"context");
-    int feature=contextual||!strcmp(argv[12],"features");
+    int late=!strcmp(argv[12],"late");
+    int feature=contextual||late||!strcmp(argv[12],"features");
     if(!feature&&strcmp(argv[12],"text"))return 8;
     if(feature&&(r->language.count||r->copy.data))return 9;
     FILE *f=fopen(argv[13],"rb"),*out=fopen(argv[14],"wb");if(!f||!out)return 10;
     uint32_t count;if(fread(&count,4,1,f)!=1||count<1||count>10000||fwrite(&count,4,1,out)!=1)return 11;
-    float *a=NULL,*b=NULL,*context=NULL;
+    float *a=NULL,*b=NULL,*context=NULL,*trace=NULL;
+    if(late){trace=malloc(C3_LATE_WIDTH*sizeof(float));if(!trace)return 28;}
     if(contextual){context=malloc(C3_CONTEXT*320*sizeof(float));if(!context)return 26;}
     if(feature){a=malloc(vocab*4);b=malloc(vocab*4);if(!a||!b)return 12;}
     unsigned total=0,eos=0;
@@ -42,9 +44,10 @@ int main(int argc,char **argv){
             uint32_t t;float h[640];
             if(fread(&t,4,1,f)!=1||t<2||t>C3_CONTEXT||fread(ids,4,t,f)!=t)return 13;
             for(unsigned j=0;j<t;j++)if(ids[j]>=vocab)return 14;
-            if(contextual?runtime_context(r,ids,t,a,b,h,context):runtime_features(r,ids,t,a,b,h))return 15;
+            if(late?runtime_late(r,ids,t,a,b,h,trace):(contextual?runtime_context(r,ids,t,a,b,h,context):runtime_features(r,ids,t,a,b,h)))return 15;
             if(fwrite(h,4,640,out)!=640||fwrite(a,4,vocab,out)!=vocab||fwrite(b,4,vocab,out)!=vocab)return 16;
             if(contextual&&fwrite(context,4,t*320,out)!=t*320)return 27;
+            if(late&&fwrite(trace,4,C3_LATE_WIDTH,out)!=C3_LATE_WIDTH)return 29;
             continue;
         }
         uint32_t hdr[3],generated[64];
@@ -72,5 +75,5 @@ int main(int argc,char **argv){
     unsigned used=0;for(unsigned j=0;j<409;j++)used+=r->bank.used[j]>0;
     long rss=peak();if(rss<=0||used!=409)return 24;
     printf("NATIVE_TEXT {\"rows\":%u,\"feature_mode\":%u,\"vocab\":%u,\"generated_tokens\":%u,\"EOS_rows\":%u,\"core_forwards\":%u,\"peak_rss_kib\":%ld,\"model_loads\":1,\"tokenizer_loads\":1,\"learned_bytes\":%zu}\n",count,feature,vocab,total,eos,r->forwards,rss,r->language.bytes);
-    free(context);free(a);free(b);tok_close(&tok);runtime_close(r);free(r);return 0;
+    free(trace);free(context);free(a);free(b);tok_close(&tok);runtime_close(r);free(r);return 0;
 }
