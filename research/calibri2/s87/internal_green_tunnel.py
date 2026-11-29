@@ -246,10 +246,38 @@ def joint_train_step(model, sources, tunnel: IntegratedGreenTunnel,
             # Finite gradients do not guarantee finite optimizer-updated FP16
             # centroids or adapter parameters. Reject before physical packing.
             with torch.no_grad():
-                for p in core:
-                    p.clamp_(-16.0, 16.0)
                 if any(not bool(torch.isfinite(p).all().item()) for p in core + side):
                     raise AssertionError("Nonfinite joint parameter after optimizer step")
+                # Bound the actual stored FP16 displacement, not the raw
+                # gradient. Use one representable step in Adam's direction
+                # when a fixed absolute radius is smaller than an FP16 ULP.
+                # CPU nextafter avoids relying on MPS nextafter support.
+                for p, old in zip(core, snapshot[:len(core)]):
+                    if p.dtype != torch.float16:
+                        raise AssertionError("Expected physically paid FP16 centroids")
+                    origin = old.detach().cpu()
+                    proposed = p.detach().cpu().clamp(-16.0, 16.0)
+                    neighbor = torch.nextafter(origin, proposed)
+                    radius = torch.maximum(
+                        (neighbor.float() - origin.float()).abs(),
+                        torch.full_like(origin, 0.00005, dtype=torch.float32))
+                    delta = proposed.float() - origin.float()
+                    bounded = (origin.float() + delta.clamp(-radius, radius)).half()
+                    # Rounding can overshoot the radius; use the adjacent
+                    # representable value instead, never a dense shadow weight.
+                    bounded = torch.where(
+                        (bounded.float() - origin.float()).abs() > radius,
+                        neighbor, bounded)
+                    if not bool(((bounded.float() - origin.float()).abs() <= radius).all()):
+                        raise AssertionError("FP16 physical trust radius exceeded")
+                    p.copy_(bounded.to(p.device))
+                # Smaller actual residual updates complement the core bound.
+                for p, old in zip(side, snapshot[len(core):]):
+                    p.copy_(old + 0.25 * (p - old))
+                if any(torch.equal(p, old) for p, old in zip(core, snapshot[:len(core)])):
+                    raise AssertionError("No physical centroid change in selected operator")
+                if not any(not torch.equal(p, old) for p, old in zip(side, snapshot[len(core):])):
+                    raise AssertionError("No physical internal tunnel change")
             # A guard may serialize the compact candidate and replay protected
             # TRAIN identities. Its rejection must roll back Adam moments too.
             post_step_guard()
