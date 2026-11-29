@@ -8,5 +8,6 @@ typedef struct {uint8_t *data;size_t bytes;C3Matrix m[409];float centers[256];fl
 int c3_open(C3Bank *b,const char *path);
 void c3_close(C3Bank *b);
 int c3_linear(C3Bank *b,unsigned id,const float *x,float *y,size_t in,size_t out);
+int c3_linear_many(C3Bank *b,unsigned id,const float *x,float *y,size_t in,size_t out,size_t t);
 int c3_embed(C3Bank *b,unsigned id,unsigned row,float *y,size_t width);
 #endif
