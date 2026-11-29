@@ -22,8 +22,9 @@ class EarlyModel(nn.Module):
         self.register_buffer("budget",.5*a[-1].sigmoid())
         self.project=Projector(plans[5])
     def forward(self,ids):
-        h=torch.cat((self.embedding.training_tied_cache,self.embedding.new_rows),0)[ids]
-        c=h.new_zeros((len(ids),32));states=[]
+        return self.from_embeddings(torch.cat((self.embedding.training_tied_cache,self.embedding.new_rows),0)[ids])
+    def from_embeddings(self,h):
+        c=h.new_zeros((h.shape[0],32));states=[]
         for j,l in enumerate(self.layers):
             h,c=l(h,c)
             if j==5:
