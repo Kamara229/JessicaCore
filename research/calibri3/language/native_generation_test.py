@@ -59,7 +59,7 @@ def run(g05,f08,parent,c,bank,prior,onpath,replay,out,mode):
     subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp",
         *[str(root/n) for n in ("native_generation_main.c","native_architecture.c","native_core.c","native_bank.c","packed_kernel.c",
          "native_tunnel.c","native_adapters.c","native_legacy.c","native_nra_project.c","native_nra_graph.c",
-         "native_nra_structured.c","native_npa.c","native_nra_joint.c","native_nra_onpath.c","native_vocab.c","native_language_head.c")],"-lm","-o",str(exe)],check=True)
+         "native_nra_structured.c","native_npa.c","native_nra_joint.c","native_nra_onpath.c","native_vocab.c","native_language_head.c","native_copy_head.c")],"-lm","-o",str(exe)],check=True)
     dest=out/"RESPONSES.bin";start=time.perf_counter()
     proc=subprocess.run([str(x.resolve()) for x in (exe,*plans,req,dest)],check=True,capture_output=True,text=True)
     native_seconds=time.perf_counter()-start
