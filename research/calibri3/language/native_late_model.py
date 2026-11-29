@@ -50,7 +50,7 @@ class LateModel(nn.Module):
     def hidden(self,trace,slot):
         assert trace.ndim==2 and trace.shape[1]==WIDTH
         a,b,c,d,e,f=[m(trace[:,320+i*1536:320+(i+1)*1536]) for i,m in enumerate(self.down)]
-        h=trace[:,:320]+((.25*(a+f)+.25*b)+.125*c)+.0625*(d+e)
+        h=trace[:,:320]+(((.25*(a+f)+.25*b)+.125*c)+.0625*(d+e))
         z=F.linear(F.layer_norm(h,(320,)),self.encoder).tanh()
         carry=self.mix*trace[:,-32:]+(1-self.mix)*z
         h=h+ste(self.gate).tanh()*F.linear(carry,self.decoder)
