@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 exact early prefix cache
+name: CALIBRI 3.0 exact full twelve-layer cache
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -27,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 86
+          test "$(wc -l </tmp/scope)" -eq 89
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -93,12 +93,18 @@ jobs:
           run-id: 46268657113
           path: inputs/batch
           github-token: ${{ github.token }}
-      - name: Exact early prefix reuse and invalidation benchmark
-        run: python -m research.calibri3.language.native_prefix_cache_test --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --out results/core
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-prefix-cache
+          run-id: 46298343473
+          path: inputs/prefix
+          github-token: ${{ github.token }}
+      - name: Exact full-cache reuse and NRA invalidation benchmark
+        run: python -m research.calibri3.language.native_full_cache_test --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --prefix inputs/prefix --out results/core
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-native-prefix-cache
+          name: calibri3-native-full-cache
           path: results/core/
           retention-days: 30
           if-no-files-found: error
