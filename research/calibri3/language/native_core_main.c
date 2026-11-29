@@ -7,6 +7,12 @@
 #include <math.h>
 #include <string.h>
 #include <sys/resource.h>
+static long peak_kib(void){
+    FILE *f=fopen("/proc/self/status","r");if(!f)return -1;
+    char line[256];long v=-1;
+    while(fgets(line,sizeof line,f))if(sscanf(line,"VmHWM: %ld",&v)==1)break;
+    fclose(f);return v;
+}
 int main(int argc,char **argv){
     if(argc!=5)return 1;
     C3Bank bank;CorePlan plan;
@@ -33,7 +39,7 @@ int main(int argc,char **argv){
     unsigned top=0;for(unsigned i=0;i<49152;i++){if(!isfinite(logits[i]))return 17;if(logits[i]>logits[top])top=i;}
     if(fwrite(logits,4,49152,f)!=49152||fclose(f))return 18;
     unsigned used=0;for(unsigned i=0;i<409;i++)used+=bank.used[i]>0;
-    struct rusage u;if(getrusage(RUSAGE_SELF,&u))return 19;
-    printf("NATIVE_CORE {\"tokens\":%u,\"layers\":12,\"used_matrices\":%u,\"peak_rss_kib\":%ld,\"top_id\":%u,\"bank_bytes\":%zu,\"plan_bytes\":%zu}\n",t,used,u.ru_maxrss,top,bank.bytes,sizeof plan);
+    long peak=peak_kib();if(peak<=0)return 19;
+    printf("NATIVE_CORE {\"tokens\":%u,\"layers\":12,\"used_matrices\":%u,\"peak_rss_kib\":%ld,\"top_id\":%u,\"bank_bytes\":%zu,\"plan_bytes\":%zu}\n",t,used,peak,top,bank.bytes,sizeof plan);
     free(h);free(logits);c3_close(&bank);return used==409?0:20;
 }
