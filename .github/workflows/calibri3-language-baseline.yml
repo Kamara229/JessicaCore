@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 physical RAM and inference audit
+name: CALIBRI 3.0 bounded NRA3 runtime
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -7,20 +7,20 @@ permissions:
   contents: read
   actions: read
 jobs:
-  memory:
+  nra:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'research/calibri3-language-baseline-20261129'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {arm: grad, target: 1024}
-          - {arm: nograd, target: 1024}
-          - {arm: grad, target: 2048}
-          - {arm: nograd, target: 2048}
-          - {arm: nograd, target: 4096}
-          - {arm: grad_trace, target: 512}
+          - {arm: full, target: 1024}
+          - {arm: tiled, target: 1024}
+          - {arm: full, target: 2048}
+          - {arm: tiled, target: 2048}
+          - {arm: full, target: 4096}
+          - {arm: tiled, target: 4096}
     env:
       PYTHONPATH: .:research:research/calibri
       OMP_NUM_THREADS: '2'
@@ -37,7 +37,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 8
+          test "$(wc -l </tmp/scope)" -eq 11
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -71,12 +71,18 @@ jobs:
           run-id: 46175642651
           path: inputs/c
           github-token: ${{ github.token }}
-      - name: Matched CPU memory measurement
-        run: python -m research.calibri3.language.memory_audit --g05 inputs/g05 --f08 inputs/f08 --parent inputs/parent --c inputs/c --out results/memory --target ${{ matrix.target }} --arm ${{ matrix.arm }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-memory-nograd-${{ matrix.target }}
+          run-id: 46253303827
+          path: inputs/reference
+          github-token: ${{ github.token }}
+      - name: Matched bounded NRA3 native execution and protected replay
+        run: python -m research.calibri3.language.nra_memory_test --g05 inputs/g05 --f08 inputs/f08 --parent inputs/parent --c inputs/c --out results/nra --target ${{ matrix.target }} --arm ${{ matrix.arm }} --reference inputs/reference
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-memory-${{ matrix.arm }}-${{ matrix.target }}
-          path: results/memory/
+          name: calibri3-nra-${{ matrix.arm }}-${{ matrix.target }}
+          path: results/nra/
           retention-days: 30
           if-no-files-found: error
