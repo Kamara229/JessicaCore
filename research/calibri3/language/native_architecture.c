@@ -37,7 +37,7 @@ static int readout(C3Runtime *r,const float *h,float *logits,uint32_t *top,unsig
     }
     return 0;
 }
-static int forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2],float *first,float *second_scores,float *hidden,float *context){
+static int forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2],float *first,float *second_scores,float *hidden,float *context,float *late){
     if(t<2||t>C3_CONTEXT||r->nra.hidden)return 1;
     r->nra.captured=r->nra.called=0;r->nra.tokens=0;
     float *h=malloc(t*H*sizeof(float)),*carry=calloc(t*GT_RANK,sizeof(float)),
@@ -45,7 +45,10 @@ static int forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32
     int rc=2;if(!h||!carry||!logits)goto done;
     for(size_t i=0;i<t;i++)if(vocab_row(&r->vocab,&r->bank,r->core.embedding,ids[i],h+i*H))goto done;
     for(unsigned l=0;l<NL;l++){
-        if(core_layer(&r->bank,&r->core.layer[l],h,t,r->core.epsilon,r->core.theta))goto done;
+        if(l==11&&late){
+            memcpy(late+H+6*FF,carry+(t-1)*GT_RANK,GT_RANK*sizeof(float));
+            if(core_layer_trace(&r->bank,&r->core.layer[l],h,t,r->core.epsilon,r->core.theta,late))goto done;
+        }else if(core_layer(&r->bank,&r->core.layer[l],h,t,r->core.epsilon,r->core.theta))goto done;
         legacy_donor(&r->legacy,h,t,l);
         if(tunnel_layer(&r->tunnel,h,carry,t,l))goto done;
         legacy_expand(&r->legacy,h,t,l);
@@ -70,9 +73,11 @@ static int forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32
 done:free(h);free(carry);free(logits);nra_close(&r->nra);return rc;
 }
 
-int runtime_forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2]){return forward(r,ids,t,parallel,top,0,0,0,0);}
-int runtime_scores(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second){uint32_t top[2];return forward(r,ids,t,1,top,first,second,0,0);}
+int runtime_forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2]){return forward(r,ids,t,parallel,top,0,0,0,0,0);}
+int runtime_scores(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second){uint32_t top[2];return forward(r,ids,t,1,top,first,second,0,0,0);}
 
-int runtime_features(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,0);}
+int runtime_features(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,0,0);}
 
-int runtime_context(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *context){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,context);}
+int runtime_context(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *context){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,context,0);}
+
+int runtime_late(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *late){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,0,late);}
