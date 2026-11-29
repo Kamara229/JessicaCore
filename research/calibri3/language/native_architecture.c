@@ -23,7 +23,11 @@ int runtime_open(C3Runtime *r,const char *bank,const char *core,const char *gt,c
     }
     return 0;
 }
-void runtime_close(C3Runtime *r){nra_close(&r->nra);c3_close(&r->bank);vocab_close(&r->vocab);language_close(&r->language);copy_close(&r->copy);}
+void runtime_close(C3Runtime *r){
+#ifdef C3_PREFIX_CACHE
+    prefix_close(&r->prefix);
+#endif
+nra_close(&r->nra);c3_close(&r->bank);vocab_close(&r->vocab);language_close(&r->language);copy_close(&r->copy);}
 static int readout(C3Runtime *r,const float *h,float *logits,uint32_t *top,unsigned slot,const uint32_t *ids,const float *context,size_t t){
     if(c3_linear(&r->bank,r->core.embedding,h,logits,H,C3_VOCAB))return 1;
     c3_head(&r->adapters,h,logits);
@@ -43,8 +47,14 @@ static int forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32
     float *h=malloc(t*H*sizeof(float)),*carry=calloc(t*GT_RANK,sizeof(float)),
           *logits=malloc((C3_VOCAB+r->vocab.count)*sizeof(float));
     int rc=2;if(!h||!carry||!logits)goto done;
+    unsigned first_layer=0;
+#ifdef C3_PREFIX_CACHE
+    if(prefix_run(r,ids,t,h,carry))goto done;
+    first_layer=6;
+#else
     for(size_t i=0;i<t;i++)if(vocab_row(&r->vocab,&r->bank,r->core.embedding,ids[i],h+i*H))goto done;
-    for(unsigned l=0;l<NL;l++){
+#endif
+    for(unsigned l=first_layer;l<NL;l++){
         if(l==11&&late){
             memcpy(late+H+6*FF,carry+(t-1)*GT_RANK,GT_RANK*sizeof(float));
             if(core_layer_trace(&r->bank,&r->core.layer[l],h,t,r->core.epsilon,r->core.theta,late))goto done;
@@ -70,7 +80,11 @@ static int forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32
         if(readout(r,second,logits,top+1,1,ids,h,t))goto done;
         if(second_scores)memcpy(second_scores,logits,(C3_VOCAB+r->vocab.count)*sizeof(float));}
     r->forwards++;rc=0;
-done:free(h);free(carry);free(logits);nra_close(&r->nra);return rc;
+done:free(h);free(carry);free(logits);nra_close(&r->nra);
+#ifdef C3_PREFIX_CACHE
+    if(rc)r->prefix.len=0;
+#endif
+    return rc;
 }
 
 int runtime_forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2]){return forward(r,ids,t,parallel,top,0,0,0,0,0);}
