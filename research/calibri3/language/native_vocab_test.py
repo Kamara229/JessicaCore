@@ -98,7 +98,7 @@ def run(g05,f08,parent,c,bank,prior,onpath,sweep,migration,out,n):
         f.write(struct.pack("<I",len(requests)))
         for _,_,p,mode in requests:f.write(struct.pack("<"+"I"*(len(p)+2),len(p),mode,*p))
     root=Path(__file__).parent;exe=out/"native_vocab"
-    common=("native_architecture.c","native_core.c","native_bank.c","packed_kernel.c","native_tunnel.c","native_adapters.c","native_legacy.c","native_nra_project.c","native_nra_graph.c","native_nra_structured.c","native_npa.c","native_nra_joint.c","native_nra_onpath.c","native_vocab.c")
+    common=("native_architecture.c","native_core.c","native_bank.c","packed_kernel.c","native_tunnel.c","native_adapters.c","native_legacy.c","native_nra_project.c","native_nra_graph.c","native_nra_structured.c","native_npa.c","native_nra_joint.c","native_nra_onpath.c","native_vocab.c","native_language_head.c")
     def build(dest,main):
         subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp",
             *[str(root/k) for k in (main,*common)],"-lm","-o",str(dest)],check=True)
