@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 native compact tokenizer sweep
+name: CALIBRI 3.0 T4096 native language pilot
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -10,11 +10,7 @@ jobs:
   native_core:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'research/calibri3-language-baseline-20261129'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [512, 1024, 2048, 4096]
+    timeout-minutes: 90
     env:
       PYTHONPATH: .:research:research/calibri
       OMP_NUM_THREADS: '2'
@@ -31,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 59
+          test "$(wc -l </tmp/scope)" -eq 65
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -51,22 +47,64 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
+          name: calibri3-v009c-frozen-l6
+          run-id: 46175642651
+          path: inputs/c
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-standalone-native-matrix-loader
+          run-id: 46257528810
+          path: inputs/bank
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-legacy-64
+          run-id: 46260077148
+          path: inputs/prior
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-onpath-64
+          run-id: 46262831395
+          path: inputs/onpath
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
           name: calibri3-integrated-tokenizer-sweep
           run-id: 46245763485
           path: inputs/sweep
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: calibri3-native-vocab-${{ matrix.n }}
+          name: calibri3-native-vocab-4096
           run-id: 46264426027
           path: inputs/vocab
           github-token: ${{ github.token }}
-      - name: Native tokenizer exact ID and byte parity
-        run: python -m research.calibri3.language.native_tokenizer_test --f08 inputs/f08 --sweep inputs/sweep --vocab inputs/vocab --out results/core --n ${{ matrix.n }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-tokenizer-4096
+          run-id: 46266225127
+          path: inputs/tokenizer
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-generation-sequential
+          run-id: 46263475380
+          path: inputs/oldseq
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-generation-parallel
+          run-id: 46263475380
+          path: inputs/oldpar
+          github-token: ${{ github.token }}
+      - name: Native text baseline and actual compact language training
+        run: python -m research.calibri3.language.native_language_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --oldseq inputs/oldseq --oldpar inputs/oldpar --out results/core
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-native-tokenizer-${{ matrix.n }}
+          name: calibri3-t4096-native-language-pilot
           path: results/core/
           retention-days: 30
           if-no-files-found: error
