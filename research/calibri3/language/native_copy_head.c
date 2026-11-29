@@ -15,13 +15,13 @@ int copy_open(C3Copy *p,const char *path,unsigned vocab){
     memset(p,0,sizeof *p);
     FILE *f=fopen(path,"rb");if(!f)return 1;
     uint32_t h[2];
-    if(fread(h,4,2,f)!=2||h[0]!=0x31503343||h[1]!=vocab){fclose(f);return 2;}
+    if(fread(h,4,2,f)!=2||(h[0]!=0x31503343&&h[0]!=0x32503343)||h[1]!=vocab){fclose(f);return 2;}
     p->data=malloc(2*STRIDE*2);if(!p->data){fclose(f);return 3;}
     int rc=fread(p->data,2,2*STRIDE,f)!=2*STRIDE||fgetc(f)!=EOF;
     fclose(f);
     if(rc){copy_close(p);return 4;}
     for(unsigned i=0;i<2*STRIDE;i++)if(!isfinite(half(p->data[i]))){copy_close(p);return 5;}
-    p->bytes=8+2*STRIDE*2;p->vocab=vocab;return 0;
+    p->bytes=8+2*STRIDE*2;p->vocab=vocab;p->mixture=h[0]==0x32503343;return 0;
 }
 static void norm(const float *h,float *x){
     float mu=0,v=0;for(unsigned j=0;j<WIDTH;j++)mu+=h[j];mu/=WIDTH;
@@ -39,7 +39,17 @@ int copy_apply(const C3Copy *p,const uint32_t *ids,const float *context,size_t t
     float x[WIDTH],q[32],key[32];norm(h,x);project(d,x,q);
     float g=half(d[2*32*WIDTH+WIDTH]);
     for(unsigned j=0;j<WIDTH;j++)g+=half(d[2*32*WIDTH+j])*x[j];
-    float gain=60.f/(1.f+expf(-g));
+    float gain=60.f/(1.f+expf(-g)),logz=0;
+    if(p->mixture){
+        /* logaddexp(base score, logZ + gate log-odds + log pointer mass)
+           normalizes to (1-sigmoid(g))*base + sigmoid(g)*pointer.
+           Unlike C3P1, an unseen token need not overcome its low base score. */
+        float m=-INFINITY;double z=0;
+        for(unsigned j=0;j<p->vocab;j++)m=fmaxf(m,logits[j]);
+        for(unsigned j=0;j<p->vocab;j++)z+=exp((double)logits[j]-m);
+        logz=m+(float)log(z);
+        g=fmaxf(-20.f,fminf(20.f,g));
+    }
     float *score=malloc(t*sizeof(float));if(!score)return 2;
     float max=-INFINITY,sum=0;
     for(size_t i=0;i<t;i++){
@@ -55,7 +65,12 @@ int copy_apply(const C3Copy *p,const uint32_t *ids,const float *context,size_t t
         int seen=0;for(size_t j=0;j<i;j++)if(ids[j]==ids[i]){seen=1;break;}
         if(seen)continue;
         float mass=0;for(size_t j=i;j<t;j++)if(ids[j]==ids[i])mass+=score[j]/sum;
-        logits[ids[i]]+=log1pf(expm1f(gain)*mass);
+        if(p->mixture){
+            if(mass>0){
+                float a=logits[ids[i]],b=logz+g+logf(mass),m=fmaxf(a,b);
+                logits[ids[i]]=m+log1pf(expf(-fabsf(a-b)));
+            }
+        }else logits[ids[i]]+=log1pf(expm1f(gain)*mass);
         if(!isfinite(logits[ids[i]])){free(score);return 4;}
     }
     free(score);return 0;
