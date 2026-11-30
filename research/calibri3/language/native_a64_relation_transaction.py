@@ -35,8 +35,12 @@ def run_relation_transaction(plans,recipe,tokenizer,head,copy,prefixes,samples,
     reserve=np.where(anchor,reserve,0.)
     assert int(old_deficit.sum())<=1
     pairs=binding_pairs(prefixes,samples,evaluation,hf,backend)
-    graph,fit,expected_ce,expected_m=fit_fn(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,workers,base_ce,base_m,reserve)
-    candidate=[*plans[:5],graph,*plans[6:]]
+    physical,fit,expected_ce,expected_m=fit_fn(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,workers,base_ce,base_m,reserve)
+    candidate=list(physical) if isinstance(physical,(tuple,list)) else [*plans[:5],physical,*plans[6:]]
+    graph=candidate[5]
+    assert len(candidate)==len(plans)==8
+    assert all(candidate[i]==plans[i] for i in (1,3,4,6,7))
+    assert all(a.stat().st_size==b.stat().st_size for a,b in zip(candidate,plans))
     rt=TextRuntime(normal,candidate,out)
     ce,m=train_values(rt,'a64_final_native',prefixes,samples,tokenizer,recipe,head,copy)
     assert np.array_equal(ce,expected_ce) and np.array_equal(m,expected_m)
@@ -72,8 +76,10 @@ def run_relation_transaction(plans,recipe,tokenizer,head,copy,prefixes,samples,
            'overall_nonregression':total(after,splits)>=total(before,splits),
            'bounded_independent_dev':all(count(after,mode,k)>=count(ref,mode,k)-1 for ref in (before,prior['before']) for mode in modes for k in independent) and all(total(after,independent)>=total(ref,independent)-1 for ref in (before,prior['before'])),
            'bpp':bpp<=.7,'immutable_inputs':all(sha(p)==h for p,h in inputs.items())}
+    if stage=='A7.1':
+        gates.update(physical_core_change=sha(candidate[0])!=sha(plans[0]),physical_gt_change=sha(candidate[2])!=sha(plans[2]),joint_gradient=fit['gradient']['joint_loss'])
     result={'stage':stage,'accepted_parent':parent_version,'parent_run':parent_run,
-            'bank_sha':sha(plans[0]),'head_sha':sha(head),'gt_sha':sha(plans[2]),
+            'parent_bank_sha':sha(plans[0]),'bank_sha':sha(candidate[0]),'head_sha':sha(head),'parent_gt_sha':sha(plans[2]),'gt_sha':sha(candidate[2]),
             'parent_graph_sha':sha(plans[5]),'graph_sha':sha(graph),'fit':fit,
             'paired_train':{'before':p0,'after':p1,'pairs':len(pairs)},
             'native_train':{'weighted_ce_before':p0['global_ce'],'weighted_ce_after':p1['global_ce'],'correct_before':int(anchor.sum()),'correct_after':int((m>0).sum()),'lost':int((anchor&(m<=0)).sum()),'reserve_fail':int((anchor&(m<reserve)).sum())},
@@ -81,7 +87,7 @@ def run_relation_transaction(plans,recipe,tokenizer,head,copy,prefixes,samples,
             'before':before,'after':after,'missed':missed,'bpp':bpp,'gates':gates,
             'native_eval':{mode:v[1] for mode,v in gen.items()},'wall_seconds':time.perf_counter()-start,
             'research_promotion_eligible':all(gates.values()),'candidate_accepted':False,
-            'limitations':'Existing NRA graph coefficients only; paired TRAIN objective and exact native guard. No fresh holdout or J7.'}
+            'limitations':('Joint L12 FFN code, upper GT and NRA updates; no fresh holdout or J7.' if stage=='A7.1' else 'Existing NRA graph coefficients only; paired TRAIN objective and exact native guard. No fresh holdout or J7.')}
     label=stage.replace('.','')+'_REPORT'
     (out/(label+'.json')).write_text(json.dumps(result,indent=2))
     print(label,json.dumps(result),flush=True)
