@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A1.4 residual route learning A2.4
+name: CALIBRI 3.0 A2.4 accepted parent NRA router A3.1
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -27,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 225
+          test "$(wc -l </tmp/scope)" -eq 226
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -123,12 +123,18 @@ jobs:
           run-id: 46357590734
           path: inputs/a14
           github-token: ${{ github.token }}
-      - name: Accepted A1.4 residual route search and cache validation
-        run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --out results/tail
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a24-residual-routes
+          run-id: 46416785860
+          path: inputs/a24
+          github-token: ${{ github.token }}
+      - name: Reproduce accepted A2.4 and train NRA router
+        run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-a24-residual-routes
+          name: calibri3-a31-nra-router
           path: results/tail/
           retention-days: 30
           if-no-files-found: error

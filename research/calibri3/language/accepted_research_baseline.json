@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "model": "CALIBRI 3.0",
-  "accepted_version": "A1.4-adaptive",
-  "previous": "C3P4",
-  "decision": "User-authorized research promotion with bounded deviations; not production release.",
+  "accepted_version": "A2.4",
+  "previous": "A1.4-adaptive",
+  "decision": "A2.4 accepted under user-authorized sequential research promotion. A1.4 physical bank plus learned A2.4 route plan. Not production release.",
   "artifact": {
     "run_id": 46357590734,
     "artifact_id": 15350915091,
@@ -40,5 +40,29 @@
     "minor_deviation": "At most one fewer exact answer per independent split/mode and at most one fewer aggregate independent exact answer relative to both immediate parent and C3P4 anchor. No accumulating regressions.",
     "progress": "A real physical change, improved full TRAIN CE or exact generation, and no overall exact-answer decline. Do not require every small experiment to improve the independent binding score.",
     "scope": "Research promotion only, full J7 and fresh untouched evaluation before release."
+  },
+  "bank_version": "A1.4-adaptive",
+  "route_artifact": {
+    "run_id": 46416785860,
+    "artifact_id": 15378572514,
+    "name": "calibri3-a24-residual-routes",
+    "file": "GT_LEARNED_ROUTES.bin",
+    "sha256": "8ee06c29ed7c8a9b828728851df7463142ec0207c1936a13ad4dc3d76b2e96ec",
+    "report": "A24_ROUTE_LEARNING_REPORT.json",
+    "expires_at": "2026-12-30T12:43:44Z"
+  },
+  "route_metrics": {
+    "changed_routes": 1,
+    "transition": 3,
+    "channel": 5,
+    "mode": 3,
+    "strength": 0.03125,
+    "weighted_ce_before": 0.6122094863714055,
+    "weighted_ce_after": 0.612117582697489,
+    "correct_tokens": 1049,
+    "exact_answers": 224,
+    "independent_exact": 17,
+    "bpp": 0.6529918002379032,
+    "all_gates_pass": true
   }
 }
