@@ -1,4 +1,4 @@
-"""Matched L12 down-projection experiment: fixed assignments versus adaptive
+"""A1.1 transactional L12 experiment: fixed assignments versus adaptive
 assignments with identical continuous updates, TRAIN data and budget.
 The late trace is exact for the six target matrices; the C3P4 pointer is not
 differentiated in this first screening experiment. Native end-to-end evaluation
@@ -55,43 +55,105 @@ def fit(plans,recipe,data,samples,warm,path,adaptive):
     opt=torch.optim.AdamW(params,lr=0.0003,weight_decay=0.)
     rng=torch.Generator().manual_seed(20270218)
     updates=[0]*len(model.down);history=[]
-    # Interleave protected and new data so every update has a replay signal.
+    # Full TRAIN/replay objective is the transaction authority. No held-out
+    # rows are inspected. Preserve every currently correct surrogate token,
+    # not only the 32 replay examples; the native pointer is still frozen.
+    current_ce,current_margin=ce,old_margin
+    anchor=old_margin>0
+    def objective(c):
+        return float((c*weights).sum()/weights.sum())
+    def acceptable(c,m):
+        return (bool(torch.isfinite(c).all() and torch.isfinite(m).all())
+                and not bool(((anchor|(current_margin>0))&(m<=0)).any())
+                and objective(current_ce)-objective(c)>1e-7)
+    def gradients(j,discrete):
+        dense=[decode(m) for m in model.down]
+        fns=[m.forward for m in model.down]
+        for m,d in zip(model.down,dense):m.forward=lambda x,d=d:F.linear(x,d)
+        try:
+            ce,margin=forward(j)
+            guard=ce[:32].mean()+F.relu(floor[j[:32]]-margin[:32]).mean()
+            penalty=F.relu(floor[j]-margin)*protected[j]
+            loss=((ce+penalty)*weights[j]).sum()/weights[j].sum()
+            assert torch.isfinite(loss)
+            if discrete:
+                # Recompute both gradients after the continuous transaction.
+                g=torch.autograd.grad(guard,dense,retain_graph=True)
+                d=torch.autograd.grad(loss,dense)
+                assert all(torch.isfinite(t).all() for t in (*g,*d))
+                return d,g
+            loss.backward()
+        finally:
+            for m,fn in zip(model.down,fns):m.forward=fn
     rp=torch.where(protected)[0];lp=torch.where(~protected)[0]
     assert len(rp)>0 and len(lp)>0
     def perm(pool,n):
         return torch.cat([pool[torch.randperm(len(pool),generator=rng)] for _ in range((n+len(pool)-1)//len(pool))])[:n]
     count=(max(len(rp),len(lp))+31)//32
+    stats={"continuous_committed":0,"continuous_rejected":0,
+           "code_committed":0,"code_rejected":0,"code_noop":0,
+           "proposed_groups":0,"committed_groups":0}
     for epoch in range(2):
         a,b=perm(rp,32*count),perm(lp,32*count)
         for i in range(count):
             j=torch.cat((a[32*i:32*i+32],b[32*i:32*i+32]))
-            opt.zero_grad(set_to_none=True)
-            dense=[decode(m) for m in model.down]
-            fns=[m.forward for m in model.down]
-            for m,d in zip(model.down,dense):m.forward=lambda x,d=d:F.linear(x,d);d.retain_grad()
+            saved=[p.detach().clone() for p in params]
+            opt_state=copy.deepcopy(opt.state_dict())
+            accepted=False
             try:
-                ce,margin=forward(j)
-                guard=ce[:32].mean()+F.relu(floor[j[:32]]-margin[:32]).mean()
-                g=torch.autograd.grad(guard,dense,retain_graph=True) if adaptive else None
-                penalty=F.relu(floor[j]-margin)*protected[j]
-                loss=((ce+penalty)*weights[j]).sum()/weights[j].sum()
-                assert torch.isfinite(loss)
-                loss.backward()
+                opt.zero_grad(set_to_none=True)
+                gradients(j,False)
                 torch.nn.utils.clip_grad_norm_(params,5.,error_if_nonfinite=True)
                 opt.step()
-                if adaptive:
-                    for k,(m,d,r) in enumerate(zip(model.down,dense,g)):
-                        assert d.grad is not None and torch.isfinite(d.grad).all() and torch.isfinite(r).all()
-                        n,_,_=reassign(m,d.grad,r,min(32,max(0,m.codes.numel()//50-updates[k])))
-                        updates[k]+=n
+                c,m=measure()
+                if acceptable(c,m):
+                    current_ce,current_margin=c,m
+                    accepted=True
             finally:
-                for m,fn in zip(model.down,fns):m.forward=fn
-        ce,margin=measure();history.append({"epoch":epoch+1,**summary(ce,margin)})
-        print("ADAPTIVE_CODES_EPOCH",adaptive,history[-1],updates,flush=True)
+                if not accepted:
+                    with torch.no_grad():
+                        for p,old in zip(params,saved):p.copy_(old)
+                    opt.load_state_dict(opt_state)
+            stats["continuous_committed" if accepted else "continuous_rejected"]+=1
+            if adaptive:
+                d,g=gradients(j,True)
+                # Small simultaneous moves, with a lower-budget retry if
+                # rejected. All code tensors restore on failure or exception.
+                for budget in (4,1):
+                    snapshots=[m.codes.clone() for m in model.down]
+                    committed=False
+                    proposed=[]
+                    try:
+                        for k,(m,dg,rg) in enumerate(zip(model.down,d,g)):
+                            n,_,_=reassign(m,dg,rg,min(budget,max(0,m.codes.numel()//50-updates[k])))
+                            proposed.append(n)
+                        n=sum(proposed)
+                        stats["proposed_groups"]+=n
+                        if not n:
+                            stats["code_noop"]+=1
+                            break
+                        c,m=measure()
+                        if acceptable(c,m):
+                            current_ce,current_margin=c,m
+                            committed=True
+                            for k,v in enumerate(proposed):updates[k]+=v
+                            stats["committed_groups"]+=n
+                            stats["code_committed"]+=1
+                        else:stats["code_rejected"]+=1
+                    finally:
+                        if not committed:
+                            with torch.no_grad():
+                                for m,old in zip(model.down,snapshots):m.codes.copy_(old)
+                    if committed:break
+        ce,margin=measure()
+        assert not bool((anchor&(margin<=0)).any())
+        history.append({"epoch":epoch+1,**summary(ce,margin)})
+        print("ADAPTIVE_CODES_TRANSACTION_EPOCH",adaptive,history[-1],stats,updates,flush=True)
     physical=export(model.raw,model.down,model.down_ids,path,adaptive)
     ce,margin=measure()
     report={"adaptive":adaptive,"before":before,"after":summary(ce,margin),"history":history,
             "moves":updates,"physical":physical,"parity":native_parity,"seconds":time.perf_counter()-start,
             "train_prefixes":len(traces),"samples":len(samples),"continuous_updates":2*count,
-            "pointer_gradient":False,"dense_master":False}
+            "pointer_gradient":False,"dense_master":False,"transaction":stats,
+            "full_train_guard":True,"fixed_parent_token_guard":True,"variant":"A1.1"}
     return report
