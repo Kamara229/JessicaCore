@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 secondary pointer continuation
+name: CALIBRI 3.0 accepted context geometry
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -27,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 205
+          test "$(wc -l </tmp/scope)" -eq 207
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -111,12 +111,12 @@ jobs:
           run-id: 46327853530
           path: inputs/pointer
           github-token: ${{ github.token }}
-      - name: Frozen pointer with secondary generative head training
-        run: python -m research.calibri3.language.native_extended_secondary_pointer_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --out results/tail
+      - name: Read-only layerwise binding and conflict geometry
+        run: python -m research.calibri3.language.native_extended_context_geometry_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-extended-secondary-pointer
+          name: calibri3-extended-context-geometry
           path: results/tail/
           retention-days: 30
           if-no-files-found: error
