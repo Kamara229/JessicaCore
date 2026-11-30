@@ -13,6 +13,14 @@ int nra_open(NraOnpath *p,const char *graph,const char *joint,const char *balanc
     if(read_exact(graph,&p->projector,sizeof p->projector,&p->graph,sizeof p->graph)||
        read_exact(joint,&p->joint,sizeof p->joint,0,0)||
        read_exact(balance,&p->balance,sizeof p->balance,0,0)||!isfinite(p->balance))return 1;
+#ifdef CALIBRI_A9_ROLE_CONTRAST
+    const char *role=getenv("C3_A9_ROLE_PLAN");
+    if(role&&*role){
+        if(read_exact(role,p->role_logits,sizeof p->role_logits,0,0))return 1;
+        for(unsigned j=0;j<8;j++)if(!isfinite(p->role_logits[j]))return 1;
+        p->role_enabled=1;
+    }
+#endif
     return 0;
 }
 void nra_close(NraOnpath *p){free(p->hidden);p->hidden=NULL;}
@@ -30,7 +38,13 @@ int nra_observe(NraOnpath *p,float *h,size_t t,unsigned layer){
     NraJointOutput z;
     nra_project(&p->projector,p->hidden,p->hidden,t);
     int rc=nra_graph(&p->graph,p->hidden,t,graph,graph+6*t,graph+14*t,graph+30*t);
-    if(!rc)rc=nra_joint(&p->graph,&p->joint,p->hidden,t,graph,&z);
+    if(!rc){
+#ifdef CALIBRI_A9_ROLE_CONTRAST
+        if(p->role_enabled)rc=nra_joint_a9(&p->graph,&p->joint,p->hidden,t,graph,&z,p->role_logits);
+        else
+#endif
+        rc=nra_joint(&p->graph,&p->joint,p->hidden,t,graph,&z);
+    }
     free(graph);nra_close(p);if(rc)return 6;
     float *last=h+(t-1)*320,hs=0,ds=0;
     for(unsigned j=0;j<320;j++){hs+=last[j]*last[j];ds+=z.delta[j]*z.delta[j];}

@@ -3,15 +3,17 @@ import json,struct,subprocess,time,os
 from pathlib import Path
 import numpy as np
 
-def build(out,batch=False,context=256,prefix_cache=False,full_cache=False):
+def build(out,batch=False,context=256,prefix_cache=False,full_cache=False,role_contrast=False):
     assert 256<=context<=8192
     assert not full_cache or prefix_cache
     root=Path(__file__).parent;exe=out/("native_text_full_cache" if full_cache else "native_text_cached" if prefix_cache else "native_text_batch" if batch else "native_text")
+    if role_contrast:exe=exe.with_name(exe.name+"_a9")
     names=("native_text_main.c","native_architecture.c","native_core.c","native_bank.c","packed_kernel.c",
       "native_tunnel.c","native_adapters.c","native_legacy.c","native_nra_project.c","native_nra_graph.c",
       "native_nra_structured.c","native_npa.c","native_nra_joint.c","native_nra_onpath.c","native_vocab.c",
       "native_language_head.c","native_copy_head.c","native_tokenizer.c","native_prefix_cache.c","native_upper_cache.c")
-    subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp",*(["-DC3_BATCH"] if batch else []),*(["-DC3_PREFIX_CACHE"] if prefix_cache else []),*(["-DC3_FULL_CACHE"] if full_cache else []),f"-DC3_CONTEXT={context}",
+    if role_contrast:names+=("native_a9_role_contrast.c",)
+    subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp",*(["-DC3_BATCH"] if batch else []),*(["-DC3_PREFIX_CACHE"] if prefix_cache else []),*(["-DC3_FULL_CACHE"] if full_cache else []),f"-DC3_CONTEXT={context}",*(["-DCALIBRI_A9_ROLE_CONTRAST"] if role_contrast else []),
         *[str(root/n) for n in names],"-lm","-lpcre2-8","-lz","-o",str(exe)],check=True)
     return exe
 
