@@ -8,7 +8,7 @@ from .native_route_learning import sha
 def load_a65(plans,head,copy,warm,a14,a24,a31,a41,a61,a62b,a62h,a62m,a63,a64,a65):
     plans,head,prior,prev,run,ancestor,old_head=load_a64(plans,head,copy,warm,a14,a24,a31,a41,a61,a62b,a62h,a62m,a63,a64)
     man=json.loads(Path(__file__).with_name('accepted_research_baseline.json').read_text())
-    assert man['accepted_version']=='A6.5'
+    assert man['accepted_version'] in ('A6.5','A7.1')
     a=man['gradient_artifact'];report=json.loads((a65/a['report']).read_text());graph=a65/a['file']
     assert report['stage']=='A6.5' and report['accepted_parent']=='A6.4' and report['parent_run']==run
     assert report['research_promotion_eligible'] and all(report['gates'].values())

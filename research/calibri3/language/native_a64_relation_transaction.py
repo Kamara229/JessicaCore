@@ -76,7 +76,7 @@ def run_relation_transaction(plans,recipe,tokenizer,head,copy,prefixes,samples,
            'overall_nonregression':total(after,splits)>=total(before,splits),
            'bounded_independent_dev':all(count(after,mode,k)>=count(ref,mode,k)-1 for ref in (before,prior['before']) for mode in modes for k in independent) and all(total(after,independent)>=total(ref,independent)-1 for ref in (before,prior['before'])),
            'bpp':bpp<=.7,'immutable_inputs':all(sha(p)==h for p,h in inputs.items())}
-    if stage=='A7.1':
+    if stage in ('A7.1','A7.2'):
         gates.update(physical_core_change=sha(candidate[0])!=sha(plans[0]),physical_gt_change=sha(candidate[2])!=sha(plans[2]),joint_gradient=fit['gradient']['joint_loss'])
     result={'stage':stage,'accepted_parent':parent_version,'parent_run':parent_run,
             'parent_bank_sha':sha(plans[0]),'bank_sha':sha(candidate[0]),'head_sha':sha(head),'parent_gt_sha':sha(plans[2]),'gt_sha':sha(candidate[2]),
@@ -87,7 +87,7 @@ def run_relation_transaction(plans,recipe,tokenizer,head,copy,prefixes,samples,
             'before':before,'after':after,'missed':missed,'bpp':bpp,'gates':gates,
             'native_eval':{mode:v[1] for mode,v in gen.items()},'wall_seconds':time.perf_counter()-start,
             'research_promotion_eligible':all(gates.values()),'candidate_accepted':False,
-            'limitations':('Joint L12 FFN code, upper GT and NRA updates; no fresh holdout or J7.' if stage=='A7.1' else 'Existing NRA graph coefficients only; paired TRAIN objective and exact native guard. No fresh holdout or J7.')}
+            'limitations':('Joint upper-layer FFN code, GT and NRA updates; no fresh holdout or J7.' if stage in ('A7.1','A7.2') else 'Existing NRA graph coefficients only; paired TRAIN objective and exact native guard. No fresh holdout or J7.')}
     label=stage.replace('.','')+'_REPORT'
     def numpy_scalar(v):
         if isinstance(v,np.generic):return v.item()

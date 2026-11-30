@@ -60,7 +60,8 @@ def fit_joint(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
         if not lost and not fail and improved(q,before) and rank_key(q)<rank_key(best):
             best=q;best_plans=v[2][1];selected=v[1];final_m=m;final_ce=c
     candidate=list(best_plans)
-    for i,name in ((0,'A71_BANK.c3pk'),(2,'A71_GT.bin'),(5,'A71_NRA_GRAPH.bin')):
+    tag='A72' if first_layer==9 else 'A71'
+    for i,name in ((0,tag+'_BANK.c3pk'),(2,tag+'_GT.bin'),(5,tag+'_NRA_GRAPH.bin')):
         dest=out/name;shutil.copyfile(candidate[i],dest)
         assert sha(dest)==sha(candidate[i]) and dest.stat().st_size==plans[i].stat().st_size
         candidate[i]=dest

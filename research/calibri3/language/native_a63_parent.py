@@ -26,7 +26,7 @@ def load_parent(plans,head,copy,warm,a14,a24,a31,a41,a61,a62b,a62h,a62m):
     if version=='A6.2b':
         source=a62b;report=b;run=manifest['two_layer_artifact']['run_id']
     else:
-        assert version in ('A6.2m','A6.3','A6.4','A6.5') and a62m is not None
+        assert version in ('A6.2m','A6.3','A6.4','A6.5','A7.1') and a62m is not None
         version='A6.2m'
         a=manifest['merged_artifact'];report=json.loads((a62m/a['report']).read_text())
         hp=a62m/a['file'];assert sha(hp)==a['sha256']==sha(sibling)==report['head_sha']
