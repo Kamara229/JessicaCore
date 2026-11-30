@@ -45,12 +45,22 @@ def build_tail(plans,recipe,warm,copy):
     late.base=base
     return layers,ContextualLate(late,warm,C3P4Readout(copy.read_bytes()),shared=True)
 
-def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None):
+def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False):
+    assert role_contrast is None or independent_roles is None
+    assert not learn_queries or independent_roles is not None
     projector=Projector(plans[5]);joint=Joint(plans)
     for model in (projector,joint):
         for p in model.parameters():p.requires_grad_(False)
     params=[]
-    if role_contrast is None:
+    if independent_roles is not None:
+        assert extend is None
+        assert independent_roles.gain.shape==(8,) and independent_roles.query.shape==(8,32)
+        params=[independent_roles.gain];names=['independent_gain']
+        if learn_queries:
+            assert bool(independent_roles.gain.detach().abs().max()>0)
+            params.append(independent_roles.query);names.append('independent_query')
+        assert all(v.is_leaf and v.requires_grad for v in params)
+    elif role_contrast is None:
         for field in FIELDS:
             v=getattr(joint.graph,field).detach().clone().requires_grad_(True)
             setattr(joint.graph,field,v);params.append(v)
@@ -87,7 +97,7 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
         ix=list(range(start,min(start+2,len(prefixes))));traces={}
         for i in ix:
             h,carry=[torch.from_numpy(a) for a in early[i]]
-            boundary,*_=joint(projector(h),h[-1],role_contrast)
+            boundary,*_=joint(projector(h),h[-1],role_contrast,independent_roles=independent_roles)
             for layer in layers[:-1]:boundary,carry=layer(boundary,carry)
             traces[i]=late_trace(layers[-1],boundary,carry)
         js=[j for i in ix for j in by_prefix[i]]
