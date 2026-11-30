@@ -1,0 +1,137 @@
+"""A6.5: actual end-to-end relation-matrix gradients from language loss.
+Existing projector, two NRA graphs, structured/planning path, norm-bounded
+injection and all six upper layers. Frozen compact core, no dense master.
+Proposed physical FP32 graph edits require exact native validation."""
+import tempfile
+from pathlib import Path
+import numpy as np
+import torch
+from torch import nn
+from torch.nn import functional as F
+from .native_nra_projector_torch import Projector
+from .native_nra_joint_torch import Joint
+from .native_a62_two_layer_grad import late_trace
+from .native_a61_joint_learning import check_tail_route,score_rows
+from .native_a64_relation_plan import layout
+from .native_late_model import LateModel
+from .native_late_weights import records,f32
+from .native_tail_layer import TailLayer
+from .native_full_ffn_model import ScaledMatrix
+from .native_adaptive_codes import decode
+from .native_c3p4_context_tail import ContextualLate
+from .native_c3p4_readout import C3P4Readout
+
+FIELDS=('router','role_mix','bilinear','struct_bilinear','morph_scale','affinity_gate','trust')
+
+def build_tail(plans,recipe,warm,copy):
+    raw=plans[0].read_bytes();rec=records(raw);core=plans[1].read_bytes()
+    routed=plans[2].read_bytes();gt=check_tail_route(routed)
+    assert not any(routed[-48:]),'upper routed transitions not supported by this gradient path'
+    layers=[TailLayer(raw,rec,core,f32(plans[4].read_bytes()),f32(gt),l) for l in range(6,12)]
+    with tempfile.TemporaryDirectory(prefix='a65_tail_') as td:
+        pg=Path(td)/'gt.bin';pg.write_bytes(gt)
+        late=LateModel([*plans[:2],pg,*plans[3:]],recipe,[],False)
+    late.down=nn.ModuleList([ScaledMatrix(raw,rec[i],False) for i in late.down_ids])
+    for m in (*layers,late,warm):
+        for p in m.parameters():p.requires_grad_(False)
+    for m in [*[x for l in layers for x in l.ff],*late.down]:
+        with torch.no_grad():z=decode(m)
+        m.forward=lambda x,z=z:F.linear(x,z)
+    with torch.no_grad():
+        tied=torch.cat([late.embedding.slab(a,min(a+1024,49152)) for a in range(0,49152,1024)])
+    def base(h):
+        old=F.linear(h,tied)+.25*F.linear(F.gelu(F.linear(F.layer_norm(h,(320,)),late.head_down)),late.head_up,late.head_bias)
+        return torch.cat((old,F.linear(h,late.new_rows)),-1)
+    late.base=base
+    return layers,ContextualLate(late,warm,C3P4Readout(copy.read_bytes()),shared=True)
+
+def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve):
+    projector=Projector(plans[5]);joint=Joint(plans)
+    for model in (projector,joint):
+        for p in model.parameters():p.requires_grad_(False)
+    params=[]
+    for field in FIELDS:
+        v=getattr(joint.graph,field).detach().clone().requires_grad_(True)
+        setattr(joint.graph,field,v);params.append(v)
+    layers,model=build_tail(plans,recipe,warm,copy)
+    native_ce,native_m=score_rows(native,samples)
+    assert len(early)==len(prefixes) and len(reserve)==len(samples)
+    focus=set(np.asarray(pairs).ravel().tolist())
+    assert len(focus)==2*len(pairs)
+    boost=np.ones(len(samples))
+    for a,b in pairs:
+        assert samples[a][1]==samples[b][1]==0 and samples[a][2]==samples[b][2]
+        boost[a]=boost[b]=4.
+        boost[a if native_ce[a]>=native_ce[b] else b]=8.
+    weights=np.asarray([s[3] for s in samples]);den=float((weights*boost).sum())
+    anchor=native_m>0
+    fragile=sorted(np.where(anchor)[0],key=lambda j:float(native_m[j]-reserve[j]))[:16]
+    fragile=set(fragile);constraints=[]
+    dg=[torch.zeros_like(p) for p in params];gg=[torch.zeros_like(p) for p in params]
+    by_prefix={i:[] for i in range(len(prefixes))}
+    for j,(i,s,y,w) in enumerate(samples):by_prefix[i].append(j)
+    assert all(by_prefix.values())
+    error=0.;top=True;sign=True
+    for start in range(0,len(prefixes),2):
+        ix=list(range(start,min(start+2,len(prefixes))));traces={}
+        for i in ix:
+            h,carry=[torch.from_numpy(a) for a in early[i]]
+            boundary,*_=joint(projector(h),h[-1])
+            for layer in layers[:-1]:boundary,carry=layer(boundary,carry)
+            traces[i]=late_trace(layers[-1],boundary,carry)
+        js=[j for i in ix for j in by_prefix[i]]
+        ii=[samples[j][0] for j in js];sl=torch.tensor([samples[j][1] for j in js])
+        y=torch.tensor([samples[j][2] for j in js]);w=torch.tensor(weights[js],dtype=torch.float32)
+        z=model([traces[i] for i in ii],[prefixes[i] for i in ii],sl)[0]
+        nz=torch.from_numpy(np.stack([native[i][1][int(s)] for i,s in zip(ii,sl)]))
+        error=max(error,float((z.detach()-nz).abs().max()))
+        top=top and bool(torch.equal(z.argmax(-1),nz.argmax(-1)))
+        gold=z.gather(1,y[:,None])[:,0]
+        margin=gold-z.scatter(1,y[:,None],-torch.inf).amax(-1)
+        nm=torch.tensor(native_m[js],dtype=margin.dtype);protect=nm>0
+        sign=sign and bool(torch.equal(margin>0,protect))
+        ce=z.logsumexp(-1)-gold
+        penalty=F.relu(nm.clamp(max=2.)-margin)*protect
+        loss=((ce+penalty)*w*torch.tensor(boost[js],dtype=w.dtype)).sum()/den
+        guard=((ce+penalty)*w*protect).sum()/float(weights[anchor].sum())
+        for k,j in enumerate(js):
+            if j in fragile:
+                g=torch.autograd.grad(margin[k],params,retain_graph=True)
+                constraints.append((float(native_m[j]-reserve[j]),torch.cat([v.flatten() for v in g]).detach()))
+        g=torch.autograd.grad(guard,params,retain_graph=True);d=torch.autograd.grad(loss,params)
+        for a,b in zip(gg,g):a.add_(b)
+        for a,b in zip(dg,d):a.add_(b)
+    assert top and sign and error<.002,(error,top,sign)
+    assert len(constraints)==len(fragile)
+    assert all(torch.isfinite(g).all() and float(g.abs().max())>0 for g in dg)
+    return dg,gg,constraints,{'native_max_abs':error,'native_top1_equal':top,'margin_sign_equal':sign,
+           'fields':{f:{'coefficients':g.numel(),'max_abs_gradient':float(g.abs().max())} for f,g in zip(FIELDS,dg)},
+           'prefixes':len(prefixes),'samples':len(samples),'focus_pairs':len(pairs),'constraints':len(constraints)}
+
+def propose(plans,out,dg,gg,constraints):
+    raw=plans[5].read_bytes();size,offsets=layout(out);assert len(raw)==size
+    # Project descent direction into conservative first-order guard halfspaces.
+    d=-torch.cat([g.flatten() for g in dg]).double()
+    g=torch.cat([g.flatten() for g in gg]).double()
+    assert d.abs().max()>0
+    d=d/d.abs().max()
+    normals=[(0.,-g)]+[(max(0.,s)*.25,v.double()) for s,v in constraints]
+    for _ in range(16):
+        for slack,n in normals:
+            dot=torch.dot(d,n);bound=-slack
+            if dot<bound:d=d+(bound-dot)/(n.square().sum()+1e-30)*n
+    d=d/d.abs().max().clamp_min(1.)
+    result=[]
+    for step in (.0625,.015625,.00390625,.0009765625):
+        delta=d*step
+        if any(float(torch.dot(delta,n)) < -slack-1e-9 for slack,n in normals):continue
+        if float(torch.dot(delta,torch.cat([x.flatten() for x in dg]).double()))>=0:continue
+        candidate=bytearray(raw);off=0;changed=0
+        for field,g in zip(FIELDS,dg):
+            pos,n=offsets[field];v=np.frombuffer(raw[pos:pos+n],dtype='<f4')
+            x=(v+delta[off:off+g.numel()].numpy()).astype('<f4');off+=g.numel()
+            assert np.isfinite(x).all()
+            changed+=int((x!=v).sum());candidate[pos:pos+n]=x.tobytes()
+        assert off==delta.numel() and len(candidate)==len(raw)
+        if changed:result.append((f'gradient_{step:g}',bytes(candidate),changed))
+    return result
