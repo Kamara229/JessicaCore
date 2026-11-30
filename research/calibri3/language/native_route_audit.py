@@ -17,13 +17,15 @@ def route_bytes(routes,shift=0):
     assert shift==0 or 2<=shift<=6
     return (struct.pack('<4sII',b'C3R1',11,32) if shift==0 else struct.pack('<4sBBBBI',b'C3R2',11,shift,0,0,32))+p
 
-def build_routes(out,cached,training_fast=False,early_cache=False,trace_capture=False):
+def build_routes(out,cached,training_fast=False,early_cache=False,trace_capture=False,role_contrast=False):
     assert not early_cache or cached
     assert not trace_capture or (cached and not early_cache)
+    assert not (role_contrast and (early_cache or trace_capture)), 'A9 uses full native route, not a bypassed boundary'
+    sources=SOURCES+('native_a9_role_contrast.c',) if role_contrast else SOURCES
     root=Path(__file__).resolve().parent
     scratch=out/('route_trace_src' if trace_capture else 'route_early_src' if early_cache else 'route_fast_src' if training_fast else 'route_cached_src' if cached else 'route_plain_src');scratch.mkdir()
     for path in root.glob('*.h'):shutil.copy2(path,scratch/path.name)
-    for name in SOURCES:shutil.copy2(root/name,scratch/name)
+    for name in sources:shutil.copy2(root/name,scratch/name)
     try:
         patch_base_routes(scratch)
         if training_fast:
@@ -46,7 +48,10 @@ def build_routes(out,cached,training_fast=False,early_cache=False,trace_capture=
             patch_trace(scratch)
         exe=out/('native_route_trace' if trace_capture else 'native_route_early' if early_cache else 'native_route_fast' if training_fast else 'native_route_cached' if cached else 'native_route_plain')
         flags=['-DC3_PREFIX_CACHE','-DC3_FULL_CACHE'] if cached else []
-        subprocess.run(['cc','-O3','-march=native','-ffp-contract=off','-fopenmp','-DC3_BATCH','-DC3_CONTEXT=256',*flags,'-I',str(scratch),*[str(scratch/n) for n in SOURCES],'-lm','-lpcre2-8','-lz','-o',str(exe)],check=True)
+        if role_contrast:
+            flags.append('-DCALIBRI_A9_ROLE_CONTRAST')
+            exe=exe.with_name(exe.name+'_a9')
+        subprocess.run(['cc','-O3','-march=native','-ffp-contract=off','-fopenmp','-DC3_BATCH','-DC3_CONTEXT=256',*flags,'-I',str(scratch),*[str(scratch/n) for n in sources],'-lm','-lpcre2-8','-lz','-o',str(exe)],check=True)
         return exe
     finally:shutil.rmtree(scratch)
 

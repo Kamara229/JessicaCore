@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A9.4 joint NRA integration parity
+name: CALIBRI 3.0 A9.5 native core compile
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -32,3 +32,19 @@ jobs:
           python -m pip install 'numpy==1.26.4'
       - name: A9 joint integration parity
         run: python -m research.calibri3.language.native_a9_joint_parity
+      - name: Native tokenizer build dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y libpcre2-dev zlib1g-dev
+      - name: Compile legacy and A9 routed full core
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import tempfile
+          from research.calibri3.language.native_route_audit import build_routes
+          with tempfile.TemporaryDirectory() as d:
+              p=Path(d)
+              for cached in (False,True):
+                  for a9 in (False,True):
+                      exe=build_routes(p,cached,role_contrast=a9)
+                      assert exe.is_file() and exe.stat().st_size>0
+                      print('A9_CORE_BUILD_OK',exe.name,exe.stat().st_size)
+          PY
