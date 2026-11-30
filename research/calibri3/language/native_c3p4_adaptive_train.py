@@ -51,7 +51,7 @@ def dense_views(matrices):
     finally:
         for m,fn in zip(matrices,fns):m.forward=fn
 
-def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive,head_path=None,steps=16,threads=2):
+def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive,head_path=None,steps=16,threads=2,shared=False):
     torch.set_num_threads(threads);torch.manual_seed(20270221)
     traces,prefixes,samples,native=prepared
     raw=plans[0].read_bytes();rec=records(raw)
@@ -69,7 +69,7 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive,head_path=Non
         old=F.linear(h,tied)+.25*F.linear(F.gelu(F.linear(F.layer_norm(h,(320,)),late.head_down)),late.head_up,late.head_bias)
         return torch.cat((old,F.linear(h,late.new_rows)),dim=-1)
     late.base=base
-    model=ContextualLate(late,warm,C3P4Readout(copy_path.read_bytes()))
+    model=ContextualLate(late,warm,C3P4Readout(copy_path.read_bytes()),shared=shared)
     core_params=list(params)
     head_params=list(warm.parameters()) if head_path is not None else []
     for p in head_params:p.requires_grad_(True)
@@ -96,6 +96,20 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive,head_path=Non
                     error=max(error,float((z-nz).abs().max()))
                     match=match and bool(torch.equal(z.argmax(-1),nz.argmax(-1)))
         return torch.cat(cs),torch.cat(ms),error,match
+    speed_report=None
+    if shared:
+        from .native_shared_context_audit import audit_shared
+        from collections import defaultdict
+        groups=defaultdict(list)
+        for j,s in enumerate(samples):groups[s[0]].append(j)
+        pairs=[v for v in groups.values() if len(v)>1]
+        assert pairs
+        indices=torch.tensor([j for v in pairs[:12] for j in v])
+        pp=ids[indices].tolist()
+        positions={'baseline':sum(len(traces[i])+1 for i in pp),
+                   'shared':sum(len(traces[i]) for i in set(pp))}
+        speed_report=audit_shared(model,scores,params,indices,y,weights,dense_views,late.down,positions)
+        print('FAST7_REAL_CONTEXT',speed_report,flush=True)
     c,m,error,match=measure(True)
     guard_policy=ContextGuard(m,weights)
     objective=guard_policy.objective
@@ -169,5 +183,5 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive,head_path=Non
     return {'adaptive':adaptive,'before':before,'after':summary(current_c,current_m),
             'history':history,'physical':physical,'transaction':stats,'seconds':time.perf_counter()-start,
             'parent_parity':{'max_logits_abs':error,'top1_equal':match},'pointer_gradient':True,
-            'dense_master':False,'samples':len(samples),'prefixes':len(prefixes),'steps':steps,'joint_head':bool(head_params),'threads':threads,
+            'shared_context':shared,'fast7_parity':speed_report,'dense_master':False,'samples':len(samples),'prefixes':len(prefixes),'steps':steps,'joint_head':bool(head_params),'threads':threads,
             'guard':'all TRAIN and REPLAY tokens with parent margin reserve; native full suite evaluated separately'}

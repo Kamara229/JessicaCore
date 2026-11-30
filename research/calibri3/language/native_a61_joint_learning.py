@@ -88,7 +88,7 @@ def run_a61(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,back
     with tempfile.TemporaryDirectory(prefix='c3_a61_') as td:
         float_gt=Path(td)/'gt_float.bin';float_gt.write_bytes(check_tail_route(gt.read_bytes()))
         pyplans=[*plans[:2],float_gt,*plans[3:]]
-        fit=fit_context(pyplans,recipe,prepared,pycopy.deepcopy(warm),copy,bank,True,head_path=hp,steps=8,threads=threads)
+        fit=fit_context(pyplans,recipe,prepared,pycopy.deepcopy(warm),copy,bank,True,head_path=hp,steps=8,threads=threads,shared=True)
     del prepared
     assert bank.stat().st_size==plans[0].stat().st_size and hp.stat().st_size==head.stat().st_size
     candidate=[bank,*plans[1:]]
@@ -111,7 +111,7 @@ def run_a61(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,back
     total=lambda a,ks:sum(count(a,m,k) for m in modes for k in ks)
     original=prior['before']
     bpp=8*(sum(p.stat().st_size for p in candidate)+recipe.stat().st_size+tokenizer.stat().st_size+normal.stat().st_size+hp.stat().st_size+copy.stat().st_size)/denom
-    gates={'parent_spot_full_train':True,'cache_parity':parity['bitwise_equal'],
+    gates={'parent_spot_full_train':True,'fast7_gradient_parity':fit['fast7_parity']['gradient_parity'],'cache_parity':parity['bitwise_equal'],
            'physical_bank_change':sha(bank)!=sha(plans[0]),'physical_head_change':sha(hp)!=sha(head),
            'full_native_train_improved':objective(native_ce)<objective(base_ce)-1e-7,
            'native_train_tokens_retained':protected_lost==0 and reserve_fail==0,
@@ -120,11 +120,11 @@ def run_a61(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,back
            'overall_nonregression':total(after,splits)>=total(before,splits),
            'bounded_independent_dev':all(count(after,m,k)>=count(ref,m,k)-1 for ref in (before,original) for m in modes for k in independent) and all(total(after,independent)>=total(ref,independent)-1 for ref in (before,original)),
            'bpp':bpp<=.7,'immutable_inputs':all(sha(p)==h for p,h in inputs.items())}
-    result={'stage':'A6.1','accepted_parent':'A4.1','parent_run':ga['run_id'],'parent_bank_sha':sha(plans[0]),'bank_sha':sha(bank),'parent_head_sha':sha(head),'head_sha':sha(hp),'gt_sha':sha(gt),'graph_sha':sha(plans[5]),
+    result={'stage':'A6.1-FAST7','accepted_parent':'A4.1','parent_run':ga['run_id'],'parent_bank_sha':sha(plans[0]),'bank_sha':sha(bank),'parent_head_sha':sha(head),'head_sha':sha(hp),'gt_sha':sha(gt),'graph_sha':sha(plans[5]),
             'fit':fit,'native_train':{'weighted_ce_before':objective(base_ce),'weighted_ce_after':objective(native_ce),'correct_before':int(anchor.sum()),'correct_after':int((native_m>0).sum()),'lost':protected_lost,'reserve_fail':reserve_fail},
             'before':before,'after':after,'missed':missed,'bpp':bpp,'gates':gates,'cache_parity':parity,'native_eval':{m:x[1] for m,x in gen.items()},
             'wall_seconds':time.perf_counter()-start,'research_promotion_eligible':all(gates.values()),'candidate_accepted':False,
             'limitations':'Eight joint transactions in L12 down matrices and existing FP16 language heads, no dense master. A5.1 optional decoding remains separate and must be recalibrated for changed weights. Full J7/fresh holdout pending.'}
-    (out/'A61_JOINT_REPORT.json').write_text(json.dumps(result,indent=2))
-    print('A61_JOINT_REPORT',json.dumps(result),flush=True)
+    (out/'A61_FAST7_JOINT_REPORT.json').write_text(json.dumps(result,indent=2))
+    print('A61_FAST7_JOINT_REPORT',json.dumps(result),flush=True)
     assert gates['immutable_inputs']
