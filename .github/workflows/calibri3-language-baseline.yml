@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A9.7 isolated role contrast learning
+name: CALIBRI 3.0 A9.8 paired role sensitivity diagnosis
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -27,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 291
+          test "$(wc -l </tmp/scope)" -eq 293
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -209,16 +209,19 @@ jobs:
           run-id: 46531282961
           path: inputs/a96
           github-token: ${{ github.token }}
-      - name: Run isolated role contrast learning
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a97-role-learning
+          run-id: 46532154016
+          path: inputs/a97
+          github-token: ${{ github.token }}
+      - name: Run paired role sensitivity diagnosis
         run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --a62b inputs/a62b --a62h inputs/a62h --a62m inputs/a62m --a63 inputs/a63 --a64 inputs/a64 --a65 inputs/a65 --a71 inputs/a71 --a73 inputs/a73 --a74c inputs/a74c --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-a97-role-learning
+          name: calibri3-a98-role-diagnosis
           path: |
-            results/tail/A97_REPORT.json
-            results/tail/A97_ROLE.bin
-            results/tail/sequential_candidate.json
-            results/tail/parallel_candidate.json
+            results/tail/A98_REPORT.json
           retention-days: 30
           if-no-files-found: error
