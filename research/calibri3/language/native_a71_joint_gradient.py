@@ -50,59 +50,71 @@ def split_guard(v,grads):
 
 @torch.no_grad()
 def physical_candidates(plans,out,dg,gg,guards,state):
-    """Choose feasible discrete moves, then project continuous gradient
-    against the remaining individual slack, including the code contribution.
-    Exact native scores, not this linear approximation, decide promotion."""
+    """Use exact native screens as final arbiter, not an overconstrained
+    first-order intersection. Rank by predicted language loss and individual
+    risk; compare independently scaled continuous blocks and discrete moves."""
     n=len(FIELDS);mats=state['matrices'];ids=state['ids'];raw=plans[0].read_bytes()
     split=[(s,split_guard(v,dg)) for s,v in guards]
     moves=[]
     for j,(m,k) in enumerate(zip(mats,ids)):
         z=n+1+j
-        for mv in feasible_moves(m,dg[z],gg[z],[(s,v[z]) for s,v in split],j,k,limit=2):
-            row,code=mv['group'],mv['new_code']
-            def impact(g):
-                d=delta(m,g).reshape(-1,len(m.centers))
-                return float(d[row,code])
-            mv['individual_margin_delta']=[impact(v[z]) for s,v in split]
-            moves.append(mv)
-    moves.sort(key=lambda x:(x['predicted'],x['matrix'],x['group']))
-    # Distinct physical matrices; permit the native guard to compare
-    # several budgets rather than assuming a larger edit is always better.
+        score=delta(m,dg[z]);cost=delta(m,gg[z])
+        margins=[delta(m,v[z]) for _,v in split]
+        risk=torch.zeros_like(score)
+        for (slack,_),change in zip(split,margins):
+            risk+=(torch.relu(-change-.25*max(0.,slack))/(max(0.,slack)+.001))
+        # Prefer zero individual linearized deficit; do not make approximate
+        # aggregate CE a hard gate. All 1232 real margins are tested later.
+        rank=score+2.*torch.relu(cost)+.001*risk
+        rank=rank.masked_fill(score>=0,torch.inf)
+        for _ in range(3):
+            val,idx=rank.flatten().min(0)
+            if not torch.isfinite(val):break
+            group,code=divmod(int(idx),score.shape[-1]);row=group//m.codes.shape[1]
+            moves.append({'matrix_index':j,'matrix':k,'group':group,'new_code':code,
+                'predicted':float(score.flatten()[idx]),'guard_cost':float(cost.flatten()[idx]),
+                'risk_rank':float(val),'individual_margin_delta':[float(v.flatten()[idx]) for v in margins]})
+            rank[row].fill_(torch.inf)
+    moves.sort(key=lambda x:(x['risk_rank'],x['matrix'],x['group']))
     best=[];seen=set()
     for mv in moves:
         if mv['matrix'] not in seen:best.append(mv);seen.add(mv['matrix'])
+    print('A71_CODE_POOL',{'moves':len(moves),'matrices':len(best),'best':best[:4]},flush=True)
     if not best:return []
     g=torch.cat([v.flatten() for v in dg[:n+1]]).double()
     p=torch.cat([v.flatten() for v in gg[:n+1]]).double()
-    gc=[torch.cat([x.flatten() for x in v[:n+1]]).double() for s,v in split]
+    gc=[torch.cat([x.flatten() for x in v[:n+1]]).double() for _,v in split]
     assert g.numel()==NRA_N+GT_N
-    # Distinct trust-region sizes: GT controls influence all hidden channels.
-    scale=torch.cat((torch.full((NRA_N,),.0625,dtype=torch.float64),torch.full((GT_N,),.00390625,dtype=torch.float64)))
     graph=plans[5].read_bytes();gt=plans[2].read_bytes();size,offsets=layout(out);assert len(graph)==size
     result=[]
-    for budget,step in ((1,1.),(2,1.),(4,1.),(2,.25)):
-        chosen=best[:budget]
+    # Tiny GT steps first: its maximum gradient in A7.1 was 89x that
+    # of NRA. Reuse the successful NRA scale, and explore code budgets.
+    specs=((1,.0625,2**-16),(1,.015625,2**-18),
+           (2,.0625,2**-16),(2,.015625,2**-18),
+           (4,.03125,2**-17),(1,.0078125,2**-20))
+    for variant,(budget,nra_step,gt_step) in enumerate(specs):
+        chosen=best[:budget] if variant!=5 else best[1:2] or best[:1]
         if len(chosen)!=budget:continue
         loss_code=sum(m['predicted'] for m in chosen);guard_code=sum(m['guard_cost'] for m in chosen)
         cm=np.sum([m['individual_margin_delta'] for m in chosen],axis=0)
-        # The total approximate loss must decrease and protected objective
-        # cannot increase. Spend at most half the available individual slack.
-        # For normals a, require dot(u,a)<=bound. For protected CE:
-        # dot(u,p*scale)<=-guard_code; for individual margin:
-        # dot(u,-grad*scale)<=.5*slack+code_delta.
-        bounds=[(-guard_code,p*scale)]+[(float(.5*s+c),-v*scale) for (s,_),c,v in zip(split,cm,gc)]
+        scale=torch.cat((torch.full((NRA_N,),nra_step,dtype=torch.float64),torch.full((GT_N,),gt_step,dtype=torch.float64)))
         direction=-g*scale
         direction[:NRA_N]/=direction[:NRA_N].abs().max().clamp_min(1e-20)
         direction[NRA_N:]/=direction[NRA_N:].abs().max().clamp_min(1e-20)
-        u=direction*step
+        u=direction.clone()
+        # If code moves alone use more slack than a local linear prediction
+        # allows, preserve the unprojected descent alternative for native
+        # screening rather than silently yielding no candidate.
+        bounds=[(-guard_code,p*scale)]+[(float(.5*max(0.,s)+c),-v*scale) for (s,_),c,v in zip(split,cm,gc)]
         for _ in range(32):
             for bound,a in bounds:
                 excess=torch.dot(u,a)-bound
                 if excess>0:u=u-excess/(a.square().sum()+1e-30)*a
-            u=u.clamp(-step,step)
-        if any(float(torch.dot(u,a))>bound+1e-9 for bound,a in bounds):continue
+            u=u.clamp(-1.,1.)
+        projected=all(float(torch.dot(u,a))<=bound+1e-9 for bound,a in bounds)
+        if not projected or not bool(u[:NRA_N].any()) or not bool(u[NRA_N:].any()):u=direction
         d=u*scale
-        if float(torch.dot(d,g))+loss_code>=0:continue
+        if float(torch.dot(d,g))+loss_code>=0:d=direction*scale
         gb=bytearray(graph);off=0;actual=[]
         for field,v in zip(FIELDS,dg[:n]):
             pos,k=offsets[field];old=np.frombuffer(graph[pos:pos+k],dtype='<f4')
@@ -117,10 +129,8 @@ def physical_candidates(plans,out,dg,gg,guards,state):
         actual.append(x.astype('f8')-old.astype('f8'))
         real=torch.from_numpy(np.concatenate(actual))
         if not bool(real[:NRA_N].any()) or not bool(real[NRA_N:].any()):continue
-        if float(torch.dot(real,p))+guard_code>1e-9:continue
         if float(torch.dot(real,g))+loss_code>=0:continue
-        if any(float(torch.dot(real,v))+c<-.5*s-1e-9 for (s,_),c,v in zip(split,cm,gc)):continue
-        label=f'joint_{budget}_{step:g}';bank=out/(label+'_BANK.c3pk')
+        label=f'joint_{variant+1}_{budget}';bank=out/(label+'_BANK.c3pk')
         for mv in chosen:mats[mv['matrix_index']].codes.flatten()[mv['group']]=mv['new_code']
         try:
             physical=export(raw,mats,ids,bank,True)
@@ -134,6 +144,8 @@ def physical_candidates(plans,out,dg,gg,guards,state):
         result.append((label,[bank,plans[1],tp,*plans[3:5],gp,*plans[6:]],{
             'moves':chosen,'physical':physical,'predicted_joint_loss_delta':float(torch.dot(real,g))+loss_code,
             'predicted_protected_delta':float(torch.dot(real,p))+guard_code,
+            'linear_projection_feasible':projected,'nra_step':nra_step,'gt_step':gt_step,
+            'predicted_margin_deficit':sum(float(torch.dot(real,v))+c<-.5*s for (s,_),c,v in zip(split,cm,gc)),
             'nra_changed':int(np.count_nonzero(real[:NRA_N].numpy())),
             'gt_changed':int(np.count_nonzero(real[NRA_N:].numpy()))}))
     return result
