@@ -45,16 +45,22 @@ def build_tail(plans,recipe,warm,copy):
     late.base=base
     return layers,ContextualLate(late,warm,C3P4Readout(copy.read_bytes()),shared=True)
 
-def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None):
+def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None):
     projector=Projector(plans[5]);joint=Joint(plans)
     for model in (projector,joint):
         for p in model.parameters():p.requires_grad_(False)
     params=[]
-    for field in FIELDS:
-        v=getattr(joint.graph,field).detach().clone().requires_grad_(True)
-        setattr(joint.graph,field,v);params.append(v)
+    if role_contrast is None:
+        for field in FIELDS:
+            v=getattr(joint.graph,field).detach().clone().requires_grad_(True)
+            setattr(joint.graph,field,v);params.append(v)
+        names=list(FIELDS)
+    else:
+        assert extend is None
+        assert role_contrast.logits.shape==(8,) and role_contrast.logits.is_leaf
+        assert role_contrast.logits.requires_grad
+        params=[role_contrast.logits];names=['role_contrast']
     layers,model=build_tail(plans,recipe,warm,copy)
-    names=list(FIELDS)
     if extend is not None:
         extra,extra_names=extend(layers,model)
         assert len(extra)==len(extra_names) and all(v.is_leaf and v.requires_grad for v in extra)
@@ -81,7 +87,7 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
         ix=list(range(start,min(start+2,len(prefixes))));traces={}
         for i in ix:
             h,carry=[torch.from_numpy(a) for a in early[i]]
-            boundary,*_=joint(projector(h),h[-1])
+            boundary,*_=joint(projector(h),h[-1],role_contrast)
             for layer in layers[:-1]:boundary,carry=layer(boundary,carry)
             traces[i]=late_trace(layers[-1],boundary,carry)
         js=[j for i in ix for j in by_prefix[i]]
