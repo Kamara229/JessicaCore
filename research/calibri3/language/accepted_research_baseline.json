@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "model": "CALIBRI 3.0",
-  "accepted_version": "A6.1-bank",
-  "previous": "A4.1",
-  "decision": "Accept physical compact bank from A6.1-FAST7 as cumulative research checkpoint, not a successful joint head update. All quality/retention gates passed; only physical_head_change is false. Original head retained byte-for-byte; no release promotion.",
+  "accepted_version": "A6.2b",
+  "previous": "A6.1-bank",
+  "decision": "Accept A6.2b as sequential research checkpoint: all thirteen gates passed, physical code changes in L11 and L12, native CE improved and all protected tokens/answers retained. A6.2h separately passed all fourteen gates on A6.1-bank; its head is a merge candidate only until the combined weights pass full native checks.",
   "artifact": {
     "run_id": 46357590734,
     "artifact_id": 15350915091,
@@ -41,7 +41,7 @@
     "progress": "A real physical change, improved full TRAIN CE or exact generation, and no overall exact-answer decline. Do not require every small experiment to improve the independent binding score.",
     "scope": "Research promotion only, full J7 and fresh untouched evaluation before release."
   },
-  "bank_version": "A6.1-bank",
+  "bank_version": "A6.2b",
   "route_artifact": {
     "run_id": 46416785860,
     "artifact_id": 15378572514,
@@ -134,5 +134,47 @@
     "training_seconds": 118.52066602299999,
     "wall_seconds": 627.258052185,
     "fast7_speedup": 1.441957129117573
+  },
+  "two_layer_artifact": {
+    "run_id": 46464959538,
+    "artifact_id": 15401177026,
+    "name": "calibri3-a62b-margin-constrained",
+    "file": "A62B_BANK.c3pk",
+    "report": "A62B_REPORT.json",
+    "sha256": "ee508e9fb333d721ba4f901acdf517a78ea50b7963ec996436989970987f98a4",
+    "parent_sha256": "14f1b3873c27484c9b6ce6f883b554d07bfc53a766f93f703f74a665189d4d2c",
+    "expires_at": "2026-12-30T16:53:18Z"
+  },
+  "two_layer_metrics": {
+    "weighted_ce_before": 0.6116756663974844,
+    "weighted_ce_after": 0.6106696876077008,
+    "correct_tokens": 1049,
+    "exact_answers": 224,
+    "independent_exact": 17,
+    "protected_lost": 0,
+    "reserve_fail": 0,
+    "reassigned_groups": 2,
+    "layers_changed": [
+      11,
+      12
+    ],
+    "all_gates_pass": true,
+    "bpp": 0.6529918002379032,
+    "wall_seconds": 570.710238655
+  },
+  "head_merge_candidate": {
+    "run_id": 46466554957,
+    "artifact_id": 15402296747,
+    "name": "calibri3-a62h-first-token",
+    "file": "A62H_HEAD.bin",
+    "report": "A62H_REPORT.json",
+    "sha256": "dfcdb6544dfec4035a15f06c4f3297b8dafdac7246726573494299a084f6cfd7",
+    "parent_sha256": "5288e043640556f44bf68b38e2ee99b9f0e792025d9a3f631f62a298562bccfc",
+    "parent_bank_sha256": "14f1b3873c27484c9b6ce6f883b554d07bfc53a766f93f703f74a665189d4d2c",
+    "weighted_ce_after": 0.6108877143472513,
+    "binding_first_correct": 17,
+    "binding_first_n": 48,
+    "expires_at": "2026-12-30T17:04:49Z",
+    "accepted": false
   }
 }

@@ -8,7 +8,7 @@ from .native_route_learning import sha
 
 def load_a61_bank(plans,head,copy,a14,a24,a31,a41,a61):
     plans,prior,nra,manifest=load_parent(plans,head,copy,a14,a24,a31)
-    assert manifest['accepted_version']=='A6.1-bank'
+    assert manifest['accepted_version'] in ('A6.1-bank','A6.2b')
     ga=manifest['gt_artifact'];ja=manifest['joint_artifact']
     gt=a41/ga['file'];gt_report=json.loads((a41/ga['report']).read_text())
     assert gt_report['stage']=='A4.1' and gt_report['research_promotion_eligible'] and all(gt_report['gates'].values())
