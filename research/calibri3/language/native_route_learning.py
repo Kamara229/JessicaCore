@@ -1,4 +1,4 @@
-"""A2.3: derivative-free discrete route learning, starting from accepted A1.4.
+"""A2.4: bounded-strength discrete route learning, starting from accepted A1.4.
 Only TRAIN scores select routes. The existing independent suite is now a
 development regression guard; a fresh holdout is required for release."""
 import hashlib,json,shutil
@@ -64,33 +64,48 @@ def train_routes(plans,tokenizer,recipe,head,copy,prefixes,samples,exe,out):
     w=weights[mask];ref=base_margin[mask];ref_loss=objective(base_ce[mask],w)
     proposals=[];shortlist=[]
     trial=out/'ROUTE_TRIAL.bin'
+    # A2.3 found beneficial but over-large changes. Retry the same physical
+    # channels at 1/8 and 1/32 strength. Include all eleven transitions.
+    channels=(28,10,5,16,12,23,0,12,14,7,26)
     try:
-        # One route per transition; three alternatives are covered overall.
-        for layer in range(11):
-            ch=int(rng.integers(32));mode=1+layer%3
-            a=routes.copy();a[layer,ch]=mode
-            trial.write_bytes(original+route_bytes(a))
-            c,m=train_values(runtime(trial),f'route_screen_{layer}',ps,ss,tokenizer,recipe,head,copy)
-            loss=objective(c,w);lost=int(((ref>0)&(m<=0)).sum())
-            row={'layer_transition':layer+1,'channel':ch,'mode':mode,'screen_ce':loss,'screen_lost':lost}
-            proposals.append(row)
-            if lost==0 and loss<ref_loss-1e-7:shortlist.append((loss,layer,a))
-        best_loss=base_loss;best_margin=base_margin;selected=None
-        for _,layer,a in sorted(shortlist,key=lambda x:x[:2])[:3]:
-            trial.write_bytes(original+route_bytes(a))
-            c,m=train_values(runtime(trial),f'route_guard_{layer}',prefixes,samples,tokenizer,recipe,head,copy)
+        # A no-op encoded plan must preserve all CPU scores exactly.
+        trial.write_bytes(original+route_bytes(routes,5))
+        c,m=train_values(runtime(trial),'route_zero_check',ps,ss,tokenizer,recipe,head,copy)
+        assert np.array_equal(c,base_ce[mask]) and np.array_equal(m,ref)
+        for shift in (3,5):
+            for layer,ch in enumerate(channels):
+                mode=1+layer%3
+                a=routes.copy();a[layer,ch]=mode
+                trial.write_bytes(original+route_bytes(a,shift))
+                i=len(proposals)
+                c,m=train_values(runtime(trial),f'route_screen_{i}',ps,ss,tokenizer,recipe,head,copy)
+                loss=objective(c,w);lost=int(((ref>0)&(m<=0)).sum())
+                row={'layer_transition':layer+1,'channel':ch,'mode':mode,'shift':shift,
+                     'strength':2.**-shift,'screen_ce':loss,'screen_lost':lost}
+                proposals.append(row)
+                if lost==0 and loss<ref_loss-1e-7:shortlist.append((loss,i,a,shift))
+        best_loss=base_loss;best_margin=base_margin;selected=None;best_shift=5
+        # Include the best candidate of each strength, not only the largest changes.
+        selected_for_guard=[]
+        for shift in (3,5):
+            selected_for_guard.extend(sorted([p for p in shortlist if p[3]==shift],key=lambda x:x[:2])[:3])
+        for _,i,a,shift in selected_for_guard:
+            trial.write_bytes(original+route_bytes(a,shift))
+            c,m=train_values(runtime(trial),f'route_guard_{i}',prefixes,samples,tokenizer,recipe,head,copy)
             loss=objective(c,weights)
             lost=int((anchor&(m<=0)).sum())
             reserve_fail=int((anchor&(m<reserve)).sum())
-            proposals[layer].update(full_ce=loss,full_lost=lost,reserve_fail=reserve_fail)
+            proposals[i].update(full_ce=loss,full_lost=lost,reserve_fail=reserve_fail)
             if np.isfinite(loss) and not lost and not reserve_fail and loss<best_loss-1e-7:
-                best_loss=loss;best_margin=m;selected=layer;routes=a.copy()
-        gt=out/'GT_LEARNED_ROUTES.bin';gt.write_bytes(original+route_bytes(routes))
+                best_loss=loss;best_margin=m;selected=i;routes=a.copy();best_shift=shift
+        gt=out/'GT_LEARNED_ROUTES.bin';gt.write_bytes(original+route_bytes(routes,best_shift))
     finally:
         if trial.exists():trial.unlink()
-    return gt,{'method':'discrete TRAIN-only one-route search','train_prefixes':len(prefixes),'train_samples':len(samples),
-               'screen_prefixes':len(ps),'proposals':proposals,'selected_transition':None if selected is None else selected+1,
-               'changed_routes':int((routes!=0).sum()),'weighted_ce_before':base_loss,'weighted_ce_after':best_loss,
+    return gt,{'method':'discrete TRAIN-only residual route search','train_prefixes':len(prefixes),'train_samples':len(samples),
+               'screen_prefixes':len(ps),'proposals':proposals,'selected_proposal':selected,
+               'selected_transition':None if selected is None else proposals[selected]['layer_transition'],
+               'route_strength':2.**-best_shift,'changed_routes':int((routes!=0).sum()),
+               'weighted_ce_before':base_loss,'weighted_ce_after':best_loss,
                'correct_before':int(anchor.sum()),'correct_after':int((best_margin>0).sum()),
                'lost_parent_tokens':int((anchor&(best_margin<=0)).sum())}
 
@@ -101,6 +116,7 @@ def run_route_learning(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluat
     bank=out/'ACCEPTED_A14_BANK.c3pk';shutil.copyfile(plans[0],bank)
     assert sha(bank)==manifest['artifact']['sha256']
     exe=build_routes(out,True)
+    plain=build_routes(out,False)
     parent=TextRuntime(exe,plans,out)
     modes=('sequential','parallel')
     def generate(rt,label):
@@ -113,7 +129,13 @@ def run_route_learning(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluat
         assert [(r['id'],r['ids'],r['exact_EOS']) for r in old[m][0]]==[(r['id'],r['ids'],r['exact_EOS']) for r in reference]
     gt,fit=train_routes(plans,tokenizer,recipe,head,copy,prefixes,samples,exe,out)
     candidate=[*plans[:2],gt,*plans[3:]]
-    gen=generate(TextRuntime(exe,candidate,out),'a23_candidate')
+    from .native_route_audit import compare
+    ps=prefixes[:12]
+    a=extract(TextRuntime(exe,candidate,out),'a24_cache',ps,tokenizer,recipe,head,'context_scores',copy)
+    b=extract(TextRuntime(plain,candidate,out),'a24_plain',ps,tokenizer,recipe,head,'context_scores',copy)
+    cache_parity=compare(a,b)
+    assert cache_parity['bitwise_equal']
+    gen=generate(TextRuntime(exe,candidate,out),'a24_candidate')
     after={m:totals(x[0]) for m,x in gen.items()}
     for m,(rows,_) in gen.items():(out/(m+'_candidate.json')).write_text(json.dumps(rows,ensure_ascii=False,indent=2))
     required={m:{r['id'] for r in rows if r['split'] in ('TRAIN','AUG','REPLAY','BIND_TRAIN') and r['exact_EOS']} for m,(rows,_) in old.items()}
@@ -124,7 +146,7 @@ def run_route_learning(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluat
     total=lambda a,ks:sum(count(a,m,k) for m in modes for k in ks)
     anchor=prior['before']
     bpp=8*(sum(p.stat().st_size for p in candidate)+recipe.stat().st_size+tokenizer.stat().st_size+exe.stat().st_size+head.stat().st_size+copy.stat().st_size)/denom
-    gates={'parent_reproduced':True,'physical_route_change':fit['changed_routes']>0,
+    gates={'parent_reproduced':True,'cache_parity':cache_parity['bitwise_equal'],'physical_route_change':fit['changed_routes']>0,
            'full_train_improved':fit['weighted_ce_after']<fit['weighted_ce_before']-1e-7,
            'parent_train_tokens_retained':fit['lost_parent_tokens']==0,
            'mastered_rows_retained':not any(missed.values()),
@@ -133,11 +155,11 @@ def run_route_learning(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluat
            'overall_nonregression':total(after,splits)>=total(before,splits),
            'bounded_independent_dev':all(count(after,m,k)>=count(ref,m,k)-1 for ref in (before,anchor) for m in modes for k in independent) and all(total(after,independent)>=total(ref,independent)-1 for ref in (before,anchor)),
            'bpp':bpp<=.7,'immutable_inputs':all(sha(p)==h for p,h in inputs.items())}
-    report={'stage':'A2.3','accepted_parent':'A1.4-adaptive','parent_bank_sha':sha(bank),
+    report={'stage':'A2.4','accepted_parent':'A1.4-adaptive','parent_bank_sha':sha(bank),
             'parent_run':manifest['artifact']['run_id'],'fit':fit,'before':before,'after':after,'missed':missed,
-            'bpp':bpp,'gt_sha':sha(gt),'gates':gates,'research_promotion_eligible':all(gates.values()),
+            'bpp':bpp,'cache_parity':cache_parity,'gt_sha':sha(gt),'gates':gates,'research_promotion_eligible':all(gates.values()),
             'candidate_accepted':False,'native_eval':{m:x[1] for m,x in gen.items()},
-            'limitations':'Search of 11 single-route proposals, full TRAIN guard for at most 3; independent suite is dev now; full J7 and fresh holdout not run.'}
-    (out/'A23_ROUTE_LEARNING_REPORT.json').write_text(json.dumps(report,indent=2))
-    print('A23_ROUTE_LEARNING_REPORT',json.dumps(report),flush=True)
+            'limitations':'Search of 22 residual single-route proposals at two strengths, full TRAIN guard for at most 6; independent suite is dev now; full J7 and fresh holdout not run.'}
+    (out/'A24_ROUTE_LEARNING_REPORT.json').write_text(json.dumps(report,indent=2))
+    print('A24_ROUTE_LEARNING_REPORT',json.dumps(report),flush=True)
     assert gates['immutable_inputs']

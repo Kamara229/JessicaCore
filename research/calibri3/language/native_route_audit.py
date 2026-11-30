@@ -7,13 +7,14 @@ import numpy as np
 from .native_c3p4_audit import SOURCES,build_audit,extract
 from .native_text_bridge import TextRuntime
 
-def route_bytes(routes):
+def route_bytes(routes,shift=0):
     a=np.asarray(routes)
     assert a.shape==(11,32) and np.issubdtype(a.dtype,np.integer) and np.all((a>=0)&(a<=3))
     v=a.astype(np.uint8).reshape(-1,4)
     p=(v[:,0]|v[:,1]<<2|v[:,2]<<4|v[:,3]<<6).tobytes()
     assert len(p)==88
-    return struct.pack('<4sII',b'C3R1',11,32)+p
+    assert shift==0 or 2<=shift<=6
+    return (struct.pack('<4sII',b'C3R1',11,32) if shift==0 else struct.pack('<4sBBBBI',b'C3R2',11,shift,0,0,32))+p
 
 def replace_once(path,a,b):
     s=path.read_text();assert s.count(a)==1,(path,a)
@@ -26,7 +27,7 @@ def build_routes(out,cached):
     for name in SOURCES:shutil.copy2(root/name,scratch/name)
     try:
         replace_once(scratch/'native_tunnel.h','float encoder[GT_RANK*H],decoder[H*GT_RANK],gates[NL],mix_logits[NL];',
-                     'float encoder[GT_RANK*H],decoder[H*GT_RANK],gates[NL],mix_logits[NL]; unsigned char routes[88];')
+                     'float encoder[GT_RANK*H],decoder[H*GT_RANK],gates[NL],mix_logits[NL]; unsigned char routes[88]; unsigned char route_shift;')
         replace_once(scratch/'native_architecture.c','#include "native_architecture.h"','#include "native_architecture.h"\n#include "native_route_plan.h"')
         replace_once(scratch/'native_architecture.c','load_exact(gt,&r->tunnel,sizeof r->tunnel)','route_load(gt,&r->tunnel)')
         p=scratch/'native_tunnel.c'
@@ -34,11 +35,15 @@ def build_routes(out,cached):
         replace_once(p,'float mu=0,var=0,norm[H];','float mu=0,var=0,norm[H],prev[GT_RANK];\n        for(unsigned r=0;r<GT_RANK;r++)prev[r]=z[r];')
         replace_once(p,'z[r]=layer?mix*z[r]+(1.f-mix)*enc:enc;',
            '''if(!layer)z[r]=enc;
-            else switch(route_at(p,layer,r)){
-                case 0:z[r]=mix*prev[r]+(1.f-mix)*enc;break;
-                case 1:z[r]=enc;break;
-                case 2:z[r]=prev[r];break;
-                case 3:z[r]=mix*prev[(r+1)%GT_RANK]+(1.f-mix)*enc;break;
+            else {
+                float base=mix*prev[r]+(1.f-mix)*enc,target=base;
+                unsigned mode=route_at(p,layer,r);
+                switch(mode){
+                    case 1:target=enc;break;
+                    case 2:target=prev[r];break;
+                    case 3:target=mix*prev[(r+1)%GT_RANK]+(1.f-mix)*enc;break;
+                }
+                z[r]=!mode?base:(p->route_shift?base+ldexpf(target-base,-(int)p->route_shift):target);
             }''')
         p=scratch/'native_text_main.c'
         replace_once(p,'int contextual=!strcmp(argv[12],"context");',

@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A1.4 accepted parent route learning A2.3
+name: CALIBRI 3.0 A1.4 residual route learning A2.4
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -123,12 +123,12 @@ jobs:
           run-id: 46357590734
           path: inputs/a14
           github-token: ${{ github.token }}
-      - name: Accepted A1.4 reproduction and discrete route learning
+      - name: Accepted A1.4 residual route search and cache validation
         run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-a23-accepted-a14-routes
+          name: calibri3-a24-residual-routes
           path: results/tail/
           retention-days: 30
           if-no-files-found: error
