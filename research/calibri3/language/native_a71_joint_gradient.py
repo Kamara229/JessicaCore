@@ -13,7 +13,8 @@ GT_INDICES=tuple(range(20486,20491))+tuple(range(20498,20503))
 NRA_N=10320
 GT_N=len(GT_INDICES)
 
-def joint_gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve):
+def joint_gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,first_layer=12):
+    assert 9<=first_layer<=12
     state={}
     def extend(layers,model):
         gt=np.frombuffer(plans[2].read_bytes()[:82016],dtype='<f4')
@@ -28,7 +29,11 @@ def joint_gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,r
                 carry=mix*carry+(1-mix)*enc
                 return h+control[j].tanh()*F.linear(carry,layer.dec),carry
             layer.tunnel=tunnel
-        matrices=list(model.late.down);ids=list(model.late.down_ids)
+        matrices=[];ids=[];layer_ids=[]
+        for l in range(first_layer,12):
+            layer=layers[l-7]
+            matrices.extend(layer.ff[2::3]);ids.extend(layer.ff_ids[2::3]);layer_ids.extend([l]*6)
+        matrices.extend(model.late.down);ids.extend(model.late.down_ids);layer_ids.extend([12]*6)
         views=[]
         for m in matrices:
             with torch.no_grad():v=decode(m)
@@ -36,12 +41,13 @@ def joint_gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,r
             m.forward=lambda x,v=v:F.linear(x,v)
             m.initial_codes=m.codes.clone()
             views.append(v)
-        assert len(matrices)==len(ids)==6 and len(set(ids))==6
-        state.update(matrices=matrices,ids=ids,control=control)
-        return [control,*views],['GT_L7_L11_gate_mix',*[f'L12_down_{i}' for i in ids]]
+        count=6*(13-first_layer)
+        assert len(matrices)==len(ids)==len(layer_ids)==count and len(set(ids))==count
+        state.update(matrices=matrices,ids=ids,control=control,layer_ids=layer_ids)
+        return [control,*views],['GT_L7_L11_gate_mix',*[f'L{l}_down_{i}' for l,i in zip(layer_ids,ids)]]
     dg,gg,guards,report=gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,extend=extend)
-    assert len(dg)==len(gg)==len(FIELDS)+1+6
-    report.update({'joint_loss':True,'core_matrix_ids':state['ids'],'gt_layers':list(range(7,12)),
+    assert len(dg)==len(gg)==len(FIELDS)+1+6*(13-first_layer)
+    report.update({'joint_loss':True,'core_matrix_ids':state['ids'],'core_layers':list(range(first_layer,13)),'gt_layers':list(range(7,12)),
                    'gt_fields':GT_N,'nra_fields':NRA_N,'dense_master':False})
     return dg,gg,guards,report,state
 
@@ -55,6 +61,7 @@ def physical_candidates(plans,out,dg,gg,guards,state):
     risk; compare independently scaled continuous blocks and discrete moves."""
     n=len(FIELDS);mats=state['matrices'];ids=state['ids'];raw=plans[0].read_bytes()
     split=[(s,split_guard(v,dg)) for s,v in guards]
+    layers=state['layer_ids'];assert len(layers)==len(mats)
     moves=[]
     for j,(m,k) in enumerate(zip(mats,ids)):
         z=n+1+j
@@ -71,7 +78,7 @@ def physical_candidates(plans,out,dg,gg,guards,state):
             val,idx=rank.flatten().min(0)
             if not torch.isfinite(val):break
             group,code=divmod(int(idx),score.shape[-1]);row=group//m.codes.shape[1]
-            moves.append({'matrix_index':j,'matrix':k,'group':group,'new_code':code,
+            moves.append({'matrix_index':j,'matrix':k,'layer':layers[j],'group':group,'new_code':code,
                 'predicted':float(score.flatten()[idx]),'guard_cost':float(cost.flatten()[idx]),
                 'risk_rank':float(val),'individual_margin_delta':[float(v.flatten()[idx]) for v in margins]})
             rank[row].fill_(torch.inf)
@@ -81,6 +88,11 @@ def physical_candidates(plans,out,dg,gg,guards,state):
         if mv['matrix'] not in seen:best.append(mv);seen.add(mv['matrix'])
     print('A71_CODE_POOL',{'moves':len(moves),'matrices':len(best),'best':best[:4]},flush=True)
     if not best:return []
+    # Multi-layer proposals should not be dominated by a single layer's
+    # larger absolute gradients. Keep one best code move per layer.
+    layer_best={}
+    for mv in best:layer_best.setdefault(mv['layer'],mv)
+    layer_balanced=list(layer_best.values())
     g=torch.cat([v.flatten() for v in dg[:n+1]]).double()
     p=torch.cat([v.flatten() for v in gg[:n+1]]).double()
     gc=[torch.cat([x.flatten() for x in v[:n+1]]).double() for _,v in split]
@@ -94,6 +106,10 @@ def physical_candidates(plans,out,dg,gg,guards,state):
            (4,.03125,2**-17),(1,.0078125,2**-20))
     for variant,(budget,nra_step,gt_step) in enumerate(specs):
         chosen=best[:budget] if variant!=5 else best[1:2] or best[:1]
+        if len(layer_balanced)>1 and budget>1:
+            chosen=layer_balanced[:budget]
+            used={m['matrix'] for m in chosen}
+            chosen.extend(m for m in best if m['matrix'] not in used and len(chosen)<budget)
         if len(chosen)!=budget:continue
         loss_code=sum(m['predicted'] for m in chosen);guard_code=sum(m['guard_cost'] for m in chosen)
         cm=np.sum([m['individual_margin_delta'] for m in chosen],axis=0)
@@ -142,7 +158,7 @@ def physical_candidates(plans,out,dg,gg,guards,state):
         gp=out/(label+'_NRA.bin');tp=out/(label+'_GT.bin')
         gp.write_bytes(gb);tp.write_bytes(tb)
         result.append((label,[bank,plans[1],tp,*plans[3:5],gp,*plans[6:]],{
-            'moves':chosen,'physical':physical,'predicted_joint_loss_delta':float(torch.dot(real,g))+loss_code,
+            'moves':chosen,'physical':physical,'layers_changed':sorted({m['layer'] for m in chosen}),'predicted_joint_loss_delta':float(torch.dot(real,g))+loss_code,
             'predicted_protected_delta':float(torch.dot(real,p))+guard_code,
             'linear_projection_feasible':projected,'nra_step':nra_step,'gt_step':gt_step,
             'predicted_margin_deficit':sum(float(torch.dot(real,v))+c<-.5*s for (s,_),c,v in zip(split,cm,gc)),

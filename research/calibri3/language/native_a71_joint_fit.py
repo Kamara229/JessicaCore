@@ -12,7 +12,7 @@ from .native_text_bridge import TextRuntime
 from .native_experiment_parallel import ordered
 
 def fit_joint(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
-                 fast,out,workers,base_ce,base_m,reserve,*,warm,early):
+                 fast,out,workers,base_ce,base_m,reserve,*,warm,early,first_layer=12):
     start=time.perf_counter()
     weights=np.asarray([s[3] for s in samples]);anchor=base_m>0
     before=pair_rank(base_ce,base_m,pairs,weights)
@@ -34,7 +34,7 @@ def fit_joint(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
     assert np.array_equal(c,base_ce[mask]) and np.array_equal(m,base_m[mask])
     torch.set_num_threads(workers)
     t=time.perf_counter()
-    dg,gg,guards,grad,state=joint_gradients(plans,recipe,warm,copy,ps,ss,local,boundary,native,reserve[mask])
+    dg,gg,guards,grad,state=joint_gradients(plans,recipe,warm,copy,ps,ss,local,boundary,native,reserve[mask],first_layer=first_layer)
     grad['seconds']=time.perf_counter()-t
     print('A71_GRADIENT',grad,flush=True)
     jobs=physical_candidates(plans,out,dg,gg,guards,state);del boundary,native,dg,gg,guards,state
