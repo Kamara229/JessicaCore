@@ -16,7 +16,7 @@ from .native_skill_retention import retained
 def run_relation_transaction(plans,recipe,tokenizer,head,copy,prefixes,samples,
                              evaluation,hf,backend,prior,previous,parent_report,
                              parent_version,parent_run,normal,plain,fast,out,denom,
-                             base_ce,base_m,legacy_floor,workers):
+                             base_ce,base_m,legacy_floor,workers,*,stage='A6.4',fit_fn=train_relations):
     start=time.perf_counter()
     inputs={p:sha(p) for p in (*plans,recipe,tokenizer,head,copy)}
     modes=('sequential','parallel')
@@ -35,7 +35,7 @@ def run_relation_transaction(plans,recipe,tokenizer,head,copy,prefixes,samples,
     reserve=np.where(anchor,reserve,0.)
     assert int(old_deficit.sum())<=1
     pairs=binding_pairs(prefixes,samples,evaluation,hf,backend)
-    graph,fit,expected_ce,expected_m=train_relations(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,workers,base_ce,base_m,reserve)
+    graph,fit,expected_ce,expected_m=fit_fn(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,workers,base_ce,base_m,reserve)
     candidate=[*plans[:5],graph,*plans[6:]]
     rt=TextRuntime(normal,candidate,out)
     ce,m=train_values(rt,'a64_final_native',prefixes,samples,tokenizer,recipe,head,copy)
@@ -72,7 +72,7 @@ def run_relation_transaction(plans,recipe,tokenizer,head,copy,prefixes,samples,
            'overall_nonregression':total(after,splits)>=total(before,splits),
            'bounded_independent_dev':all(count(after,mode,k)>=count(ref,mode,k)-1 for ref in (before,prior['before']) for mode in modes for k in independent) and all(total(after,independent)>=total(ref,independent)-1 for ref in (before,prior['before'])),
            'bpp':bpp<=.7,'immutable_inputs':all(sha(p)==h for p,h in inputs.items())}
-    result={'stage':'A6.4','accepted_parent':parent_version,'parent_run':parent_run,
+    result={'stage':stage,'accepted_parent':parent_version,'parent_run':parent_run,
             'bank_sha':sha(plans[0]),'head_sha':sha(head),'gt_sha':sha(plans[2]),
             'parent_graph_sha':sha(plans[5]),'graph_sha':sha(graph),'fit':fit,
             'paired_train':{'before':p0,'after':p1,'pairs':len(pairs)},
@@ -81,8 +81,9 @@ def run_relation_transaction(plans,recipe,tokenizer,head,copy,prefixes,samples,
             'before':before,'after':after,'missed':missed,'bpp':bpp,'gates':gates,
             'native_eval':{mode:v[1] for mode,v in gen.items()},'wall_seconds':time.perf_counter()-start,
             'research_promotion_eligible':all(gates.values()),'candidate_accepted':False,
-            'limitations':'Existing NRA graph coefficients only; paired TRAIN sensitivity and exact native guard. No fresh holdout or J7.'}
-    (out/'A64_REPORT.json').write_text(json.dumps(result,indent=2))
-    print('A64_REPORT',json.dumps(result),flush=True)
+            'limitations':'Existing NRA graph coefficients only; paired TRAIN objective and exact native guard. No fresh holdout or J7.'}
+    label=stage.replace('.','')+'_REPORT'
+    (out/(label+'.json')).write_text(json.dumps(result,indent=2))
+    print(label,json.dumps(result),flush=True)
     assert gates['immutable_inputs']
     return result
