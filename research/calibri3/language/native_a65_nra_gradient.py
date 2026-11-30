@@ -110,28 +110,63 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
 
 def propose(plans,out,dg,gg,constraints):
     raw=plans[5].read_bytes();size,offsets=layout(out);assert len(raw)==size
-    # Project descent direction into conservative first-order guard halfspaces.
-    d=-torch.cat([g.flatten() for g in dg]).double()
-    g=torch.cat([g.flatten() for g in gg]).double()
-    assert d.abs().max()>0
-    d=d/d.abs().max()
-    normals=[(0.,-g)]+[(max(0.,s)*.25,v.double()) for s,v in constraints]
-    for _ in range(16):
-        for slack,n in normals:
-            dot=torch.dot(d,n);bound=-slack
-            if dot<bound:d=d+(bound-dot)/(n.square().sum()+1e-30)*n
-    d=d/d.abs().max().clamp_min(1.)
-    result=[]
-    for step in (.0625,.015625,.00390625,.0009765625):
-        delta=d*step
-        if any(float(torch.dot(delta,n)) < -slack-1e-9 for slack,n in normals):continue
-        if float(torch.dot(delta,torch.cat([x.flatten() for x in dg]).double()))>=0:continue
-        candidate=bytearray(raw);off=0;changed=0
-        for field,g in zip(FIELDS,dg):
-            pos,n=offsets[field];v=np.frombuffer(raw[pos:pos+n],dtype='<f4')
-            x=(v+delta[off:off+g.numel()].numpy()).astype('<f4');off+=g.numel()
-            assert np.isfinite(x).all()
-            changed+=int((x!=v).sum());candidate[pos:pos+n]=x.tobytes()
-        assert off==delta.numel() and len(candidate)==len(raw)
-        if changed:result.append((f'gradient_{step:g}',bytes(candidate),changed))
+    objective=torch.cat([g.flatten() for g in dg]).double()
+    protected=torch.cat([g.flatten() for g in gg]).double()
+    assert objective.abs().max()>0
+    assert all(torch.isfinite(x).all() for x in (objective,protected))
+    # A single global scale can effectively freeze relation matrices when a
+    # small gate has much larger gradient. Compare three descent geometries
+    # under the same exact guard and the same maximum coefficient change.
+    blocks=[];off=0
+    for field,g in zip(FIELDS,dg):
+        blocks.append((field,slice(off,off+g.numel())));off+=g.numel()
+    assert off==objective.numel()
+    scales=torch.ones_like(objective)
+    relation=torch.zeros_like(objective,dtype=torch.bool)
+    for field,sl in blocks:
+        scales[sl]=objective[sl].abs().max().clamp_min(1e-12)
+        if field in ('bilinear','struct_bilinear'):relation[sl]=True
+    # Do not let normalization magnify a numerically negligible field without
+    # limit. Matrix-only direction remains separately testable.
+    scales=scales.clamp_min(float(objective.abs().max())*.0001)
+    variants=(('joint',-objective,torch.ones_like(relation)),
+              ('balanced',-objective/scales,torch.ones_like(relation)),
+              ('relations',-objective/scales,relation))
+    result=[];seen=set()
+    for label,initial,active in variants:
+        d=initial*active
+        if not bool(d.abs().max()>0):continue
+        d=d/d.abs().max()
+        normals=[(0.,-protected*active)]+[(max(0.,s)*.25,v.double()*active) for s,v in constraints]
+        # Project within the chosen subspace; matrix-only candidates must not
+        # silently modify router or gates when satisfying a guard.
+        for _ in range(32):
+            for slack,n in normals:
+                dot=torch.dot(d,n);bound=-slack
+                if dot<bound:d=d+(bound-dot)/(n.square().sum()+1e-30)*n
+        d=d/d.abs().max().clamp_min(1.)
+        assert not bool(d[~active].any())
+        for step in (.0625,.0078125):
+            delta=d*step
+            if any(float(torch.dot(delta,n)) < -slack-1e-9 for slack,n in normals):continue
+            if float(torch.dot(delta,objective))>=0:continue
+            candidate=bytearray(raw);off=0;changed=0;actual=[]
+            for field,g in zip(FIELDS,dg):
+                pos,n=offsets[field];v=np.frombuffer(raw[pos:pos+n],dtype='<f4')
+                x=(v+delta[off:off+g.numel()].numpy()).astype('<f4');off+=g.numel()
+                assert np.isfinite(x).all()
+                diff=torch.from_numpy(x.astype(np.float64)-v.astype(np.float64))
+                actual.append(diff);changed+=int((x!=v).sum())
+                candidate[pos:pos+n]=x.tobytes()
+            assert off==delta.numel() and len(candidate)==len(raw)
+            actual=torch.cat(actual)
+            # Guard the real serialized FP32 update, not just its FP64
+            # proposal. Exact native scoring is still authoritative.
+            if not changed or bool(actual[~active].any()):continue
+            if any(float(torch.dot(actual,n)) < -slack-1e-9 for slack,n in normals):continue
+            if float(torch.dot(actual,objective))>=0:continue
+            data=bytes(candidate)
+            if data not in seen:
+                seen.add(data);result.append((f'{label}_{step:g}',data,changed))
+    assert len(result)<=6
     return result
