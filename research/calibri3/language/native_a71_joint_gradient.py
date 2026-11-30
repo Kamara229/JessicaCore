@@ -74,14 +74,25 @@ def physical_candidates(plans,out,dg,gg,guards,state):
         # aggregate CE a hard gate. All 1232 real margins are tested later.
         rank=score+2.*torch.relu(cost)+.001*risk
         rank=rank.masked_fill(score>=0,torch.inf)
-        for _ in range(3):
-            val,idx=rank.flatten().min(0)
-            if not torch.isfinite(val):break
-            group,code=divmod(int(idx),score.shape[-1]);row=group//m.codes.shape[1]
-            moves.append({'matrix_index':j,'matrix':k,'layer':layers[j],'group':group,'new_code':code,
-                'predicted':float(score.flatten()[idx]),'guard_cost':float(cost.flatten()[idx]),
-                'risk_rank':float(val),'individual_margin_delta':[float(v.flatten()[idx]) for v in margins]})
-            rank[row].fill_(torch.inf)
+        ranks=[rank.clone()]
+        if min(layers)==7:
+            # Keep moves that do not consume more than 25% of any fragile margin.
+            safe=(score<0)
+            for (slack,_),change in zip(split,margins):safe &= change>=-.25*max(0.,slack)
+            ranks.append((score+2.*torch.relu(cost)).masked_fill(~safe,torch.inf))
+            ranks.append((score+ .05*risk+2.*torch.relu(cost)).masked_fill(score>=0,torch.inf))
+        local_seen=set()
+        for rank in ranks:
+            for _ in range(3):
+                val,idx=rank.flatten().min(0)
+                if not torch.isfinite(val):break
+                group,code=divmod(int(idx),score.shape[-1]);row=group//m.codes.shape[1]
+                rank[row].fill_(torch.inf)
+                if (group,code) in local_seen:continue
+                local_seen.add((group,code))
+                moves.append({'matrix_index':j,'matrix':k,'layer':layers[j],'group':group,'new_code':code,
+                    'predicted':float(score.flatten()[idx]),'guard_cost':float(cost.flatten()[idx]),
+                    'risk_rank':float(val),'individual_margin_delta':[float(v.flatten()[idx]) for v in margins]})
     moves.sort(key=lambda x:(x['risk_rank'],x['matrix'],x['group']))
     best=[];seen=set()
     for mv in moves:
@@ -107,8 +118,9 @@ def physical_candidates(plans,out,dg,gg,guards,state):
     if min(layers)==7:
         from .native_a73_code_beam import beam_moves
         pool=beam_moves(moves,[s for s,_ in split])
-        specs=((1,.0625,2**-16),(2,.0625,2**-16),(4,.03125,2**-17),
-               (8,.03125,2**-17),(16,.015625,2**-18),(8,.0078125,2**-20))
+        specs=((1,.015625,2**-18),(2,.015625,2**-18),(4,.015625,2**-18),
+               (8,.0078125,2**-20),(16,.0078125,2**-20),(8,.00390625,2**-21),
+               (1,.0078125,2**-20),(4,.0078125,2**-20))
     else:pool=None
     for variant,(budget,nra_step,gt_step) in enumerate(specs):
         chosen=best[:budget] if variant!=5 else best[1:2] or best[:1]
@@ -118,7 +130,7 @@ def physical_candidates(plans,out,dg,gg,guards,state):
             chosen.extend(m for m in best if m['matrix'] not in used and len(chosen)<budget)
         if pool is not None:
             if budget not in pool:continue
-            chosen=pool[budget][int(variant in (3,5))]
+            chosen=pool[budget][2 if variant>=6 else int(variant in (3,5))]
         if len(chosen)!=budget:continue
         loss_code=sum(m['predicted'] for m in chosen);guard_code=sum(m['guard_cost'] for m in chosen)
         cm=np.sum([m['individual_margin_delta'] for m in chosen],axis=0)

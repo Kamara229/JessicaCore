@@ -14,6 +14,9 @@ def beam_moves(moves,slack,budgets=(1,2,4,8,16),width=24):
     assert np.isfinite(delta).all() and np.isfinite(loss).all() and np.isfinite(cost).all()
     # Joint slack matters: individually weak proposals can compensate one
     # another. Score the actual sum rather than adding individual risks.
+    def safety(d):
+        deficit=np.maximum(-d-.25*slack,0.)/(slack+.001)
+        return int((deficit>0).sum()),float(deficit.sum())
     def score(l,c,d,ls):
         risk=float((np.maximum(-d-.25*slack,0.)/(slack+.001)).sum())
         return float(l+2*max(c,0.)+.001*risk),-len(ls)
@@ -29,11 +32,14 @@ def beam_moves(moves,slack,budgets=(1,2,4,8,16),width=24):
                 row=(key,used|{mats[j]},ls|{layers[j]},l+loss[j],c+cost[j],d+delta[j])
                 next_rows[key]=row
         if not next_rows:break
-        beam=sorted(next_rows.values(),key=lambda row:(*score(*row[3:],row[2]),row[0]))[:width]
+        rows=list(next_rows.values())
+        objective=sorted(rows,key=lambda row:(*score(*row[3:],row[2]),row[0]))[:width//2]
+        safe=sorted(rows,key=lambda row:(*safety(row[5]),*score(*row[3:],row[2]),row[0]))[:width//2]
+        beam=list({row[0]:row for row in objective+safe}.values())
         if count in budgets:
             # Compare best predicted move set with a layer-diverse variant.
             diverse=min(beam,key=lambda row:(-len(row[2]),*score(*row[3:],row[2]),row[0]))
-            result[count]=([moves[i] for i in beam[0][0]],[moves[i] for i in diverse[0]])
+            result[count]=([moves[i] for i in beam[0][0]],[moves[i] for i in diverse[0]],[moves[i] for i in safe[0][0]])
     return result
 
 def self_test():
