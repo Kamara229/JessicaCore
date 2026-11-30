@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "model": "CALIBRI 3.0",
-  "accepted_version": "A6.4",
-  "previous": "A6.3",
-  "decision": "Accept A6.4: all 16 native gates passed; existing Trust channel 6 changed by -0.03125; paired TRAIN and global CE improved slightly, no new correct answers, zero protected loss or ancestral margin deficits. Research only.",
+  "accepted_version": "A6.5",
+  "previous": "A6.4",
+  "decision": "Accept A6.5: all 16 native gates pass, genuine language-loss backpropagation through L7-L12 and NRA/NPA, 10225 physical existing graph coefficients changed, zero loss or margin deficit; exact generation unchanged. Research only.",
   "artifact": {
     "run_id": 46357590734,
     "artifact_id": 15350915091,
@@ -266,5 +266,39 @@
     "all_gates_pass": true,
     "bpp": 0.6527467168640816,
     "wall_seconds": 874.160788957
+  },
+  "gradient_artifact": {
+    "run_id": 46491549175,
+    "artifact_id": 15411594212,
+    "name": "calibri3-a65-nra-gradient",
+    "file": "A65_NRA_GRAPH.bin",
+    "report": "A65_REPORT.json",
+    "sha256": "5b28f832ca6dc807df6675b7034889776ca2b563352959a70e796fa666afb2b8",
+    "parent_sha256": "19cf8f060abbb8d56d4c09bd5c4b0d02fcb27e741274c63eeb7b4e862ab35820",
+    "bank_sha256": "47bdda545f7bdab2e22d6b3bedb0cf2d9333aa0cb77197296a3dd3c32d223851",
+    "expires_at": "2026-12-30T19:18:31Z"
+  },
+  "gradient_metrics": {
+    "weighted_ce_before": 0.6094084742481564,
+    "weighted_ce_after": 0.6093738460527622,
+    "mean_focus_ce_before": 4.723201566926092,
+    "mean_focus_ce_after": 4.722725494154096,
+    "worst_order_ce_before": 7.193158443272037,
+    "worst_order_ce_after": 7.192525425299368,
+    "both_correct": 4,
+    "pairs": 24,
+    "first_correct": 17,
+    "correct_tokens": 1049,
+    "exact_answers": 224,
+    "independent_exact": 17,
+    "protected_lost": 0,
+    "reserve_fail": 0,
+    "legacy_deficit": 0,
+    "changed_coefficients": 10225,
+    "all_gates_pass": true,
+    "bpp": 0.6529918002379032,
+    "gradient_seconds": 22.48941230199995,
+    "fit_seconds": 216.32373818599996,
+    "transaction_seconds": 417.52505866699994
   }
 }

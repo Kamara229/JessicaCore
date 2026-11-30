@@ -9,7 +9,7 @@ def load_a63(plans,head,copy,warm,a14,a24,a31,a41,a61,a62b,a62h,a62m,a63):
     assert version=='A6.2m'
     from pathlib import Path
     man=json.loads(Path(__file__).with_name('accepted_research_baseline.json').read_text())
-    assert man['accepted_version'] in ('A6.3','A6.4')
+    assert man['accepted_version'] in ('A6.3','A6.4','A6.5')
     a=man['four_layer_artifact'];report=json.loads((a63/a['report']).read_text());bank=a63/a['file']
     assert report['stage']=='A6.3' and report['accepted_parent']==version and report['parent_run']==run
     assert report['research_promotion_eligible'] and all(report['gates'].values())
