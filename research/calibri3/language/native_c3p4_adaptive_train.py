@@ -51,8 +51,8 @@ def dense_views(matrices):
     finally:
         for m,fn in zip(matrices,fns):m.forward=fn
 
-def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive):
-    torch.set_num_threads(2);torch.manual_seed(20270221)
+def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive,head_path=None,steps=16,threads=2):
+    torch.set_num_threads(threads);torch.manual_seed(20270221)
     traces,prefixes,samples,native=prepared
     raw=plans[0].read_bytes();rec=records(raw)
     late=LateModel(plans,recipe,[],False)
@@ -70,6 +70,10 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive):
         return torch.cat((old,F.linear(h,late.new_rows)),dim=-1)
     late.base=base
     model=ContextualLate(late,warm,C3P4Readout(copy_path.read_bytes()))
+    core_params=list(params)
+    head_params=list(warm.parameters()) if head_path is not None else []
+    for p in head_params:p.requires_grad_(True)
+    params=core_params+head_params
     ids=torch.tensor([s[0] for s in samples]);slots=torch.tensor([s[1] for s in samples])
     y=torch.tensor([s[2] for s in samples]);weights=torch.tensor([s[3] for s in samples])
     full=torch.arange(len(y));replay=torch.where(weights>=4)[0];new=torch.where(weights<4)[0]
@@ -106,7 +110,9 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive):
     before=summary(c,m);start=time.perf_counter()
     def accept(c,m):
         return guard_policy.accepts(c,m,current_c,current_m)
-    opt=torch.optim.AdamW(params,lr=.00015,weight_decay=0.)
+    groups=[{'params':core_params,'lr':.00015}]
+    if head_params:groups.append({'params':head_params,'lr':.0003})
+    opt=torch.optim.AdamW(groups,weight_decay=0.)
     rng=torch.Generator().manual_seed(20270222)
     def loss(j):
         c,m=values(j);penalty=F.relu(floor[j]-m)*anchor[j]
@@ -114,7 +120,7 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive):
     stats={'continuous_committed':0,'continuous_rejected':0,'code_committed':0,
            'code_rejected':0,'proposed_groups':0,'committed_groups':0}
     history=[]
-    for step in range(16):
+    for step in range(steps):
         a,j=sample_batch(pools,rng)
         saved=[p.detach().clone() for p in params];state=copy.deepcopy(opt.state_dict())
         ok=False
@@ -123,6 +129,7 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive):
             with dense_views(late.down):
                 l,_,_=loss(j);assert torch.isfinite(l);l.backward()
             nn.utils.clip_grad_norm_(params,5.,error_if_nonfinite=True);opt.step()
+            if head_params:warm.round_physical()
             c,m,_,_=measure()
             if accept(c,m):current_c,current_m=c,m;ok=True
         finally:
@@ -157,9 +164,10 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive):
         history.append({'step':step+1,**summary(current_c,current_m)})
         print('A14_CONTEXT_TRANSACTION',adaptive,history[-1],stats,flush=True)
     physical=export(raw,late.down,late.down_ids,path,adaptive)
+    if head_path is not None:warm.save(head_path)
     assert summary(current_c,current_m)['lost_parent_tokens']==0
     return {'adaptive':adaptive,'before':before,'after':summary(current_c,current_m),
             'history':history,'physical':physical,'transaction':stats,'seconds':time.perf_counter()-start,
             'parent_parity':{'max_logits_abs':error,'top1_equal':match},'pointer_gradient':True,
-            'dense_master':False,'samples':len(samples),'prefixes':len(prefixes),'steps':16,
+            'dense_master':False,'samples':len(samples),'prefixes':len(prefixes),'steps':steps,'joint_head':bool(head_params),'threads':threads,
             'guard':'all TRAIN and REPLAY tokens with parent margin reserve; native full suite evaluated separately'}
