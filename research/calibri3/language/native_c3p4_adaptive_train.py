@@ -1,5 +1,5 @@
-"""A1.3: matched transactional learning through full C3P4 causal readout.
-Bounded TRAIN-only pilot, exact native full-suite evaluation outside selection.
+"""A1.4: full TRAIN guard, matched transactional learning through full C3P4 causal readout.
+Full TRAIN-only pilot, exact native full-suite evaluation outside selection.
 Only existing six L12 down codebooks, row scales and packed indices may change."""
 import copy,time
 from contextlib import contextmanager
@@ -16,18 +16,16 @@ from .native_c3p4_context_tail import prepare_l12_trace,ContextualLate
 from .native_c3p4_readout import C3P4Readout
 from .native_c3p4_audit import extract,build_audit
 from .native_text_bridge import TextRuntime
+from .native_context_guard import ContextGuard,batch_pools,sample_batch
 
 def prepare(rt,plans,recipe,tokenizer,head,copy_path,prefixes,samples,out):
-    # All replay prefixes and a reproducible sample of other TRAIN prefixes.
-    # No validation labels or outcomes inform the selection.
+    # Full guard, no random subsampling of protected TRAIN prefixes.
     replay=sorted({i for i,s,k,w in samples if w>=4})
-    other=sorted(set(range(len(prefixes)))-set(replay))
-    rng=np.random.default_rng(20270220)
-    chosen=sorted(replay+list(map(int,rng.choice(other,size=min(96,len(other)),replace=False))))
+    chosen=list(range(len(prefixes)))
     ix={i:j for j,i in enumerate(chosen)}
     ps=[prefixes[i] for i in chosen]
     selected=[(ix[i],s,k,w) for i,s,k,w in samples if i in ix]
-    boundary=extract(rt,'a13_boundary',ps,tokenizer,recipe,'-','tail11')
+    boundary=extract(rt,'a14_boundary',ps,tokenizer,recipe,'-','tail11')
     raw=plans[0].read_bytes();rec=records(raw);core=plans[1].read_bytes()
     legacy=f32(plans[4].read_bytes());gt=f32(plans[2].read_bytes())
     l11,l12=[TailLayer(raw,rec,core,legacy,gt,l) for l in (10,11)]
@@ -36,9 +34,9 @@ def prepare(rt,plans,recipe,tokenizer,head,copy_path,prefixes,samples,out):
     del boundary,l11,l12
     # Native full C3P4 scores for parent parity on the very same TRAIN slice.
     audit=TextRuntime(build_audit(out),plans,out)
-    native=extract(audit,'a13_parent',ps,tokenizer,recipe,head,'context_scores',copy_path)
+    native=extract(audit,'a14_parent',ps,tokenizer,recipe,head,'context_scores',copy_path)
     report={'prefixes':len(ps),'replay_prefixes':len(replay),'other_prefixes':len(ps)-len(replay),
-            'samples':len(selected),'full_train_prefixes':len(prefixes),'seed':20270220}
+            'samples':len(selected),'full_train_prefixes':len(prefixes),'all_train_prefixes':True}
     return (traces,ps,selected,native),report
 
 @contextmanager
@@ -94,8 +92,10 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive):
                     error=max(error,float((z-nz).abs().max()))
                     match=match and bool(torch.equal(z.argmax(-1),nz.argmax(-1)))
         return torch.cat(cs),torch.cat(ms),error,match
-    def objective(c):return float((c*weights).sum()/weights.sum())
     c,m,error,match=measure(True)
+    guard_policy=ContextGuard(m,weights)
+    objective=guard_policy.objective
+    pools=batch_pools(m,weights)
     assert error<.002 and match,(error,match)
     anchor=m>0;floor=torch.minimum(m,torch.full_like(m,2.))
     current_c,current_m=c,m
@@ -105,21 +105,17 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive):
                 'replay_correct':int(((weights>=4)&(m>0)).sum())}
     before=summary(c,m);start=time.perf_counter()
     def accept(c,m):
-        return (bool(torch.isfinite(c).all() and torch.isfinite(m).all())
-            and not bool(((anchor|(current_m>0))&(m<=0)).any())
-            and objective(current_c)-objective(c)>1e-7)
+        return guard_policy.accepts(c,m,current_c,current_m)
     opt=torch.optim.AdamW(params,lr=.00015,weight_decay=0.)
     rng=torch.Generator().manual_seed(20270222)
-    def draw(pool,n):
-        return pool[torch.randperm(len(pool),generator=rng)[:min(n,len(pool))]]
     def loss(j):
         c,m=values(j);penalty=F.relu(floor[j]-m)*anchor[j]
         return ((c+penalty)*weights[j]).sum()/weights[j].sum(),c,m
     stats={'continuous_committed':0,'continuous_rejected':0,'code_committed':0,
            'code_rejected':0,'proposed_groups':0,'committed_groups':0}
     history=[]
-    for step in range(12):
-        a,b=draw(replay,8),draw(new,16);j=torch.cat((a,b))
+    for step in range(16):
+        a,j=sample_batch(pools,rng)
         saved=[p.detach().clone() for p in params];state=copy.deepcopy(opt.state_dict())
         ok=False
         try:
@@ -142,12 +138,12 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive):
                 rg=torch.autograd.grad(guard,dense,retain_graph=True)
                 dg=torch.autograd.grad(l,dense)
                 assert all(torch.isfinite(v).all() for v in (*rg,*dg))
-            for budget in (4,1):
+            for budget in (4,1,0):
                 saved=[m.codes.clone() for m in late.down];ok=False
                 try:
-                    n=sum(reassign(m,d,g,budget)[0] for m,d,g in zip(late.down,dg,rg))
+                    n=(sum(reassign(m,d,g,budget)[0] for m,d,g in zip(late.down,dg,rg)) if budget else reassign(late.down[step%6],dg[step%6],rg[step%6],1)[0])
                     stats['proposed_groups']+=n
-                    if not n:break
+                    if not n:continue
                     c,m,_,_=measure()
                     if accept(c,m):
                         current_c,current_m=c,m;ok=True
@@ -159,11 +155,11 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive):
                             for m,v in zip(late.down,saved):m.codes.copy_(v)
                 if ok:break
         history.append({'step':step+1,**summary(current_c,current_m)})
-        print('A13_CONTEXT_TRANSACTION',adaptive,history[-1],stats,flush=True)
+        print('A14_CONTEXT_TRANSACTION',adaptive,history[-1],stats,flush=True)
     physical=export(raw,late.down,late.down_ids,path,adaptive)
     assert summary(current_c,current_m)['lost_parent_tokens']==0
     return {'adaptive':adaptive,'before':before,'after':summary(current_c,current_m),
             'history':history,'physical':physical,'transaction':stats,'seconds':time.perf_counter()-start,
             'parent_parity':{'max_logits_abs':error,'top1_equal':match},'pointer_gradient':True,
-            'dense_master':False,'samples':len(samples),'prefixes':len(prefixes),'steps':12,
-            'guard':'all selected TRAIN and REPLAY tokens; native full suite evaluated separately'}
+            'dense_master':False,'samples':len(samples),'prefixes':len(prefixes),'steps':16,
+            'guard':'all TRAIN and REPLAY tokens with parent margin reserve; native full suite evaluated separately'}

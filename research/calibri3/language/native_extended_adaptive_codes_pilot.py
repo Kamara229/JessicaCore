@@ -141,12 +141,12 @@ def run(f08,c,bank,prior,onpath,sweep,vocab,tokenizer,batch,parent,secondary,poi
            "new_binding_gain":sum(count(a,m,"BIND_TEST") for m in modes)>sum(before[m]["BIND_TEST"]["exact_EOS"] for m in modes),
            "adaptive_beats_fixed":sum(count(a,m,"BIND_TEST") for m in modes)>sum(count(f,m,"BIND_TEST") for m in modes),
            "bpp":a["bpp"]<=.7}
-    report={"stage":"A1.3","parity_run":46355144397,"parent_run":46331990131,"parent_research_basis_user_approved":True,"parent_quality_gate_pass":c4_report["research_gate_pass"],
+    report={"stage":"A1.4","parity_run":46355144397,"parent_run":46331990131,"parent_research_basis_user_approved":True,"parent_quality_gate_pass":c4_report["research_gate_pass"],
             "parent_copy_sha":sha(c4),"parent_head_sha":sha(hp),"parent_plan_shas":[sha(p) for p in plans],
             "before":before,"arms":arms,"trace_stats":stats,"gates":gates,"research_gate_pass":all(gates.values()),
             "immutable_inputs":all(sha(Path(p))==h for p,h in hashes.items()),"candidate_accepted":False,
-            "limitations":"L12 six FFN down records only; matched continuous control; full-context C3P4 gradients on bounded TRAIN slice including all replay. Native generation evaluates complete C3P4 on full 244 rows. Full J7 not yet run."}
-    (out/"A13_CONTEXT_ADAPTIVE_REPORT.json").write_text(json.dumps(report,indent=2))
+            "limitations":"L12 six FFN down records only; matched continuous control; full-context C3P4 gradients; all 846 TRAIN prefixes protected by transactional token guard; deterministic hard-example sampling. Native generation evaluates complete C3P4 on full 244 rows. Full J7 not yet run."}
+    (out/"A14_CONTEXT_ADAPTIVE_REPORT.json").write_text(json.dumps(report,indent=2))
     print("ADAPTIVE_CODES_REPORT",json.dumps(report),flush=True)
     assert report["immutable_inputs"]
 
