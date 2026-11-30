@@ -8,19 +8,22 @@ static int joint_impl(const NraGraphPlan *g,const NraJointPlan *p,float *h,size_
     memcpy(last,h+(12*t-1)*320,320*4);
     memcpy(first,h+(t-1)*320,320*4);
     int rc;
+    if(roles){
 #ifdef CALIBRI_A910_INDEPENDENT_ROLES
-    if(roles){if(role_logits)return 1;rc=nra_structured_a910(&p->structure,h,t,states,minis,memory,arcs,out->components[1],roles);}
-    else
+        if(role_logits)return 1;
+        rc=nra_structured_a910(&p->structure,h,t,states,minis,memory,arcs,out->components[1],roles);
 #else
-    if(roles)return 1;
+        return 1;
 #endif
+    }else if(role_logits){
 #ifdef CALIBRI_A9_ROLE_CONTRAST
-    if(role_logits)rc=nra_structured_a9(&p->structure,h,t,states,minis,memory,arcs,out->components[1],role_logits);
-    else
+        rc=nra_structured_a9(&p->structure,h,t,states,minis,memory,arcs,out->components[1],role_logits);
 #else
-    if(role_logits)return 1;
+        return 1;
 #endif
-    rc=nra_structured(&p->structure,h,t,states,minis,memory,arcs,out->components[1]);
+    }else{
+        rc=nra_structured(&p->structure,h,t,states,minis,memory,arcs,out->components[1]);
+    }
     if(rc)return 1;
     for(unsigned j=0;j<320;j++){
         h[(t-1)*320+j]+=out->components[1][j];
