@@ -51,7 +51,7 @@ def dense_views(matrices):
     finally:
         for m,fn in zip(matrices,fns):m.forward=fn
 
-def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive,head_path=None,steps=16,threads=2,shared=False):
+def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive,head_path=None,steps=16,threads=2,shared=False,guard_schedule=False):
     torch.set_num_threads(threads);torch.manual_seed(20270221)
     traces,prefixes,samples,native=prepared
     raw=plans[0].read_bytes();rec=records(raw)
@@ -84,18 +84,23 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive,head_path=Non
     def values(j):
         z=scores(j);gold=z.gather(1,y[j,None])[:,0]
         return z.logsumexp(-1)-gold,gold-z.scatter(1,y[j,None],-torch.inf).amax(-1)
+    guard_order=list(full.split(16))
     @torch.no_grad()
-    def measure(parity=False):
-        cs=[];ms=[];error=0.;match=True
+    def measure(parity=False,batches=None):
+        cs=torch.empty(len(y));ms=torch.empty_like(cs);seen=torch.zeros(len(y),dtype=torch.bool)
+        error=0.;match=True
         with dense_views(late.down):
-            for j in full.split(16):
+            for j in guard_order if batches is None else batches:
+                if seen[j].any() or j.unique().numel()!=j.numel():raise ValueError('duplicate guard sample')
                 z=scores(j);gold=z.gather(1,y[j,None])[:,0]
-                cs.append(z.logsumexp(-1)-gold);ms.append(gold-z.scatter(1,y[j,None],-torch.inf).amax(-1))
+                cs[j]=z.logsumexp(-1)-gold;ms[j]=gold-z.scatter(1,y[j,None],-torch.inf).amax(-1)
+                seen[j]=True
                 if parity:
                     nz=torch.from_numpy(np.stack([native[int(ids[k])][1][int(slots[k])] for k in j]))
                     error=max(error,float((z-nz).abs().max()))
                     match=match and bool(torch.equal(z.argmax(-1),nz.argmax(-1)))
-        return torch.cat(cs),torch.cat(ms),error,match
+        assert seen.all() and torch.isfinite(cs).all() and torch.isfinite(ms).all()
+        return cs,ms,error,match
     speed_report=None
     if shared:
         from .native_shared_context_audit import audit_shared
@@ -111,6 +116,37 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive,head_path=Non
         speed_report=audit_shared(model,scores,params,indices,y,weights,dense_views,late.down,positions)
         print('FAST7_REAL_CONTEXT',speed_report,flush=True)
     c,m,error,match=measure(True)
+    guard_report=None
+    if guard_schedule:
+        assert shared,'FAST-8 requires shared prefix states'
+        from .native_guard_batches import guard_batches,cost
+        from statistics import median
+        lengths=[len(t) for t in traces]
+        proposed=guard_batches(ids.tolist(),lengths)
+        nc,nm,ne,nmatch=measure(True,proposed)
+        # Compare every original sample in original order, and native top1.
+        parity_ok=(nmatch and match and ne<.002 and
+                   torch.equal(m>0,nm>0) and
+                   torch.allclose(c,nc,atol=.0005,rtol=0.) and
+                   torch.allclose(m,nm,atol=.001,rtol=0.))
+        # Verify margin reserve classification against original guard as well.
+        reserve=torch.minimum(m*.5,torch.full_like(m,.02))
+        parity_ok=bool(parity_ok and not ((m>0)&(nm<reserve)).any())
+        old_times=[];new_times=[]
+        if parity_ok:
+            for i in range(2):
+                for schedule,times in ((guard_order,old_times),(proposed,new_times)) if not i else ((proposed,new_times),(guard_order,old_times)):
+                    t=time.perf_counter();measure(False,schedule);times.append(time.perf_counter()-t)
+        speedup=median(old_times)/median(new_times) if old_times else None
+        enabled=bool(parity_ok and speedup>1.)
+        guard_report={'full_samples':len(y),'native_top1_equal':bool(nmatch),
+            'parity':parity_ok,'enabled':enabled,'speedup':speedup,
+            'max_ce_abs':float((c-nc).abs().max()),'max_margin_abs':float((m-nm).abs().max()),
+            'old':cost(guard_order,ids.tolist(),lengths),'new':cost(proposed,ids.tolist(),lengths),
+            'old_seconds':old_times,'new_seconds':new_times}
+        if enabled:
+            guard_order=proposed;c,m,error,match=nc,nm,ne,nmatch
+        print('FAST8_REAL_GUARD',guard_report,flush=True)
     guard_policy=ContextGuard(m,weights)
     objective=guard_policy.objective
     pools=batch_pools(m,weights)
@@ -183,5 +219,5 @@ def fit_context(plans,recipe,prepared,warm,copy_path,path,adaptive,head_path=Non
     return {'adaptive':adaptive,'before':before,'after':summary(current_c,current_m),
             'history':history,'physical':physical,'transaction':stats,'seconds':time.perf_counter()-start,
             'parent_parity':{'max_logits_abs':error,'top1_equal':match},'pointer_gradient':True,
-            'shared_context':shared,'fast7_parity':speed_report,'dense_master':False,'samples':len(samples),'prefixes':len(prefixes),'steps':steps,'joint_head':bool(head_params),'threads':threads,
+            'shared_context':shared,'fast7_parity':speed_report,'fast8_guard':guard_report,'dense_master':False,'samples':len(samples),'prefixes':len(prefixes),'steps':steps,'joint_head':bool(head_params),'threads':threads,
             'guard':'all TRAIN and REPLAY tokens with parent margin reserve; native full suite evaluated separately'}
