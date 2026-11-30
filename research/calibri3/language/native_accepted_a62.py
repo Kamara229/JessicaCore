@@ -5,7 +5,7 @@ from .native_route_learning import sha
 
 def load_a62(plans,head,copy,a14,a24,a31,a41,a61,a62b,a62h):
     plans,head,prior,prev,manifest=load_a61_bank(plans,head,copy,a14,a24,a31,a41,a61)
-    assert manifest['accepted_version'] in ('A6.2b','A6.2m')
+    assert manifest['accepted_version'] in ('A6.2b','A6.2m','A6.3')
     ba=manifest['two_layer_artifact'];ha=manifest['head_merge_candidate']
     b=json.loads((a62b/ba['report']).read_text());h=json.loads((a62h/ha['report']).read_text())
     bank=a62b/ba['file'];hp=a62h/ha['file']

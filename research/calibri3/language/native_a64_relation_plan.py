@@ -51,6 +51,17 @@ def proposals(raw,offsets,roles):
             add('role_mix',[(role,d),(rival,-d)],f'role_{role}_{d:+g}')
             for field in ('morph_scale','affinity_gate','trust'):
                 add(field,[(role,d)],f'{field}_{role}_{d:+g}')
+    # Symmetric directional probes in the actual relation matrices.
+    # These are finite differences, not per-coordinate backpropagation.
+    # Scale existing role block; bounded additive step per physical coefficient.
+    for role in roles:
+        for field,width in (('bilinear',256),('struct_bilinear',1024)):
+            off,n=offsets[field]
+            block=np.frombuffer(raw[off:off+n],dtype='<f4')[role*width:(role+1)*width]
+            direction=block/max(float(np.abs(block).max()),1e-8)
+            for sign in (-1,1):
+                changes=[(role*width+i,float(sign*.0625*d)) for i,d in enumerate(direction) if abs(d)>1e-5]
+                if changes:add(field,changes,f'{field}_{role}_{sign:+d}')
     assert len({x[0] for x in result})==len(result)
     return result
 

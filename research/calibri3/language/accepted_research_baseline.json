@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "model": "CALIBRI 3.0",
-  "accepted_version": "A6.2m",
-  "previous": "A6.2b",
-  "decision": "Accept A6.2m as research checkpoint with one explicitly recorded margin-reserve exception, not a fully passed strict gate. No correct TRAIN token or mastered generation row was lost, aggregate exact responses unchanged, native CE improved. Preserve A6.2b margin floors in A6.3; no additional reserve violation and no further reduction of the one deficient margin. Full J7 and strict release guard pending.",
+  "accepted_version": "A6.3",
+  "previous": "A6.2m",
+  "decision": "Accept A6.3: all 15 native gates passed, four physical group changes in L9-L12, full TRAIN CE and first semantic token CE improved, no protected loss, previous single margin deficit repaired. No release promotion.",
   "artifact": {
     "run_id": 46357590734,
     "artifact_id": 15350915091,
@@ -41,7 +41,7 @@
     "progress": "A real physical change, improved full TRAIN CE or exact generation, and no overall exact-answer decline. Do not require every small experiment to improve the independent binding score.",
     "scope": "Research promotion only, full J7 and fresh untouched evaluation before release."
   },
-  "bank_version": "A6.2b",
+  "bank_version": "A6.3",
   "route_artifact": {
     "run_id": 46416785860,
     "artifact_id": 15378572514,
@@ -199,5 +199,40 @@
     "strict_gate_pass": false,
     "bpp": 0.6527467168640816,
     "wall_seconds": 569.90696856
+  },
+  "four_layer_artifact": {
+    "run_id": 46480385842,
+    "artifact_id": 15409102738,
+    "name": "calibri3-a63-four-layer",
+    "file": "A63_BANK.c3pk",
+    "report": "A63_REPORT.json",
+    "sha256": "47bdda545f7bdab2e22d6b3bedb0cf2d9333aa0cb77197296a3dd3c32d223851",
+    "parent_sha256": "ee508e9fb333d721ba4f901acdf517a78ea50b7963ec996436989970987f98a4",
+    "head_sha256": "dfcdb6544dfec4035a15f06c4f3297b8dafdac7246726573494299a084f6cfd7",
+    "expires_at": "2026-12-30T18:27:54Z"
+  },
+  "four_layer_metrics": {
+    "weighted_ce_before": 0.6098868306273912,
+    "weighted_ce_after": 0.6094086894017933,
+    "correct_tokens": 1049,
+    "exact_answers": 224,
+    "independent_exact": 17,
+    "binding_first_correct": 17,
+    "binding_first_n": 48,
+    "binding_first_ce_before": 4.745609254729664,
+    "binding_first_ce_after": 4.723230789685453,
+    "protected_lost": 0,
+    "reserve_fail": 0,
+    "legacy_deficit_after": 0,
+    "reassigned_groups": 4,
+    "layers_changed": [
+      9,
+      10,
+      11,
+      12
+    ],
+    "all_gates_pass": true,
+    "bpp": 0.6527467168640816,
+    "wall_seconds": 1258.549520759
   }
 }
