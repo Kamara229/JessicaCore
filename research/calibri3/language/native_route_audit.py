@@ -20,9 +20,9 @@ def replace_once(path,a,b):
     s=path.read_text();assert s.count(a)==1,(path,a)
     path.write_text(s.replace(a,b))
 
-def build_routes(out,cached):
+def build_routes(out,cached,training_fast=False):
     root=Path(__file__).resolve().parent
-    scratch=out/('route_cached_src' if cached else 'route_plain_src');scratch.mkdir()
+    scratch=out/('route_fast_src' if training_fast else 'route_cached_src' if cached else 'route_plain_src');scratch.mkdir()
     for path in root.glob('*.h'):shutil.copy2(path,scratch/path.name)
     for name in SOURCES:shutil.copy2(root/name,scratch/name)
     try:
@@ -50,7 +50,19 @@ def build_routes(out,cached):
                      'int audit_context=!strcmp(argv[12],"context_scores");\n    int contextual=audit_context||!strcmp(argv[12],"context");')
         replace_once(p,'if(feature&&(r->language.count||r->copy.data))return 9;',
                      'if(feature&&!audit_context&&(r->language.count||r->copy.data))return 9;\n    if(audit_context&&(!r->language.count||!r->copy.data))return 9;')
-        exe=out/('native_route_cached' if cached else 'native_route_plain')
+        if training_fast:
+            p=scratch/'packed_kernel.c'
+            replace_once(p,'int pack_codes(', '#include "native_train_index_cache.h"\nint pack_codes(')
+            s=p.read_text()
+            anchor='size_t groups=cols/8,k=1u<<bits;'
+            assert s.count(anchor)==2
+            s=s.replace(anchor,anchor+'\n    const uint8_t *decoded=train_index_get(p,n,rows*groups,bits);')
+            anchor='code_at(p,n,r*groups+g,bits)'
+            assert s.count(anchor)==2
+            s=s.replace(anchor,'(decoded?decoded[r*groups+g]:code_at(p,n,r*groups+g,bits))')
+            assert s.count(' num_threads(2)')==2
+            p.write_text(s.replace(' num_threads(2)',''))
+        exe=out/('native_route_fast' if training_fast else 'native_route_cached' if cached else 'native_route_plain')
         flags=['-DC3_PREFIX_CACHE','-DC3_FULL_CACHE'] if cached else []
         subprocess.run(['cc','-O3','-march=native','-ffp-contract=off','-fopenmp','-DC3_BATCH','-DC3_CONTEXT=256',*flags,'-I',str(scratch),*[str(scratch/n) for n in SOURCES],'-lm','-lpcre2-8','-lz','-o',str(exe)],check=True)
         return exe
