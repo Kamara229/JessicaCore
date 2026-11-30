@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A6.2b accepted parent A6.2m combined bank and head verification
+name: CALIBRI 3.0 A6.2m research parent A6.3 four-layer semantic adaptation
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -159,12 +159,18 @@ jobs:
           run-id: 46466554957
           path: inputs/a62h
           github-token: ${{ github.token }}
-      - name: Validate combined accepted bank and sibling head
-        run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --a62b inputs/a62b --a62h inputs/a62h --out results/tail
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a62m-combined
+          run-id: 46477286815
+          path: inputs/a62m
+          github-token: ${{ github.token }}
+      - name: Train L9-L12 with first semantic token focus and inherited margin floor
+        run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --a62b inputs/a62b --a62h inputs/a62h --a62m inputs/a62m --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-a62m-combined
+          name: calibri3-a63-four-layer
           path: results/tail/
           retention-days: 30
           if-no-files-found: error

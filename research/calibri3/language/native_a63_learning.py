@@ -16,6 +16,7 @@ from .native_skill_retention import retained
 
 def run_a63(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,backend,warm,a14,a24,a31,a41,a61,a62b,a62h,out,denom,a62m=None):
     out=out.resolve();start=time.perf_counter()
+    premerge_head=head
     plans,head,prior,prev,parent_version,source,parent_run=load_parent(plans,head,copy,warm,a14,a24,a31,a41,a61,a62b,a62h,a62m)
     inputs={p:sha(p) for p in (*plans,recipe,tokenizer,head,copy)}
     for src,name in ((plans[0],'ACCEPTED_PARENT_BANK.c3pk'),(plans[2],'ACCEPTED_A41_GT.bin'),(plans[5],'ACCEPTED_A31_NRA.bin'),(head,'ACCEPTED_HEAD.bin')):
@@ -42,13 +43,24 @@ def run_a63(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,back
     parent_ce=objective(full_ce,weights)
     assert abs(parent_ce-prev['native_train']['weighted_ce_after'])<1e-9 and int((full_m>0).sum())==prev['native_train']['correct_after']
     anchor=full_m>0;reserve=np.where(anchor,np.minimum(full_m*.5,.02),0.)
+    legacy_floor=reserve.copy();legacy_deficit=np.zeros(len(samples),dtype=bool)
+    if parent_version=='A6.2m':
+        # The single waived reserve shortfall must never accumulate. The old
+        # A6.2b head on the same bank provides its exact, original floor.
+        _,old_m=train_values(frt,'a63_premerge_floor',prefixes,samples,tokenizer,recipe,premerge_head,copy)
+        assert not ((old_m>0)&~anchor).any()
+        legacy_floor=np.where(old_m>0,np.minimum(old_m*.5,.02),0.)
+        legacy_deficit=(old_m>0)&(full_m<legacy_floor)
+        assert int(legacy_deficit.sum())==1
+        reserve=np.maximum(reserve,np.minimum(legacy_floor,full_m))
+        print('A63_LEGACY_MARGIN',json.dumps([{'sample':int(i),'margin':float(full_m[i]),'original_floor':float(legacy_floor[i])} for i in np.where(legacy_deficit)[0]]),flush=True)
     focus=focus_samples(prefixes,samples,evaluation,hf,backend)
     focus_set=set(focus);focus_prefixes=sorted({samples[j][0] for j in focus})
     rng=np.random.default_rng(20270227)
     hard=sorted({s[0] for s,m in zip(samples,full_m) if m<=0 and s[3]<4})
     replay=sorted({s[0] for s in samples if s[3]>=4})
     near_samples=sorted((i for i,m in enumerate(full_m) if 0<m<.5),key=lambda i:full_m[i])[:16]
-    near=sorted({samples[i][0] for i in near_samples})
+    near=sorted({samples[i][0] for i in near_samples}|{samples[i][0] for i in np.where(legacy_deficit)[0]})
     take=lambda p,n:list(map(int,rng.choice(p,min(n,len(p)),replace=False)))
     chosen=sorted(set(take(hard,16)+take(replay,12)+near+focus_prefixes))
     assert hard and replay and chosen
@@ -120,7 +132,7 @@ def run_a63(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,back
     moves=selected[2] if selected else []
     gates={'parent_reproduced':True,'gradient_parity':grad['top1_equal'] and grad['margin_sign_equal'],
            'physical_bank_change':sha(bank)!=sha(plans[0]),'full_native_train_improved':best_loss<parent_ce-1e-7,
-           'native_train_tokens_retained':not bool((anchor&(nm<reserve)).any()),'binding_first_nonregression':int((nm[focus]>0).sum())>=first_before and float(nc[focus].mean())<=focus_ce_before+1e-7,'cache_parity':parity['bitwise_equal'],
+           'native_train_tokens_retained':not bool((anchor&(nm<reserve)).any()),'no_accumulated_legacy_margin_deficit':not bool(((nm<legacy_floor)&anchor&~legacy_deficit).any()) and not bool((legacy_deficit&(nm<full_m)).any()),'binding_first_nonregression':int((nm[focus]>0).sum())>=first_before and float(nc[focus].mean())<=focus_ce_before+1e-7,'cache_parity':parity['bitwise_equal'],
            'mastered_rows_retained':not any(missed.values()),'replay32':all(count(after,m,'REPLAY')==32 for m in modes),
            'no_eos_utf8_regression':all(after[m][k]['EOS']>=before[m][k]['EOS'] and after[m][k]['invalid_utf8']<=before[m][k]['invalid_utf8'] and after[m][k]['empty']<=before[m][k]['empty'] for m in modes for k in splits),
            'overall_nonregression':total(after,splits)>=total(before,splits),
@@ -131,6 +143,7 @@ def run_a63(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,back
             'layers_changed':sorted({9+x['matrix_index']//6 for x in moves}),
             'binding_first_native':{'before':first_before,'after':int((nm[focus]>0).sum()),'n':len(focus),'ce_before':focus_ce_before,'ce_after':float(nc[focus].mean())},
             'native_train':{'weighted_ce_before':parent_ce,'weighted_ce_after':best_loss,'correct_before':int(anchor.sum()),'correct_after':int((nm>0).sum()),'lost':int((anchor&(nm<=0)).sum()),'reserve_fail':int((anchor&(nm<reserve)).sum())},
+            'legacy_margin':{'deficit_before':int(legacy_deficit.sum()),'deficit_after':int(((nm<legacy_floor)&anchor).sum()),'repaired':int((legacy_deficit&(nm>=legacy_floor)).sum())},
             'before':before,'after':after,'missed':missed,'bpp':bpp,'gates':gates,'native_eval':{m:x[1] for m,x in gen.items()},'wall_seconds':time.perf_counter()-start,
             'research_promotion_eligible':all(gates.values()),'candidate_accepted':False,
             'limitations':'Four-layer semantic-targeted gradient proposals across L9-L12. Exact native ranking prioritizes correct first tokens, then focus CE, then total CE. Single and pair fallback allowed and explicitly reported. No permanent dense master, no head change, no fresh release holdout or J7.'}

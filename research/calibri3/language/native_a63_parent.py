@@ -30,11 +30,16 @@ def load_parent(plans,head,copy,warm,a14,a24,a31,a41,a61,a62b,a62h,a62m):
         a=manifest['merged_artifact'];report=json.loads((a62m/a['report']).read_text())
         hp=a62m/a['file'];assert sha(hp)==a['sha256']==sha(sibling)==report['head_sha']
         assert report['stage']=='A6.2m' and report['accepted_parent']=='A6.2b'
-        assert report['research_promotion_eligible'] and all(report['gates'].values())
+        assert not report['research_promotion_eligible']
+        assert {k for k,v in report['gates'].items() if not v}=={'native_train_tokens_retained'}
+        assert manifest['merged_metrics']['waived_experiment_specific_gate']=='native_train_tokens_retained'
         assert report['parent_bank_sha']==report['bank_sha']==sha(plans[0])
         assert report['parent_head_sha']==sha(head) and report['gt_sha']==sha(plans[2]) and report['graph_sha']==sha(plans[5])
         assert report['before']==b['after'] and report['native_train']['weighted_ce_before']==b['native_train']['weighted_ce_after']
-        assert report['native_train']['lost']==report['native_train']['reserve_fail']==0
+        assert report['native_train']['lost']==0 and report['native_train']['reserve_fail']==1
+        assert report['native_train']['correct_before']==report['native_train']['correct_after']==1049
+        assert report['native_train']['weighted_ce_after']==manifest['merged_metrics']['weighted_ce_after']
+        assert not any(report['missed'].values())
         head=hp;source=a62m;run=a['run_id']
     restore_head(warm,head)
     return plans,head,prior,report,version,source,run

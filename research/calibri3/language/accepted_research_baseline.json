@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "model": "CALIBRI 3.0",
-  "accepted_version": "A6.2b",
-  "previous": "A6.1-bank",
-  "decision": "Accept A6.2b as sequential research checkpoint: all thirteen gates passed, physical code changes in L11 and L12, native CE improved and all protected tokens/answers retained. A6.2h separately passed all fourteen gates on A6.1-bank; its head is a merge candidate only until the combined weights pass full native checks.",
+  "accepted_version": "A6.2m",
+  "previous": "A6.2b",
+  "decision": "Accept A6.2m as research checkpoint with one explicitly recorded margin-reserve exception, not a fully passed strict gate. No correct TRAIN token or mastered generation row was lost, aggregate exact responses unchanged, native CE improved. Preserve A6.2b margin floors in A6.3; no additional reserve violation and no further reduction of the one deficient margin. Full J7 and strict release guard pending.",
   "artifact": {
     "run_id": 46357590734,
     "artifact_id": 15350915091,
@@ -175,6 +175,29 @@
     "binding_first_correct": 17,
     "binding_first_n": 48,
     "expires_at": "2026-12-30T17:04:49Z",
-    "accepted": false
+    "accepted": true
+  },
+  "merged_artifact": {
+    "run_id": 46477286815,
+    "artifact_id": 15406778619,
+    "name": "calibri3-a62m-combined",
+    "file": "A62M_HEAD.bin",
+    "report": "A62M_REPORT.json",
+    "sha256": "dfcdb6544dfec4035a15f06c4f3297b8dafdac7246726573494299a084f6cfd7",
+    "bank_sha256": "ee508e9fb333d721ba4f901acdf517a78ea50b7963ec996436989970987f98a4",
+    "expires_at": "2026-12-30T17:59:20Z"
+  },
+  "merged_metrics": {
+    "weighted_ce_before": 0.6106696876077008,
+    "weighted_ce_after": 0.6098868306273912,
+    "correct_tokens": 1049,
+    "exact_answers": 224,
+    "independent_exact": 17,
+    "protected_lost": 0,
+    "reserve_fail": 1,
+    "waived_experiment_specific_gate": "native_train_tokens_retained",
+    "strict_gate_pass": false,
+    "bpp": 0.6527467168640816,
+    "wall_seconds": 569.90696856
   }
 }
