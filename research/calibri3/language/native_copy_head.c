@@ -15,13 +15,13 @@ int copy_open(C3Copy *p,const char *path,unsigned vocab){
     memset(p,0,sizeof *p);
     FILE *f=fopen(path,"rb");if(!f)return 1;
     uint32_t h[2];
-    if(fread(h,4,2,f)!=2||(h[0]!=0x31503343&&h[0]!=0x32503343)||h[1]!=vocab){fclose(f);return 2;}
+    if(fread(h,4,2,f)!=2||(h[0]!=0x31503343&&h[0]!=0x32503343&&h[0]!=0x33503343)||h[1]!=vocab){fclose(f);return 2;}
     p->data=malloc(2*STRIDE*2);if(!p->data){fclose(f);return 3;}
     int rc=fread(p->data,2,2*STRIDE,f)!=2*STRIDE||fgetc(f)!=EOF;
     fclose(f);
     if(rc){copy_close(p);return 4;}
     for(unsigned i=0;i<2*STRIDE;i++)if(!isfinite(half(p->data[i]))){copy_close(p);return 5;}
-    p->bytes=8+2*STRIDE*2;p->vocab=vocab;p->mixture=h[0]==0x32503343;return 0;
+    p->bytes=8+2*STRIDE*2;p->vocab=vocab;p->mixture=h[0]!=0x31503343;p->centered=h[0]==0x33503343;return 0;
 }
 static void norm(const float *h,float *x){
     float mu=0,v=0;for(unsigned j=0;j<WIDTH;j++)mu+=h[j];mu/=WIDTH;
@@ -36,7 +36,16 @@ int copy_apply(const C3Copy *p,const uint32_t *ids,const float *context,size_t t
     if(!p->data)return 0;
     if(slot>1||!t||t>8192)return 1;
     const uint16_t *d=p->data+slot*STRIDE;
-    float x[WIDTH],q[32],key[32];norm(h,x);project(d,x,q);
+    float x[WIDTH],q[32],key[32];norm(h,x);
+    /* C3P3: slot 1 uses the more informative final causal state, centered
+       against the normalized causal context. Slot 0 remains C3P2-identical. */
+    if(p->centered&&slot==1){
+        norm(context+(t-1)*WIDTH,x);
+        float mean[WIDTH]={0},z[WIDTH];
+        for(size_t i=0;i<t;i++){norm(context+i*WIDTH,z);for(unsigned j=0;j<WIDTH;j++)mean[j]+=z[j];}
+        for(unsigned j=0;j<WIDTH;j++)x[j]-=mean[j]/(float)t;
+    }
+    project(d,x,q);
     float g=half(d[2*32*WIDTH+WIDTH]);
     for(unsigned j=0;j<WIDTH;j++)g+=half(d[2*32*WIDTH+j])*x[j];
     float gain=60.f/(1.f+expf(-g)),logz=0;

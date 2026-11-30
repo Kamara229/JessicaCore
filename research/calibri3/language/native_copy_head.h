@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #define C3_COPY_RANK 32
-typedef struct {uint16_t *data;size_t bytes;unsigned vocab,mixture;} C3Copy;
+typedef struct {uint16_t *data;size_t bytes;unsigned vocab,mixture,centered;} C3Copy;
 int copy_open(C3Copy *p,const char *path,unsigned vocab);
 void copy_close(C3Copy *p);
 int copy_apply(const C3Copy *p,const uint32_t *ids,const float *context,size_t t,const float *h,float *logits,unsigned slot);
