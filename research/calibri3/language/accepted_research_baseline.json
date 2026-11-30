@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "model": "CALIBRI 3.0",
-  "accepted_version": "A2.4",
-  "previous": "A1.4-adaptive",
-  "decision": "A2.4 accepted under user-authorized sequential research promotion. A1.4 physical bank plus learned A2.4 route plan. Not production release.",
+  "accepted_version": "A3.1",
+  "previous": "A2.4",
+  "decision": "A3.1 accepted: all twelve research gates passed; cumulative A1.4 bank + A2.4 route + A3.1 NRA graph. Not production release.",
   "artifact": {
     "run_id": 46357590734,
     "artifact_id": 15350915091,
@@ -59,6 +59,26 @@
     "strength": 0.03125,
     "weighted_ce_before": 0.6122094863714055,
     "weighted_ce_after": 0.612117582697489,
+    "correct_tokens": 1049,
+    "exact_answers": 224,
+    "independent_exact": 17,
+    "bpp": 0.6529918002379032,
+    "all_gates_pass": true
+  },
+  "nra_artifact": {
+    "run_id": 46442926322,
+    "artifact_id": 15390364884,
+    "name": "calibri3-a31-nra-router",
+    "file": "NRA_GRAPH_LEARNED.bin",
+    "report": "A31_NRA_ROUTER_REPORT.json",
+    "sha256": "398d7fe49f283e3c8481fcdec71c8d2fbf0ba6fd9ae93e227c1d5a3448b6bd76",
+    "parent_sha256": "bd24f7753b71b40073094d6fd15396aa43da7ea2e70665d6331470585c3a68b6",
+    "expires_at": "2026-12-30T15:04:29Z"
+  },
+  "nra_metrics": {
+    "changed_coefficients": 2,
+    "weighted_ce_before": 0.612117582697489,
+    "weighted_ce_after": 0.6121173766945212,
     "correct_tokens": 1049,
     "exact_answers": 224,
     "independent_exact": 17,

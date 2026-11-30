@@ -1,5 +1,5 @@
 """Native text-to-text ABI, offline extraction of actual causal TRAIN features."""
-import json,struct,subprocess,time
+import json,struct,subprocess,time,os
 from pathlib import Path
 import numpy as np
 
@@ -16,16 +16,17 @@ def build(out,batch=False,context=256,prefix_cache=False,full_cache=False):
     return exe
 
 class TextRuntime:
-    def __init__(self,exe,plans,out):
-        self.exe=exe;self.plans=plans;self.out=out
+    def __init__(self,exe,plans,out,extra_env=None):
+        self.exe=exe;self.plans=plans;self.out=out;self.extra_env=extra_env
     def call(self,name,tokenizer,recipe,learned,command,request,response,copy=None):
         args=[self.exe,*self.plans,tokenizer,recipe,learned,command,request,response]
         if copy is not None:args.append(copy)
         start=time.perf_counter()
         p=subprocess.run([str(x.resolve()) if isinstance(x,Path) else x for x in args],
-             check=True,capture_output=True,text=True)
+             check=True,capture_output=True,text=True,env=None if self.extra_env is None else {**os.environ,**self.extra_env})
         stats=json.loads(p.stdout.split("NATIVE_TEXT ",1)[1])
         stats["seconds"]=time.perf_counter()-start
+        if "C3_EARLY_REPLAY " in p.stdout:stats["early_replayed"]=int(p.stdout.split("C3_EARLY_REPLAY ",1)[1].splitlines()[0])
         if "NATIVE_PREFIX " in p.stdout:stats["prefix_cache"]=json.loads(p.stdout.split("NATIVE_PREFIX ",1)[1].splitlines()[0])
         if "NATIVE_UPPER " in p.stdout:stats["upper_cache"]=json.loads(p.stdout.split("NATIVE_UPPER ",1)[1].splitlines()[0])
         assert stats["used_matrices"]==409 if "used_matrices" in stats else True
