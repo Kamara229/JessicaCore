@@ -17,11 +17,13 @@ def route_bytes(routes,shift=0):
     assert shift==0 or 2<=shift<=6
     return (struct.pack('<4sII',b'C3R1',11,32) if shift==0 else struct.pack('<4sBBBBI',b'C3R2',11,shift,0,0,32))+p
 
-def build_routes(out,cached,training_fast=False,early_cache=False,trace_capture=False,role_contrast=False):
+def build_routes(out,cached,training_fast=False,early_cache=False,trace_capture=False,role_contrast=False,independent_roles=False):
+    assert not (role_contrast and independent_roles)
     assert not early_cache or cached
     assert not trace_capture or (cached and not early_cache)
-    assert not (role_contrast and (early_cache or trace_capture)), 'A9 uses full native route, not a bypassed boundary'
+    assert not ((role_contrast or independent_roles) and (early_cache or trace_capture)), 'A9 uses full native route, not a bypassed boundary'
     sources=SOURCES+('native_a9_role_contrast.c',) if role_contrast else SOURCES
+    if independent_roles:sources+=('native_a910_independent_roles.c',)
     root=Path(__file__).resolve().parent
     scratch=out/('route_trace_src' if trace_capture else 'route_early_src' if early_cache else 'route_fast_src' if training_fast else 'route_cached_src' if cached else 'route_plain_src');scratch.mkdir()
     for path in root.glob('*.h'):shutil.copy2(path,scratch/path.name)
@@ -51,6 +53,9 @@ def build_routes(out,cached,training_fast=False,early_cache=False,trace_capture=
         if role_contrast:
             flags.append('-DCALIBRI_A9_ROLE_CONTRAST')
             exe=exe.with_name(exe.name+'_a9')
+        if independent_roles:
+            flags.append('-DCALIBRI_A910_INDEPENDENT_ROLES')
+            exe=exe.with_name(exe.name+'_a910')
         subprocess.run(['cc','-O3','-march=native','-ffp-contract=off','-fopenmp','-DC3_BATCH','-DC3_CONTEXT=256',*flags,'-I',str(scratch),*[str(scratch/n) for n in sources],'-lm','-lpcre2-8','-lz','-o',str(exe)],check=True)
         return exe
     finally:shutil.rmtree(scratch)
