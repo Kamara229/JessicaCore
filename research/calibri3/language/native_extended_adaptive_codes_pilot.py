@@ -107,8 +107,9 @@ def run(f08,c,bank,prior,onpath,sweep,vocab,tokenizer,batch,parent,secondary,poi
     assert sha(c4)==c4_report["copy_sha"]=="999034e244a3b543457c971481773dba8083f03b602e22663db8a273525ebdb2"
     assert c4.read_bytes()[:4]==b"C3P4" and c4.read_bytes()[4:copy_path.stat().st_size]==copy_path.read_bytes()[4:]
     hashes[str(c4)]=sha(c4)
-    from .native_fast4_early_audit import run_fast4
-    run_fast4(plans,recipe,newtok,hp,c4,prefixes,a14,a24,a31,out)
+    from .native_gt_adaptive_learning import run_a41
+    denom=json.loads((vocab/"VOCAB_REPORT.json").read_text())["fixed_denominator"]
+    run_a41(plans,recipe,newtok,hp,c4,prefixes,samples,evaluation,hf,backend,a14,a24,a31,out,denom)
     assert all(sha(Path(p))==h for p,h in hashes.items())
     return
     from .native_skill_retention import retained
