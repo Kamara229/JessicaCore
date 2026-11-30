@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 from .native_c3p4_audit import SOURCES,build_audit,extract
 from .native_text_bridge import TextRuntime
+from .native_route_source import replace_once,patch_base_routes
 
 def route_bytes(routes,shift=0):
     a=np.asarray(routes)
@@ -16,10 +17,6 @@ def route_bytes(routes,shift=0):
     assert shift==0 or 2<=shift<=6
     return (struct.pack('<4sII',b'C3R1',11,32) if shift==0 else struct.pack('<4sBBBBI',b'C3R2',11,shift,0,0,32))+p
 
-def replace_once(path,a,b):
-    s=path.read_text();assert s.count(a)==1,(path,a)
-    path.write_text(s.replace(a,b))
-
 def build_routes(out,cached,training_fast=False,early_cache=False,trace_capture=False):
     assert not early_cache or cached
     assert not trace_capture or (cached and not early_cache)
@@ -28,30 +25,7 @@ def build_routes(out,cached,training_fast=False,early_cache=False,trace_capture=
     for path in root.glob('*.h'):shutil.copy2(path,scratch/path.name)
     for name in SOURCES:shutil.copy2(root/name,scratch/name)
     try:
-        replace_once(scratch/'native_tunnel.h','float encoder[GT_RANK*H],decoder[H*GT_RANK],gates[NL],mix_logits[NL];',
-                     'float encoder[GT_RANK*H],decoder[H*GT_RANK],gates[NL],mix_logits[NL]; unsigned char routes[88]; unsigned char route_shift;')
-        replace_once(scratch/'native_architecture.c','#include "native_architecture.h"','#include "native_architecture.h"\n#include "native_route_plan.h"')
-        replace_once(scratch/'native_architecture.c','load_exact(gt,&r->tunnel,sizeof r->tunnel)','route_load(gt,&r->tunnel)')
-        p=scratch/'native_tunnel.c'
-        replace_once(p,'#include "native_tunnel.h"','#include "native_tunnel.h"\n#include "native_route_plan.h"')
-        replace_once(p,'float mu=0,var=0,norm[H];','float mu=0,var=0,norm[H],prev[GT_RANK];\n        for(unsigned r=0;r<GT_RANK;r++)prev[r]=z[r];')
-        replace_once(p,'z[r]=layer?mix*z[r]+(1.f-mix)*enc:enc;',
-           '''if(!layer)z[r]=enc;
-            else {
-                float base=mix*prev[r]+(1.f-mix)*enc,target=base;
-                unsigned mode=route_at(p,layer,r);
-                switch(mode){
-                    case 1:target=enc;break;
-                    case 2:target=prev[r];break;
-                    case 3:target=mix*prev[(r+1)%GT_RANK]+(1.f-mix)*enc;break;
-                }
-                z[r]=!mode?base:(p->route_shift?base+ldexpf(target-base,-(int)p->route_shift):target);
-            }''')
-        p=scratch/'native_text_main.c'
-        replace_once(p,'int contextual=!strcmp(argv[12],"context");',
-                     'int audit_context=!strcmp(argv[12],"context_scores");\n    int contextual=audit_context||!strcmp(argv[12],"context");')
-        replace_once(p,'if(feature&&(r->language.count||r->copy.data))return 9;',
-                     'if(feature&&!audit_context&&(r->language.count||r->copy.data))return 9;\n    if(audit_context&&(!r->language.count||!r->copy.data))return 9;')
+        patch_base_routes(scratch)
         if training_fast:
             p=scratch/'packed_kernel.c'
             replace_once(p,'int pack_codes(', '#include "native_train_index_cache.h"\nint pack_codes(')
