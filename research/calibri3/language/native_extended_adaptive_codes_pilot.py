@@ -22,7 +22,7 @@ from .native_late_train import extract
 from .native_late_model import WIDTH
 from research.calibri2.fusion_growth.g44_512_joint import suite
 
-def run(f08,c,bank,prior,onpath,sweep,vocab,tokenizer,batch,parent,secondary,pointer,c3p4,out):
+def run(f08,c,bank,prior,onpath,sweep,vocab,tokenizer,batch,parent,secondary,pointer,c3p4,a14,out):
     out.mkdir(parents=True,exist_ok=False)
     sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
     assert sha(c/"v009_candidate.safetensors")==C_SHA
@@ -107,9 +107,9 @@ def run(f08,c,bank,prior,onpath,sweep,vocab,tokenizer,batch,parent,secondary,poi
     assert sha(c4)==c4_report["copy_sha"]=="999034e244a3b543457c971481773dba8083f03b602e22663db8a273525ebdb2"
     assert c4.read_bytes()[:4]==b"C3P4" and c4.read_bytes()[4:copy_path.stat().st_size]==copy_path.read_bytes()[4:]
     hashes[str(c4)]=sha(c4)
-    from .native_route_audit import run_route_audit
+    from .native_route_learning import run_route_learning
     denom=json.loads((vocab/"VOCAB_REPORT.json").read_text())["fixed_denominator"]
-    run_route_audit(plans,recipe,newtok,hp,c4,prefixes,out,denom)
+    run_route_learning(plans,recipe,newtok,hp,c4,prefixes,samples,evaluation,hf,backend,a14,out,denom)
     assert all(sha(Path(p))==h for p,h in hashes.items())
     return
     from .native_skill_retention import retained
@@ -157,5 +157,5 @@ def run(f08,c,bank,prior,onpath,sweep,vocab,tokenizer,batch,parent,secondary,poi
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
-    for k in ("f08","c","bank","prior","onpath","sweep","vocab","tokenizer","batch","parent","secondary","pointer","c3p4","out"):p.add_argument("--"+k,type=Path,required=True)
-    a=p.parse_args();run(a.f08,a.c,a.bank,a.prior,a.onpath,a.sweep,a.vocab,a.tokenizer,a.batch,a.parent,a.secondary,a.pointer,a.c3p4,a.out)
+    for k in ("f08","c","bank","prior","onpath","sweep","vocab","tokenizer","batch","parent","secondary","pointer","c3p4","a14","out"):p.add_argument("--"+k,type=Path,required=True)
+    a=p.parse_args();run(a.f08,a.c,a.bank,a.prior,a.onpath,a.sweep,a.vocab,a.tokenizer,a.batch,a.parent,a.secondary,a.pointer,a.c3p4,a.a14,a.out)

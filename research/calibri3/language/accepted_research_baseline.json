@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "model": "CALIBRI 3.0",
+  "accepted_version": "A1.4-adaptive",
+  "previous": "C3P4",
+  "decision": "User-authorized research promotion with bounded deviations; not production release.",
+  "artifact": {
+    "run_id": 46357590734,
+    "artifact_id": 15350915091,
+    "name": "calibri3-contextual-adaptive-a14",
+    "file": "adaptive_BANK.c3pk",
+    "sha256": "556c14ab50de40ad817df1211b564be9eb9ea266fd7adc793c8a44a6fe7f88e2",
+    "report": "A14_CONTEXT_ADAPTIVE_REPORT.json",
+    "expires_at": "2026-12-30T05:40:04Z"
+  },
+  "parent_bank_sha256": "47e6719f7a0cb8e0038776f67cb2abcc3ddae35535a43f68db35e09b761d107c",
+  "inherited_head_sha256": "5288e043640556f44bf68b38e2ee99b9f0e792025d9a3f631f62a298562bccfc",
+  "inherited_copy_sha256": "999034e244a3b543457c971481773dba8083f03b602e22663db8a273525ebdb2",
+  "metrics": {
+    "train_weighted_ce_before": 0.618660032749176,
+    "train_weighted_ce_after": 0.612209141254425,
+    "train_correct_before": 1046,
+    "train_correct_after": 1049,
+    "train_tokens": 1232,
+    "train_prefixes": 846,
+    "protected_lost": 0,
+    "packed_group_changes": 13,
+    "bpp": 0.6527378613124885,
+    "exact_answers_both_modes_before": 221,
+    "exact_answers_both_modes_after": 224,
+    "independent_exact_before": 18,
+    "independent_exact_after": 17
+  },
+  "waived_strict_gates": [
+    "new_binding_gain",
+    "adaptive_beats_fixed"
+  ],
+  "policy": {
+    "hard": "Preserve all mastered TRAIN/AUG/BIND_TRAIN/REPLAY rows in both modes; replay 32/32 each; no new EOS or UTF8 failures; 12 layers; BPP <= 0.7; immutable inputs.",
+    "minor_deviation": "At most one fewer exact answer per independent split/mode and at most one fewer aggregate independent exact answer relative to both immediate parent and C3P4 anchor. No accumulating regressions.",
+    "progress": "A real physical change, improved full TRAIN CE or exact generation, and no overall exact-answer decline. Do not require every small experiment to improve the independent binding score.",
+    "scope": "Research promotion only, full J7 and fresh untouched evaluation before release."
+  }
+}
