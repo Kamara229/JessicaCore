@@ -1,13 +1,21 @@
 #include "native_nra_joint.h"
 #include <math.h>
 #include <string.h>
-int nra_joint(const NraGraphPlan *g,const NraJointPlan *p,float *h,size_t t,float *graph,NraJointOutput *out){
+static int joint_impl(const NraGraphPlan *g,const NraJointPlan *p,float *h,size_t t,float *graph,NraJointOutput *out,const float *role_logits){
     float *states=graph,*minis=graph+6*t,*memory=graph+14*t,*arcs=graph+30*t;
     float rel[6],last[320],first[320];
     memset(out,0,sizeof *out);
     memcpy(last,h+(12*t-1)*320,320*4);
     memcpy(first,h+(t-1)*320,320*4);
-    if(nra_structured(&p->structure,h,t,states,minis,memory,arcs,out->components[1]))return 1;
+    int rc;
+#ifdef CALIBRI_A9_ROLE_CONTRAST
+    if(role_logits)rc=nra_structured_a9(&p->structure,h,t,states,minis,memory,arcs,out->components[1],role_logits);
+    else
+#else
+    if(role_logits)return 1;
+#endif
+    rc=nra_structured(&p->structure,h,t,states,minis,memory,arcs,out->components[1]);
+    if(rc)return 1;
     for(unsigned j=0;j<320;j++){
         h[(t-1)*320+j]+=out->components[1][j];
         out->components[1][j]=h[(t-1)*320+j]-first[j];
@@ -25,3 +33,12 @@ int nra_joint(const NraGraphPlan *g,const NraJointPlan *p,float *h,size_t t,floa
     }
     return 0;
 }
+
+int nra_joint(const NraGraphPlan *g,const NraJointPlan *p,float *h,size_t t,float *graph,NraJointOutput *out){
+    return joint_impl(g,p,h,t,graph,out,NULL);
+}
+#ifdef CALIBRI_A9_ROLE_CONTRAST
+int nra_joint_a9(const NraGraphPlan *g,const NraJointPlan *p,float *h,size_t t,float *graph,NraJointOutput *out,const float *role_logits){
+    return joint_impl(g,p,h,t,graph,out,role_logits);
+}
+#endif

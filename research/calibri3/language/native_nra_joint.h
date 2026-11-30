@@ -9,4 +9,7 @@ typedef struct {
     float components[3][320],delta[320],actions[12],trace[96],event[6];
 } NraJointOutput;
 int nra_joint(const NraGraphPlan *g,const NraJointPlan *p,float *h,size_t t,float *graph,NraJointOutput *out);
+#ifdef CALIBRI_A9_ROLE_CONTRAST
+int nra_joint_a9(const NraGraphPlan *g,const NraJointPlan *p,float *h,size_t t,float *graph,NraJointOutput *out,const float *role_logits);
+#endif
 #endif

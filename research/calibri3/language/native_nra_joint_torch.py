@@ -15,8 +15,8 @@ class Joint(nn.Module):
         assert self.planner.end+3==v.numel()
         self.register_buffer("gates",v[-3:])
         self.register_buffer("budget",.5*f32(plans[7].read_bytes())[0].sigmoid())
-    def forward(self,projected,early_last):
-        g=self.graph(projected);delta=self.structure(projected,g)
+    def forward(self,projected,early_last,role_contrast=None):
+        g=self.graph(projected);delta=self.structure(projected,g,role_contrast)
         first=projected[0,-1];last=projected[-1,-1]
         # Native structured delta is measured after the actual addition.
         changed=first+delta;delta=changed-first
