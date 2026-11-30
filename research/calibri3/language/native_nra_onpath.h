@@ -16,6 +16,10 @@ typedef struct {
     float role_logits[8];
     unsigned role_enabled;
 #endif
+#ifdef CALIBRI_A910_INDEPENDENT_ROLES
+    A910RolePlan independent;
+    unsigned independent_enabled;
+#endif
 } NraOnpath;
 int nra_open(NraOnpath *p,const char *graph,const char *joint,const char *balance);
 int nra_observe(NraOnpath *p,float *h,size_t t,unsigned layer);

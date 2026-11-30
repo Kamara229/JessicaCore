@@ -21,6 +21,19 @@ int nra_open(NraOnpath *p,const char *graph,const char *joint,const char *balanc
         p->role_enabled=1;
     }
 #endif
+#ifdef CALIBRI_A910_INDEPENDENT_ROLES
+    const char *independent=getenv("C3_A910_ROLE_PLAN");
+    if(independent&&*independent){
+        if(read_exact(independent,&p->independent,sizeof p->independent,0,0))return 1;
+        for(unsigned j=0;j<32*320;j++)if(!isfinite(p->independent.basis[j]))return 1;
+        for(unsigned j=0;j<8*32;j++)if(!isfinite(p->independent.query[j]))return 1;
+        for(unsigned j=0;j<8;j++)if(!isfinite(p->independent.gain[j]))return 1;
+        p->independent_enabled=1;
+#ifdef CALIBRI_A9_ROLE_CONTRAST
+        if(p->role_enabled)return 1;
+#endif
+    }
+#endif
     return 0;
 }
 void nra_close(NraOnpath *p){free(p->hidden);p->hidden=NULL;}
@@ -39,6 +52,10 @@ int nra_observe(NraOnpath *p,float *h,size_t t,unsigned layer){
     nra_project(&p->projector,p->hidden,p->hidden,t);
     int rc=nra_graph(&p->graph,p->hidden,t,graph,graph+6*t,graph+14*t,graph+30*t);
     if(!rc){
+#ifdef CALIBRI_A910_INDEPENDENT_ROLES
+        if(p->independent_enabled)rc=nra_joint_a910(&p->graph,&p->joint,p->hidden,t,graph,&z,&p->independent);
+        else
+#endif
 #ifdef CALIBRI_A9_ROLE_CONTRAST
         if(p->role_enabled)rc=nra_joint_a9(&p->graph,&p->joint,p->hidden,t,graph,&z,p->role_logits);
         else
