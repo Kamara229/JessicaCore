@@ -2,6 +2,9 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef CALIBRI_A9_ROLE_CONTRAST
+#include "native_a9_role_contrast.h"
+#endif
 static float dot(const float *a,const float *b,size_t n){
     float z=0;for(size_t i=0;i<n;i++)z+=a[i]*b[i];return z;
 }
@@ -17,7 +20,7 @@ static void extra(const float *down,const float *up,const float *x,float *y,size
     nra_linear(up,0,z,v,16,no);
     for(size_t j=0;j<no;j++)y[j]+=v[j];
 }
-int nra_structured(const NraStructuredPlan *p,const float *h,size_t t,const float *states,const float *minis,const float *memory,const float *arcs,float *delta){
+static int structured_impl(const NraStructuredPlan *p,const float *h,size_t t,const float *states,const float *minis,const float *memory,const float *arcs,float *delta,const float *role_logits){
     if(t<2||t>8192)return 1;
     float *buf=calloc(t*35,sizeof(float));if(!buf)return 2;
     float *values=buf,*prior=values+t*32,*score=prior+t,*work=score+t;
@@ -33,6 +36,19 @@ int nra_structured(const NraStructuredPlan *p,const float *h,size_t t,const floa
         nra_linear(p->value,0,x,values+i*32,320,32);
         score[i]=dot(q,k,32)/sqrtf(32.f)+.5f*logf(fmaxf(prior[i],1e-8f));
     }
+    float contrast[32]={0};
+#ifdef CALIBRI_A9_ROLE_CONTRAST
+    if(role_logits){
+        /* Recompute content scores without the mixed role prior. */
+        for(size_t i=0;i<t;i++){
+            norm(p,h+i*320,x);nra_linear(p->key,0,x,k,320,32);
+            work[i]=dot(q,k,32)/sqrtf(32.f);
+        }
+        if(a9_role_contrast(values,work,arcs,t,role_logits,contrast)){free(buf);return 3;}
+    }
+#else
+    if(role_logits){free(buf);return 3;}
+#endif
     nra_softmax(score,t);
     memcpy(f,states+(t-1)*6,6*4);nra_softmax(f,6);
     for(unsigned j=0;j<8;j++)f[6+j]=1.f/(1.f+expf(-minis[(t-1)*8+j]));
@@ -41,12 +57,20 @@ int nra_structured(const NraStructuredPlan *p,const float *h,size_t t,const floa
     for(unsigned b=0;b<2;b++)extra(p->sem_down[b],p->sem_up[b],f,sem,30,32);
     for(unsigned j=0;j<32;j++){
         float s=0;for(size_t i=0;i<t;i++)s+=score[i]*values[i*32+j];
-        z[j]=nra_gelu(s+sem[j]);
+        z[j]=nra_gelu(role_logits ? (s+sem[j])+contrast[j] : s+sem[j]);
     }
     nra_linear(p->fuse,0,z,delta,32,320);
     for(unsigned b=0;b<2;b++)extra(p->bind_down[b],p->bind_up[b],z,delta,32,320);
     free(buf);return 0;
 }
+int nra_structured(const NraStructuredPlan *p,const float *h,size_t t,const float *states,const float *minis,const float *memory,const float *arcs,float *delta){
+    return structured_impl(p,h,t,states,minis,memory,arcs,delta,NULL);
+}
+#ifdef CALIBRI_A9_ROLE_CONTRAST
+int nra_structured_a9(const NraStructuredPlan *p,const float *h,size_t t,const float *states,const float *minis,const float *memory,const float *arcs,float *delta,const float *role_logits){
+    return structured_impl(p,h,t,states,minis,memory,arcs,delta,role_logits);
+}
+#endif
 void nra_grow(const NraStructuredPlan *p,float *h,size_t t){
     for(unsigned l=0;l<12;l++)for(size_t i=0;i<t;i++){
         float *x=h+(l*t+i)*320,z[4];

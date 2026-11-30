@@ -11,6 +11,9 @@ typedef struct {
     float core_down[12][320*4],core_up[12][4*320],reason_gate[8];
 } NraStructuredPlan;
 int nra_structured(const NraStructuredPlan *p,const float *h,size_t t,const float *states,const float *minis,const float *memory,const float *arcs,float *delta);
+#ifdef CALIBRI_A9_ROLE_CONTRAST
+int nra_structured_a9(const NraStructuredPlan *p,const float *h,size_t t,const float *states,const float *minis,const float *memory,const float *arcs,float *delta,const float *role_logits);
+#endif
 void nra_grow(const NraStructuredPlan *p,float *h,size_t t);
 int nra_relational(const NraStructuredPlan *p,const float *states,const float *arcs,size_t t,float *rel);
 #endif
