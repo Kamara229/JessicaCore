@@ -15,6 +15,7 @@ from .native_adaptive_codes import decode,reassign,export
 from .native_c3p4_context_tail import ContextualLate
 from .native_c3p4_readout import C3P4Readout
 from .native_a61_joint_learning import check_tail_route
+from .native_margin_feasible_moves import feasible_moves,select_sets
 
 def late_trace(layer,h,carry):
     x=rms(h,layer.norm1,layer.eps)
@@ -61,6 +62,8 @@ def propose(plans,recipe,warm,copy,ps,ss,boundary,native,out):
         if v>r:pg+=w
     assert pg>0
     dg=[torch.zeros_like(x) for x in dense];rg=[torch.zeros_like(x) for x in dense]
+    fragile=sorted((j for j,m in enumerate(native_m) if 0<m<.5),key=lambda j:native_m[j])[:16]
+    fragile=set(fragile);constraints=[]
     err=0.;top=True;sign=True
     for begin in range(0,len(ps),4):
         ix=list(range(begin,min(begin+4,len(ps))))
@@ -82,6 +85,12 @@ def propose(plans,recipe,warm,copy,ps,ss,boundary,native,out):
         penalty=F.relu(reserve-margin)*protect
         loss=((ce+penalty)*w).sum()/wg
         guard=((ce+penalty)*w*protect).sum()/pg
+        for k,j in enumerate(js):
+            if j in fragile:
+                gm=torch.autograd.grad(margin[k],dense,retain_graph=True)
+                assert all(torch.isfinite(x).all() for x in gm)
+                slack=native_m[j]-min(native_m[j]*.5,.02)
+                constraints.append((j,slack,[x.detach() for x in gm]))
         g=torch.autograd.grad(guard,dense,retain_graph=True)
         d=torch.autograd.grad(loss,dense)
         for a,b in zip(rg,g):a.add_(b)
@@ -89,23 +98,11 @@ def propose(plans,recipe,warm,copy,ps,ss,boundary,native,out):
     assert top and sign and err<.002,(err,top,sign)
     assert all(torch.isfinite(x).all() for x in (*rg,*dg))
     assert all(float(x.abs().max())>0 for x in dg)
+    assert len(constraints)==len(fragile)
     moves=[[],[]]
     for j,(m,d,g) in enumerate(zip(matrices,dg,rg)):
-        old=m.codes.clone()
-        n,p,c=reassign(m,d,g,1)
-        if n:
-            at=torch.where(m.codes.flatten()!=old.flatten())[0];assert len(at)==1
-            moves[j//6].append({'matrix_index':j,'matrix':ids[j],'group':int(at[0]),'new_code':int(m.codes.flatten()[at[0]]),'predicted':p,'guard_cost':c})
-        m.codes.copy_(old)
-    for group in moves:group.sort(key=lambda x:(x['predicted'],x['matrix']))
-    # Try joint physical changes first; singles are separate fallback arms.
-    sets=[]
-    if all(moves):
-        sets.append(('joint1',moves[0][:1]+moves[1][:1]))
-        if len(moves[0])>1 and len(moves[1])>1:sets.append(('joint2',moves[0][:2]+moves[1][:2]))
-    for l,g in enumerate(moves):
-        if g:sets.append((f'layer{l+11}',g[:1]))
-        if len(g)>1:sets.append((f'layer{l+11}_alt',g[1:2]))
+        moves[j//6].extend(feasible_moves(m,d,g,[(s,v[j]) for _,s,v in constraints],j,ids[j]))
+    sets=select_sets(moves)
     proposals=[]
     for label,chosen in sets:
         for x in chosen:
@@ -117,4 +114,4 @@ def propose(plans,recipe,warm,copy,ps,ss,boundary,native,out):
         for m in matrices:m.codes.copy_(m.initial_codes)
         proposals.append((label,path,chosen))
     return proposals,{'max_logits_abs':err,'top1_equal':top,'margin_sign_equal':sign,'gradient_max':[float(x.abs().max()) for x in dg],
-                      'matrix_ids':ids,'moves_per_layer':[len(x) for x in moves],'dense_master':False,'screen_prefixes':len(ps),'screen_samples':len(ss)}
+                      'matrix_ids':ids,'fragile_constraints':len(constraints),'fragile_margins':sorted(native_m[j] for j in fragile),'moves_per_layer':[len(x) for x in moves],'dense_master':False,'screen_prefixes':len(ps),'screen_samples':len(ss)}

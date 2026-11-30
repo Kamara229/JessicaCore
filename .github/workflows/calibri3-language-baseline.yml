@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A6.1-bank portable inference snapshot
+name: CALIBRI 3.0 A6.1-bank A6.2b individual margin constrained plasticity
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -9,8 +9,8 @@ permissions:
 jobs:
   native_core:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'research/calibri3-language-baseline-20261129'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
     env:
       PYTHONPATH: .:research:research/calibri
       OMP_NUM_THREADS: '2'
@@ -27,14 +27,36 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 246
+          test "$(wc -l </tmp/scope)" -eq 247
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
         with:
-          python-version: '3.11'
-      - name: Build dependencies
+          python-version: '3.12'
+      - name: Pinned CPU dependencies
+        run: |
+          python -m pip install 'torch==2.5.1' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'numpy==1.26.4' 'scipy==1.14.1' 'transformers==4.46.3' 'datasets==2.21.0' 'pyarrow==17.0.0' 'pandas==2.2.3' 'python-dateutil==2.9.0.post0' 'safetensors==0.4.5' 'huggingface_hub==0.27.1' 'accelerate==1.1.1' 'protobuf==5.28.3' 'Jinja2==3.1.6' 'wordfreq==3.1.1'
+      - name: System tokenizer dependencies
         run: sudo apt-get update -qq && sudo apt-get install -y libpcre2-dev zlib1g-dev
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri-fusion-growth-f08-runtime-budget-G0
+          run-id: 45671309936
+          path: inputs/f08
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-v009c-frozen-l6
+          run-id: 46175642651
+          path: inputs/c
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-standalone-native-matrix-loader
+          run-id: 46257528810
+          path: inputs/bank
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: calibri3-native-legacy-64
@@ -43,9 +65,15 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: calibri3-extended-full-coverage
-          run-id: 46316372353
-          path: inputs/parent
+          name: calibri3-native-onpath-64
+          run-id: 46262831395
+          path: inputs/onpath
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-integrated-tokenizer-sweep
+          run-id: 46245763485
+          path: inputs/sweep
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
@@ -61,9 +89,57 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
+          name: calibri3-native-eight-position-benchmark
+          run-id: 46268657113
+          path: inputs/batch
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-extended-full-coverage
+          run-id: 46316372353
+          path: inputs/parent
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-extended-secondary-sequence
+          run-id: 46320719742
+          path: inputs/secondary
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-extended-pointer-retention
+          run-id: 46327853530
+          path: inputs/pointer
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
           name: calibri3-extended-context-residual
           run-id: 46331990131
           path: inputs/c3p4
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-contextual-adaptive-a14
+          run-id: 46357590734
+          path: inputs/a14
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a24-residual-routes
+          run-id: 46416785860
+          path: inputs/a24
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a31-nra-router
+          run-id: 46442926322
+          path: inputs/a31
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a41-adaptive-gt
+          run-id: 46447797853
+          path: inputs/a41
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
@@ -71,12 +147,12 @@ jobs:
           run-id: 46457725412
           path: inputs/a61
           github-token: ${{ github.token }}
-      - name: Export portable source and reproduce 488 native reference rows
-        run: python -m research.calibri3.language.native_portable_export --inputs inputs --out results/portable
+      - name: Train margin-constrained physical packed connections in L11 and L12
+        run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-a61-portable-checkpoint
-          path: results/portable/
-          retention-days: 90
+          name: calibri3-a62b-margin-constrained
+          path: results/tail/
+          retention-days: 30
           if-no-files-found: error

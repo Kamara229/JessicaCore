@@ -46,9 +46,10 @@ def run_a62(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,back
     rng=np.random.default_rng(20270226)
     hard=sorted({s[0] for s,m in zip(samples,full_m) if m<=0 and s[3]<4})
     replay=sorted({s[0] for s in samples if s[3]>=4})
-    near=sorted({s[0] for s,m in zip(samples,full_m) if 0<m<.25})
+    near_samples=sorted((i for i,m in enumerate(full_m) if 0<m<.5),key=lambda i:full_m[i])[:16]
+    near=sorted({samples[i][0] for i in near_samples})
     take=lambda p,n:list(map(int,rng.choice(p,min(n,len(p)),replace=False)))
-    chosen=sorted(set(take(hard,32)+take(replay,16)+take(near,16)))
+    chosen=sorted(set(take(hard,32)+take(replay,16)+near))
     assert hard and replay and chosen
     ix={i:j for j,i in enumerate(chosen)}
     ps=[prefixes[i] for i in chosen]
@@ -67,21 +68,26 @@ def run_a62(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,back
     screens=[];eligible=[]
     for item,(ce,m) in zip(proposals,ordered(lambda v:eval_one(v,False),proposals,workers)):
         label,path,moves=item;lost=int(((full_m[mask]>0)&(m<=0)).sum());loss=objective(ce,sw)
-        row={'label':label,'moves':moves,'screen_ce':loss,'screen_lost':lost};screens.append(row)
-        if not lost and loss<objective(full_ce[mask],sw)-1e-7:eligible.append((loss,label,item))
+        failed=np.where((full_m[mask]>0)&(m<reserve[mask]))[0]
+        row={'label':label,'moves':moves,'screen_ce':loss,'screen_lost':lost,'screen_reserve_fail':len(failed),
+             'failed_samples':[{'sample':int(np.where(mask)[0][i]),'before':float(full_m[mask][i]),'after':float(m[i])} for i in failed]}
+        screens.append(row)
+        if not lost and not len(failed) and loss<objective(full_ce[mask],sw)-1e-7:eligible.append((loss,label,item))
     # One best joint and one best single, plus third overall if distinct.
     ranked=sorted(eligible,key=lambda v:v[:2]);short=[]
     for typ in (True,False):
         best=next((v for v in ranked if v[1].startswith('joint')==typ),None)
         if best:short.append(best)
-    if ranked and ranked[0] not in short:short.append(ranked[0])
+    for v in ranked:
+        if len(short)>=4:break
+        if v not in short:short.append(v)
     selected=None;best_loss=parent_ce;best_m=full_m;best_ce=full_ce
-    for v,(ce,m) in zip(short,ordered(lambda x:eval_one(x[2],True),short,min(2,workers))):
+    for v,(ce,m) in zip(short,ordered(lambda x:eval_one(x[2],True),short,workers)):
         loss=objective(ce,weights);lost=int((anchor&(m<=0)).sum());fail=int((anchor&(m<reserve)).sum())
         next(x for x in screens if x['label']==v[1]).update(full_ce=loss,full_lost=lost,reserve_fail=fail)
         if np.isfinite(loss) and not lost and not fail and loss<best_loss-1e-7:
             best_loss=loss;best_m=m;best_ce=ce;selected=v[2]
-    bank=out/'A62_BANK.c3pk';shutil.copyfile(selected[1] if selected else plans[0],bank)
+    bank=out/'A62B_BANK.c3pk';shutil.copyfile(selected[1] if selected else plans[0],bank)
     candidate=[bank,*plans[1:]]
     # Full independent native verification, using the ordinary compact kernel.
     nc,nm=train_values(TextRuntime(normal,candidate,out),'a62_final_native_guard',prefixes,samples,tokenizer,recipe,head,copy)
@@ -109,12 +115,12 @@ def run_a62(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,back
            'overall_nonregression':total(after,splits)>=total(before,splits),
            'bounded_independent_dev':all(count(after,m,k)>=count(ref,m,k)-1 for ref in (before,prior['before']) for m in modes for k in independent) and all(total(after,independent)>=total(ref,independent)-1 for ref in (before,prior['before'])),
            'bpp':bpp<=.7,'immutable_inputs':all(sha(p)==h for p,h in inputs.items())}
-    result={'stage':'A6.2','accepted_parent':'A6.1-bank','parent_run':manifest['joint_artifact']['run_id'],'parent_bank_sha':sha(plans[0]),'bank_sha':sha(bank),'head_sha':sha(head),'gt_sha':sha(plans[2]),'graph_sha':sha(plans[5]),
+    result={'stage':'A6.2b','accepted_parent':'A6.1-bank','parent_run':manifest['joint_artifact']['run_id'],'parent_bank_sha':sha(plans[0]),'bank_sha':sha(bank),'head_sha':sha(head),'gt_sha':sha(plans[2]),'graph_sha':sha(plans[5]),
             'gradient':grad,'proposals':screens,'selected':selected[0] if selected else None,'physical_moves':moves,
             'layers_changed':sorted({11+x['matrix_index']//6 for x in moves}),
             'native_train':{'weighted_ce_before':parent_ce,'weighted_ce_after':best_loss,'correct_before':int(anchor.sum()),'correct_after':int((nm>0).sum()),'lost':int((anchor&(nm<=0)).sum()),'reserve_fail':int((anchor&(nm<reserve)).sum())},
             'before':before,'after':after,'missed':missed,'bpp':bpp,'gates':gates,'native_eval':{m:x[1] for m,x in gen.items()},'wall_seconds':time.perf_counter()-start,
             'research_promotion_eligible':all(gates.values()),'candidate_accepted':False,
-            'limitations':'Gradient-based discrete proposals for 12 down matrices across L11/L12. Single-layer fallback allowed and explicitly reported. No permanent dense master, no head change, no fresh release holdout or J7.'}
-    (out/'A62_REPORT.json').write_text(json.dumps(result,indent=2));print('A62_REPORT',json.dumps(result),flush=True)
+            'limitations':'Individual vulnerable-token margin constraints and diversified gradient-based discrete proposals across L11/L12. Single-layer fallback allowed and explicitly reported. No permanent dense master, no head change, no fresh release holdout or J7.'}
+    (out/'A62B_REPORT.json').write_text(json.dumps(result,indent=2));print('A62B_REPORT',json.dumps(result),flush=True)
     assert gates['immutable_inputs']
