@@ -107,6 +107,11 @@ def run(f08,c,bank,prior,onpath,sweep,vocab,tokenizer,batch,parent,secondary,poi
     assert sha(c4)==c4_report["copy_sha"]=="999034e244a3b543457c971481773dba8083f03b602e22663db8a273525ebdb2"
     assert c4.read_bytes()[:4]==b"C3P4" and c4.read_bytes()[4:copy_path.stat().st_size]==copy_path.read_bytes()[4:]
     hashes[str(c4)]=sha(c4)
+    # A1.2 diagnostic only: use the existing pinned parent and TRAIN prefixes.
+    from .native_c3p4_audit import run_audit
+    run_audit(plans,recipe,newtok,hp,c4,warm,prefixes,samples,out)
+    assert all(sha(Path(p))==h for p,h in hashes.items())
+    return
     from .native_skill_retention import retained
     modes=("sequential","parallel")
     actual={m:rt.generate("parent_"+m,evaluation,newtok,recipe,hp,hf,backend,m,copy=c4) for m in modes}
