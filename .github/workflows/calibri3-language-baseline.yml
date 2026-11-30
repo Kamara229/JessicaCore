@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A9.10a independent roles native parity
+name: CALIBRI 3.0 A9.10b independent roles joint parity
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -22,7 +22,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 298
+          test "$(wc -l </tmp/scope)" -eq 300
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -33,4 +33,4 @@ jobs:
           python -m pip install 'torch==2.5.1' --index-url https://download.pytorch.org/whl/cpu
           python -m pip install 'numpy==1.26.4'
       - name: Independent role channels C and Torch parity
-        run: python -m research.calibri3.language.native_a910_role_parity
+        run: python -m research.calibri3.language.native_a910_joint_parity
