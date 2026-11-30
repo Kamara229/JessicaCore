@@ -63,7 +63,7 @@ def main():
             w=rng.normal(size=8).astype("f4")
             with torch.no_grad():m.gain.copy_(torch.from_numpy(w))
             o,g=native(h,packed())
-            b,r,a,_,g2,comp,actions,trace,event=model(ht,ht[5],m)
+            b,r,a,_,g2,comp,actions,trace,event=model(ht,ht[5],independent_roles=m)
             ref=torch.cat([v.flatten() for v in (comp,r,actions,trace,event)]).detach().numpy()
             gref=torch.cat([v.flatten() for v in g2]).detach().numpy()
             err=max(float(np.max(np.abs(o-ref))),float(np.max(np.abs(g-gref))))
