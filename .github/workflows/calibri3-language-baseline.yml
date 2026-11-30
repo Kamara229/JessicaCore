@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A7.4c exact native factorial update audit
+name: CALIBRI 3.0 A8 coordinated core group adaptation
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -27,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 281
+          test "$(wc -l </tmp/scope)" -eq 282
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -195,12 +195,24 @@ jobs:
           run-id: 46509263403
           path: inputs/a73
           github-token: ${{ github.token }}
-      - name: Run read-only native factorial audit
-        run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --a62b inputs/a62b --a62h inputs/a62h --a62m inputs/a62m --a63 inputs/a63 --a64 inputs/a64 --a65 inputs/a65 --a71 inputs/a71 --a73 inputs/a73 --out results/tail
+      - name: A8 deterministic group search self-test
+        run: python -m research.calibri3.language.native_a8_group_search
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a74c-factorial
+          run-id: 46521074270
+          path: inputs/a74c
+          github-token: ${{ github.token }}
+      - name: Run native group adaptation
+        run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --a62b inputs/a62b --a62h inputs/a62h --a62m inputs/a62m --a63 inputs/a63 --a64 inputs/a64 --a65 inputs/a65 --a71 inputs/a71 --a73 inputs/a73 --a74c inputs/a74c --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-a74c-factorial
-          path: results/tail/A74C_REPORT.json
+          name: calibri3-a8-core-groups
+          path: |
+            results/tail/A8_REPORT.json
+            results/tail/A8_BANK.c3pk
+            results/tail/sequential_candidate.json
+            results/tail/parallel_candidate.json
           retention-days: 30
           if-no-files-found: error

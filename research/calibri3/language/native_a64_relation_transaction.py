@@ -78,6 +78,11 @@ def run_relation_transaction(plans,recipe,tokenizer,head,copy,prefixes,samples,
            'bpp':bpp<=.7,'immutable_inputs':all(sha(p)==h for p,h in inputs.items())}
     if stage in ('A7.1','A7.2','A7.3'):
         gates.update(physical_core_change=sha(candidate[0])!=sha(plans[0]),physical_gt_change=sha(candidate[2])!=sha(plans[2]),joint_gradient=fit['gradient']['joint_loss'])
+    if stage=='A8':
+        gates.pop('physical_graph_change')
+        gates.update(physical_core_change=sha(candidate[0])!=sha(plans[0]),
+                     frozen_sidecars=all(sha(candidate[i])==sha(plans[i]) for i in range(1,len(plans))),
+                     actual_pair_accuracy_gain=p1['both_correct']>p0['both_correct'] or p1['first_correct']>p0['first_correct'])
     result={'stage':stage,'accepted_parent':parent_version,'parent_run':parent_run,
             'parent_bank_sha':sha(plans[0]),'bank_sha':sha(candidate[0]),'head_sha':sha(head),'parent_gt_sha':sha(plans[2]),'gt_sha':sha(candidate[2]),
             'parent_graph_sha':sha(plans[5]),'graph_sha':sha(graph),'fit':fit,
@@ -88,6 +93,9 @@ def run_relation_transaction(plans,recipe,tokenizer,head,copy,prefixes,samples,
             'native_eval':{mode:v[1] for mode,v in gen.items()},'wall_seconds':time.perf_counter()-start,
             'research_promotion_eligible':all(gates.values()),'candidate_accepted':False,
             'limitations':('Joint upper-layer FFN code, GT and NRA updates; no fresh holdout or J7.' if stage in ('A7.1','A7.2','A7.3') else 'Existing NRA graph coefficients only; paired TRAIN objective and exact native guard. No fresh holdout or J7.')}
+    if stage=='A8':
+        result['parent_research_only']=True
+        result['limitations']='Core-only physical group reassignment on research-eligible A7.3; no fresh holdout or J7. A CE-only improvement is not sufficient for promotion.'
     label=stage.replace('.','')+'_REPORT'
     def numpy_scalar(v):
         if isinstance(v,np.generic):return v.item()
