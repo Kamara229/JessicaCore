@@ -161,7 +161,7 @@ def physical_candidates(plans,out,dg,gg,guards,state):
             'moves':chosen,'physical':physical,'layers_changed':sorted({m['layer'] for m in chosen}),'predicted_joint_loss_delta':float(torch.dot(real,g))+loss_code,
             'predicted_protected_delta':float(torch.dot(real,p))+guard_code,
             'linear_projection_feasible':projected,'nra_step':nra_step,'gt_step':gt_step,
-            'predicted_margin_deficit':sum(float(torch.dot(real,v))+c<-.5*s for (s,_),c,v in zip(split,cm,gc)),
+            'predicted_margin_deficit':int(sum(bool(float(torch.dot(real,v))+c<-.5*s) for (s,_),c,v in zip(split,cm,gc))),
             'nra_changed':int(np.count_nonzero(real[:NRA_N].numpy())),
             'gt_changed':int(np.count_nonzero(real[NRA_N:].numpy()))}))
     return result

@@ -89,7 +89,11 @@ def run_relation_transaction(plans,recipe,tokenizer,head,copy,prefixes,samples,
             'research_promotion_eligible':all(gates.values()),'candidate_accepted':False,
             'limitations':('Joint L12 FFN code, upper GT and NRA updates; no fresh holdout or J7.' if stage=='A7.1' else 'Existing NRA graph coefficients only; paired TRAIN objective and exact native guard. No fresh holdout or J7.')}
     label=stage.replace('.','')+'_REPORT'
-    (out/(label+'.json')).write_text(json.dumps(result,indent=2))
-    print(label,json.dumps(result),flush=True)
+    def numpy_scalar(v):
+        if isinstance(v,np.generic):return v.item()
+        raise TypeError(type(v).__name__)
+    serialized=json.dumps(result,default=numpy_scalar,allow_nan=False)
+    (out/(label+'.json')).write_text(serialized+'\n')
+    print(label,serialized,flush=True)
     assert gates['immutable_inputs']
     return result
