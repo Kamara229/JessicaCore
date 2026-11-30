@@ -14,7 +14,7 @@ NRA_N=10320
 GT_N=len(GT_INDICES)
 
 def joint_gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,first_layer=12):
-    assert 9<=first_layer<=12
+    assert 7<=first_layer<=12
     state={}
     def extend(layers,model):
         gt=np.frombuffer(plans[2].read_bytes()[:82016],dtype='<f4')
@@ -104,12 +104,21 @@ def physical_candidates(plans,out,dg,gg,guards,state):
     specs=((1,.0625,2**-16),(1,.015625,2**-18),
            (2,.0625,2**-16),(2,.015625,2**-18),
            (4,.03125,2**-17),(1,.0078125,2**-20))
+    if min(layers)==7:
+        from .native_a73_code_beam import beam_moves
+        pool=beam_moves(moves,[s for s,_ in split])
+        specs=((1,.0625,2**-16),(2,.0625,2**-16),(4,.03125,2**-17),
+               (8,.03125,2**-17),(16,.015625,2**-18),(8,.0078125,2**-20))
+    else:pool=None
     for variant,(budget,nra_step,gt_step) in enumerate(specs):
         chosen=best[:budget] if variant!=5 else best[1:2] or best[:1]
         if len(layer_balanced)>1 and budget>1:
             chosen=layer_balanced[:budget]
             used={m['matrix'] for m in chosen}
             chosen.extend(m for m in best if m['matrix'] not in used and len(chosen)<budget)
+        if pool is not None:
+            if budget not in pool:continue
+            chosen=pool[budget][int(variant in (3,5))]
         if len(chosen)!=budget:continue
         loss_code=sum(m['predicted'] for m in chosen);guard_code=sum(m['guard_cost'] for m in chosen)
         cm=np.sum([m['individual_margin_delta'] for m in chosen],axis=0)
