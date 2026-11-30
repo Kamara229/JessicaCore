@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "model": "CALIBRI 3.0",
-  "accepted_version": "A3.1",
-  "previous": "A2.4",
-  "decision": "A3.1 accepted: all twelve research gates passed; cumulative A1.4 bank + A2.4 route + A3.1 NRA graph. Not production release.",
+  "accepted_version": "A4.1",
+  "previous": "A3.1",
+  "decision": "Accepted cumulative A4.1, all thirteen research gates passed; not production release.",
   "artifact": {
     "run_id": 46357590734,
     "artifact_id": 15350915091,
@@ -83,6 +83,28 @@
     "exact_answers": 224,
     "independent_exact": 17,
     "bpp": 0.6529918002379032,
+    "all_gates_pass": true
+  },
+  "gt_artifact": {
+    "run_id": 46447797853,
+    "artifact_id": 15396825005,
+    "name": "calibri3-a41-adaptive-gt",
+    "file": "GT_ADAPTIVE.bin",
+    "report": "A41_GT_ADAPTIVE_REPORT.json",
+    "sha256": "6eda92f1692e131289aff7d7029845496f68e1f7768bdd783adc5d6ba84430b6",
+    "expires_at": "2026-12-30T15:47:01Z"
+  },
+  "gt_metrics": {
+    "changed_coefficients": 1,
+    "layer": 10,
+    "field": "mix",
+    "delta": 0.03125,
+    "weighted_ce_before": 0.6121173766945212,
+    "weighted_ce_after": 0.6121043452289682,
+    "correct_tokens": 1049,
+    "exact_answers": 224,
+    "independent_exact": 17,
+    "bpp": 0.6527467168640816,
     "all_gates_pass": true
   }
 }
