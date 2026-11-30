@@ -10,18 +10,31 @@ static float half(unsigned v){
     float z=e==0?ldexpf((float)m,-24):e==31?NAN:ldexpf((float)(1024+m),(int)e-25);
     return v&32768?-z:z;
 }
-void copy_close(C3Copy *p){free(p->data);memset(p,0,sizeof *p);}
+void copy_close(C3Copy *p){free(p->data);free(p->residual);memset(p,0,sizeof *p);}
 int copy_open(C3Copy *p,const char *path,unsigned vocab){
     memset(p,0,sizeof *p);
     FILE *f=fopen(path,"rb");if(!f)return 1;
     uint32_t h[2];
-    if(fread(h,4,2,f)!=2||(h[0]!=0x31503343&&h[0]!=0x32503343&&h[0]!=0x33503343)||h[1]!=vocab){fclose(f);return 2;}
+    if(fread(h,4,2,f)!=2||(h[0]!=0x31503343&&h[0]!=0x32503343&&h[0]!=0x33503343&&h[0]!=0x34503343)||h[1]!=vocab){fclose(f);return 2;}
     p->data=malloc(2*STRIDE*2);if(!p->data){fclose(f);return 3;}
-    int rc=fread(p->data,2,2*STRIDE,f)!=2*STRIDE||fgetc(f)!=EOF;
+    int rc=fread(p->data,2,2*STRIDE,f)!=2*STRIDE;
+    size_t extra=0;
+    if(!rc&&h[0]==0x34503343){
+        uint32_t n=0;
+        if(fread(&n,4,1,f)!=1||!n||n>4096)rc=1;
+        else{p->residual_count=n;size_t count=96*WIDTH+34*n;extra=4+2*count;
+            p->residual=malloc(2*count);
+            if(!p->residual||fread(p->residual,2,count,f)!=count)rc=1;
+            else{for(unsigned j=0;j<96*WIDTH;j++)if(!isfinite(half(p->residual[j])))rc=1;
+                const uint16_t *r=p->residual+96*WIDTH;
+                for(unsigned i=0;i<n;i++,r+=34){if(r[0]>=vocab||(i&&r[0]<=*(r-34)))rc=1;for(unsigned j=1;j<34;j++)if(!isfinite(half(r[j])))rc=1;}}
+        }
+    }
+    if(fgetc(f)!=EOF)rc=1;
     fclose(f);
     if(rc){copy_close(p);return 4;}
     for(unsigned i=0;i<2*STRIDE;i++)if(!isfinite(half(p->data[i]))){copy_close(p);return 5;}
-    p->bytes=8+2*STRIDE*2;p->vocab=vocab;p->mixture=h[0]!=0x31503343;p->centered=h[0]==0x33503343;return 0;
+    p->bytes=8+2*STRIDE*2+extra;p->vocab=vocab;p->mixture=h[0]!=0x31503343;p->centered=h[0]==0x33503343;return 0;
 }
 static void norm(const float *h,float *x){
     float mu=0,v=0;for(unsigned j=0;j<WIDTH;j++)mu+=h[j];mu/=WIDTH;
@@ -32,6 +45,7 @@ static void norm(const float *h,float *x){
 static void project(const uint16_t *w,const float *x,float *y){
     for(unsigned i=0;i<32;i++){float s=0;for(unsigned j=0;j<WIDTH;j++)s+=half(w[i*WIDTH+j])*x[j];y[i]=s;}
 }
+#include "native_context_residual.h"
 int copy_apply(const C3Copy *p,const uint32_t *ids,const float *context,size_t t,const float *h,float *logits,unsigned slot){
     if(!p->data)return 0;
     if(slot>1||!t||t>8192)return 1;
@@ -82,5 +96,5 @@ int copy_apply(const C3Copy *p,const uint32_t *ids,const float *context,size_t t
         }else logits[ids[i]]+=log1pf(expm1f(gain)*mass);
         if(!isfinite(logits[ids[i]])){free(score);return 4;}
     }
-    free(score);return 0;
+    free(score);return p->residual_count&&slot==1?residual_apply(p,context,t,logits):0;
 }
