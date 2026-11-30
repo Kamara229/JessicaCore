@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "model": "CALIBRI 3.0",
-  "accepted_version": "A4.1",
-  "previous": "A3.1",
-  "decision": "Accepted cumulative A4.1, all thirteen research gates passed; not production release.",
+  "accepted_version": "A6.1-bank",
+  "previous": "A4.1",
+  "decision": "Accept physical compact bank from A6.1-FAST7 as cumulative research checkpoint, not a successful joint head update. All quality/retention gates passed; only physical_head_change is false. Original head retained byte-for-byte; no release promotion.",
   "artifact": {
     "run_id": 46357590734,
     "artifact_id": 15350915091,
@@ -41,7 +41,7 @@
     "progress": "A real physical change, improved full TRAIN CE or exact generation, and no overall exact-answer decline. Do not require every small experiment to improve the independent binding score.",
     "scope": "Research promotion only, full J7 and fresh untouched evaluation before release."
   },
-  "bank_version": "A1.4-adaptive",
+  "bank_version": "A6.1-bank",
   "route_artifact": {
     "run_id": 46416785860,
     "artifact_id": 15378572514,
@@ -106,5 +106,33 @@
     "independent_exact": 17,
     "bpp": 0.6527467168640816,
     "all_gates_pass": true
+  },
+  "joint_artifact": {
+    "run_id": 46457725412,
+    "artifact_id": 15398401510,
+    "name": "calibri3-a61-fast7-joint-language",
+    "file": "A61_BANK.c3pk",
+    "report": "A61_FAST7_JOINT_REPORT.json",
+    "head_file": "A61_HEAD.bin",
+    "sha256": "14f1b3873c27484c9b6ce6f883b554d07bfc53a766f93f703f74a665189d4d2c",
+    "parent_sha256": "556c14ab50de40ad817df1211b564be9eb9ea266fd7adc793c8a44a6fe7f88e2",
+    "head_sha256": "5288e043640556f44bf68b38e2ee99b9f0e792025d9a3f631f62a298562bccfc",
+    "expires_at": "2026-12-30T16:16:56Z"
+  },
+  "joint_metrics": {
+    "weighted_ce_before": 0.6121043452289682,
+    "weighted_ce_after": 0.6116756663974844,
+    "correct_tokens": 1049,
+    "exact_answers": 224,
+    "independent_exact": 17,
+    "protected_lost": 0,
+    "reserve_fail": 0,
+    "reassigned_groups": 1,
+    "physical_head_change": false,
+    "waived_experiment_specific_gate": "physical_head_change",
+    "bpp": 0.6529918002379032,
+    "training_seconds": 118.52066602299999,
+    "wall_seconds": 627.258052185,
+    "fast7_speedup": 1.441957129117573
   }
 }

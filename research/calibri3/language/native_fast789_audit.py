@@ -18,7 +18,7 @@ from .native_experiment_parallel import capacity
 def run_fast789(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,backend,warm,a14,a24,a31,a41,out,denom):
     out=out.resolve();start=time.perf_counter()
     plans,prior,nr,manifest=load_parent(plans,head,copy,a14,a24,a31)
-    assert manifest['accepted_version']=='A4.1'
+    assert manifest['accepted_version'] in ('A4.1','A6.1-bank')  # audit intentionally uses A4.1 lineage
     ga=manifest['gt_artifact'];rp=a41/ga['report'];prev=json.loads(rp.read_text());gt=a41/ga['file']
     assert prev['stage']=='A4.1' and prev['research_promotion_eligible'] and all(prev['gates'].values())
     assert sha(gt)==ga['sha256']==prev['gt_sha'] and sha(plans[2])==prev['parent_gt_sha']
