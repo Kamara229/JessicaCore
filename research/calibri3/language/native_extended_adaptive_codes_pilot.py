@@ -107,23 +107,19 @@ def run(f08,c,bank,prior,onpath,sweep,vocab,tokenizer,batch,parent,secondary,poi
     assert sha(c4)==c4_report["copy_sha"]=="999034e244a3b543457c971481773dba8083f03b602e22663db8a273525ebdb2"
     assert c4.read_bytes()[:4]==b"C3P4" and c4.read_bytes()[4:copy_path.stat().st_size]==copy_path.read_bytes()[4:]
     hashes[str(c4)]=sha(c4)
-    # A1.2 diagnostic only: use the existing pinned parent and TRAIN prefixes.
-    from .native_c3p4_audit import run_audit
-    run_audit(plans,recipe,newtok,hp,c4,warm,prefixes,samples,out)
-    assert all(sha(Path(p))==h for p,h in hashes.items())
-    return
     from .native_skill_retention import retained
     modes=("sequential","parallel")
     actual={m:rt.generate("parent_"+m,evaluation,newtok,recipe,hp,hf,backend,m,copy=c4) for m in modes}
     before={m:totals(x[0]) for m,x in actual.items()}
     assert all({k:v for k,v in before[m].items() if not k.startswith("BIND_")}==c4_report["after"][m] for m in modes)
     required={m:{r["id"] for r in gen if r["split"] in ("TRAIN","AUG","REPLAY","BIND_TRAIN") and r["exact_EOS"]} for m,(gen,_) in actual.items()}
-    data,trace_path,stats=extract(rt,prefixes,newtok,recipe,"adaptive_codes")
+    from .native_c3p4_adaptive_train import prepare,fit_context
+    prepared,stats=prepare(rt,plans,recipe,newtok,hp,c4,prefixes,samples,out)
     denom=json.loads((vocab/"VOCAB_REPORT.json").read_text())["fixed_denominator"]
     arms={}
     for label,adaptive in (("fixed",False),("adaptive",True)):
         bank_path=out/(label+"_BANK.c3pk")
-        f=fit(plans,recipe,data,samples,warm,bank_path,adaptive)
+        f=fit_context(plans,recipe,prepared,warm,c4,bank_path,adaptive)
         cand=[bank_path,*plans[1:]]
         native=TextRuntime(rt.exe,cand,out)
         gen={m:native.generate(label+"_"+m,evaluation,newtok,recipe,hp,hf,backend,m,copy=c4) for m in modes}
@@ -133,7 +129,7 @@ def run(f08,c,bank,prior,onpath,sweep,vocab,tokenizer,batch,parent,secondary,poi
         missed=retained(gen,required)
         arms[label]={"fit":f,"after":scores,"missed":missed,"bpp":bpp,"bank_sha":sha(bank_path),
                      "native_eval":{m:x[1] for m,x in gen.items()}}
-    del data;trace_path.unlink()
+    del prepared
     a=arms["adaptive"];f=arms["fixed"]
     count=lambda arm,m,k:arm["after"][m][k]["exact_EOS"]
     gates={"physical_reassignments":sum(x["reassigned_groups"] for x in a["fit"]["physical"])>0,
@@ -145,12 +141,12 @@ def run(f08,c,bank,prior,onpath,sweep,vocab,tokenizer,batch,parent,secondary,poi
            "new_binding_gain":sum(count(a,m,"BIND_TEST") for m in modes)>sum(before[m]["BIND_TEST"]["exact_EOS"] for m in modes),
            "adaptive_beats_fixed":sum(count(a,m,"BIND_TEST") for m in modes)>sum(count(f,m,"BIND_TEST") for m in modes),
            "bpp":a["bpp"]<=.7}
-    report={"parent_run":46331990131,"parent_research_basis_user_approved":True,"parent_quality_gate_pass":c4_report["research_gate_pass"],
+    report={"stage":"A1.3","parity_run":46355144397,"parent_run":46331990131,"parent_research_basis_user_approved":True,"parent_quality_gate_pass":c4_report["research_gate_pass"],
             "parent_copy_sha":sha(c4),"parent_head_sha":sha(hp),"parent_plan_shas":[sha(p) for p in plans],
             "before":before,"arms":arms,"trace_stats":stats,"gates":gates,"research_gate_pass":all(gates.values()),
             "immutable_inputs":all(sha(Path(p))==h for p,h in hashes.items()),"candidate_accepted":False,
-            "limitations":"L12 six FFN down records only; matched continuous control; training late surrogate does not differentiate C3P4 pointer. Native generation evaluates complete C3P4. Full J7 not yet run."}
-    (out/"ADAPTIVE_CODES_REPORT.json").write_text(json.dumps(report,indent=2))
+            "limitations":"L12 six FFN down records only; matched continuous control; full-context C3P4 gradients on bounded TRAIN slice including all replay. Native generation evaluates complete C3P4 on full 244 rows. Full J7 not yet run."}
+    (out/"A13_CONTEXT_ADAPTIVE_REPORT.json").write_text(json.dumps(report,indent=2))
     print("ADAPTIVE_CODES_REPORT",json.dumps(report),flush=True)
     assert report["immutable_inputs"]
 
