@@ -38,7 +38,7 @@ def extract(rt,name,prefixes,tokenizer,recipe,head,command,copy=None):
         for p in prefixes:f.write(struct.pack('<'+'I'*(len(p)+1),len(p),*p))
     stats=rt.call(name,tokenizer,recipe,head,command,req,dest,copy)
     assert stats['core_forwards']==len(prefixes)
-    width=352 if command=='tail11' else 320
+    width=352 if command in ('tail7','tail11') else 320
     with dest.open('rb') as f:assert struct.unpack('<I',f.read(4))[0]==len(prefixes)
     n=sum(640+2*53248+len(p)*width for p in prefixes)
     assert dest.stat().st_size==4+4*n

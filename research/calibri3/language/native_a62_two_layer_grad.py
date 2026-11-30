@@ -23,21 +23,27 @@ def late_trace(layer,h,carry):
     h=h+.25*((a+d)+(b+c));x=rms(h,layer.norm2,layer.eps)
     return torch.cat((h,*[F.silu(layer.ff[3*j](x))*layer.ff[3*j+1](x) for j in range(6)],carry),-1)
 
-def propose(plans,recipe,warm,copy,ps,ss,boundary,native,out):
+def propose(plans,recipe,warm,copy,ps,ss,boundary,native,out,start_layer=10,boundary_layer=10,focus=(),selector=select_sets):
+    assert 6<=boundary_layer<=start_layer<=10
+    assert all(0<=j<len(ss) for j in focus)
+    focus=set(focus)
     raw=plans[0].read_bytes();rec=records(raw);core=plans[1].read_bytes()
-    gt=check_tail_route(plans[2].read_bytes());legacy=f32(plans[4].read_bytes())
-    l11,l12=[TailLayer(raw,rec,core,legacy,f32(gt),l) for l in (10,11)]
+    routed=plans[2].read_bytes();gt=check_tail_route(routed);legacy=f32(plans[4].read_bytes())
+    # All transitions within the differentiable suffix must use ordinary carry.
+    assert not any(routed[-8*(12-boundary_layer):])
+    layers=[TailLayer(raw,rec,core,legacy,f32(gt),l) for l in range(boundary_layer,12)]
+    frozen=layers[:start_layer-boundary_layer];learned=layers[start_layer-boundary_layer:-1];l12=layers[-1]
     with tempfile.TemporaryDirectory(prefix='c3_a62_') as td:
         pg=Path(td)/'gt.bin';pg.write_bytes(gt)
         late=LateModel([*plans[:2],pg,*plans[3:]],recipe,[],False)
     late.down=nn.ModuleList([ScaledMatrix(raw,rec[i],False) for i in late.down_ids])
-    ids=[l11.ff_ids[3*j+2] for j in range(6)]+list(late.down_ids)
-    matrices=[l11.ff[3*j+2] for j in range(6)]+list(late.down)
-    assert len(set(ids))==12
-    for m in (l11,l12,late,warm):
+    ids=[l.ff_ids[3*j+2] for l in learned for j in range(6)]+list(late.down_ids)
+    matrices=[l.ff[3*j+2] for l in learned for j in range(6)]+list(late.down)
+    assert len(set(ids))==6*(12-start_layer)
+    for m in (*layers,late,warm):
         for param in m.parameters():param.requires_grad_(False)
     # Frozen dense buffers derived once per experiment, not saved.
-    for m in [*l11.ff,*l12.ff,*late.down]:
+    for m in [*[x for l in layers for x in l.ff],*late.down]:
         with torch.no_grad():z=decode(m)
         if any(m is x for x in matrices):z=z.detach().requires_grad_(True)
         m.forward=lambda x,z=z:F.linear(x,z)
@@ -51,10 +57,14 @@ def propose(plans,recipe,warm,copy,ps,ss,boundary,native,out):
     late.base=base
     model=ContextualLate(late,warm,C3P4Readout(copy.read_bytes()),shared=True)
     inputs=[tuple(torch.from_numpy(a.copy()) for a in row[2]) for row in boundary]
+    with torch.no_grad():
+        for i,(h,carry) in enumerate(inputs):
+            for layer in frozen:h,carry=layer(h,carry)
+            inputs[i]=(h,carry)
     by_prefix={i:[] for i in range(len(ps))}
     for j,(i,s,y,w) in enumerate(ss):by_prefix[i].append(j)
     assert all(by_prefix.values())
-    wg=sum(s[3] for s in ss)
+    wg=sum(s[3]*(5. if j in focus else 1.) for j,s in enumerate(ss))
     pg=0.;native_m=[]
     for i,s,y,w in ss:
         z=native[i][1][s];v=float(z[y]);r=max(float(z[:y].max()) if y else -np.inf,float(z[y+1:].max()) if y+1<len(z) else -np.inf)
@@ -69,7 +79,9 @@ def propose(plans,recipe,warm,copy,ps,ss,boundary,native,out):
         ix=list(range(begin,min(begin+4,len(ps))))
         traces={}
         for i in ix:
-            h,carry=l11(*inputs[i]);traces[i]=late_trace(l12,h,carry)
+            h,carry=inputs[i]
+            for layer in learned:h,carry=layer(h,carry)
+            traces[i]=late_trace(l12,h,carry)
         js=[j for i in ix for j in by_prefix[i]]
         ii=[ss[j][0] for j in js];sl=torch.tensor([ss[j][1] for j in js])
         y=torch.tensor([ss[j][2] for j in js]);w=torch.tensor([ss[j][3] for j in js])
@@ -83,7 +95,8 @@ def propose(plans,recipe,warm,copy,ps,ss,boundary,native,out):
         reserve=torch.minimum(nm,torch.full_like(nm,2.))
         # TRAIN-only contrastive objective and independent protected gradient.
         penalty=F.relu(reserve-margin)*protect
-        loss=((ce+penalty)*w).sum()/wg
+        boost=torch.tensor([5. if j in focus else 1. for j in js],dtype=w.dtype)
+        loss=((ce+penalty)*w*boost).sum()/wg
         guard=((ce+penalty)*w*protect).sum()/pg
         for k,j in enumerate(js):
             if j in fragile:
@@ -99,10 +112,10 @@ def propose(plans,recipe,warm,copy,ps,ss,boundary,native,out):
     assert all(torch.isfinite(x).all() for x in (*rg,*dg))
     assert all(float(x.abs().max())>0 for x in dg)
     assert len(constraints)==len(fragile)
-    moves=[[],[]]
+    moves=[[] for _ in range(12-start_layer)]
     for j,(m,d,g) in enumerate(zip(matrices,dg,rg)):
         moves[j//6].extend(feasible_moves(m,d,g,[(s,v[j]) for _,s,v in constraints],j,ids[j]))
-    sets=select_sets(moves)
+    sets=selector(moves)
     proposals=[]
     for label,chosen in sets:
         for x in chosen:
@@ -114,4 +127,4 @@ def propose(plans,recipe,warm,copy,ps,ss,boundary,native,out):
         for m in matrices:m.codes.copy_(m.initial_codes)
         proposals.append((label,path,chosen))
     return proposals,{'max_logits_abs':err,'top1_equal':top,'margin_sign_equal':sign,'gradient_max':[float(x.abs().max()) for x in dg],
-                      'matrix_ids':ids,'fragile_constraints':len(constraints),'fragile_margins':sorted(native_m[j] for j in fragile),'moves_per_layer':[len(x) for x in moves],'dense_master':False,'screen_prefixes':len(ps),'screen_samples':len(ss)}
+                      'matrix_ids':ids,'trainable_layers':list(range(start_layer+1,13)),'native_boundary_layer':boundary_layer+1,'focus_samples':len(focus),'fragile_constraints':len(constraints),'fragile_margins':sorted(native_m[j] for j in fragile),'moves_per_layer':[len(x) for x in moves],'dense_master':False,'screen_prefixes':len(ps),'screen_samples':len(ss)}
