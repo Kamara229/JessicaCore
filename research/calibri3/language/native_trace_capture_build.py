@@ -49,7 +49,7 @@ void core_norm(''')
     if(!kv||!final||(c3_trace_enabled&&!trace)){free(kv);free(final);free(trace);return 1;}''')
     change(p,'        memcpy(final,c->final,keep*H*sizeof(float));','''        memcpy(final,c->final,keep*H*sizeof(float));
         if(trace)memcpy(trace,c->training_trace,keep*C3_LATE_WIDTH*sizeof(float));''')
-    change(p,'    free(c->kv);free(c->final);c->kv=kv;c->final=final;c->cap=cap;','''    free(c->kv);free(c->final);free(c->training_trace);
+    change(p,'    free(c->kv);free(c->final);\n    c->kv=kv;c->final=final;c->cap=cap;','''    free(c->kv);free(c->final);free(c->training_trace);
     c->kv=kv;c->final=final;c->training_trace=trace;c->cap=cap;''')
     change(p,'        if(core_layer_cached(&r->bank,&r->core.layer[l],suffix,n,r->core.epsilon,r->core.theta,keep,c->kv+(l-6)*KV_ROWS*c->cap*D,c->cap))return 3;','''        float *kv=c->kv+(l-6)*KV_ROWS*c->cap*D;
         if(c3_trace_enabled&&l==11){
