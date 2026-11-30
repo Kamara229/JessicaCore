@@ -20,7 +20,7 @@ static void extra(const float *down,const float *up,const float *x,float *y,size
     nra_linear(up,0,z,v,16,no);
     for(size_t j=0;j<no;j++)y[j]+=v[j];
 }
-static int structured_impl(const NraStructuredPlan *p,const float *h,size_t t,const float *states,const float *minis,const float *memory,const float *arcs,float *delta,const float *role_logits){
+static int structured_impl(const NraStructuredPlan *p,const float *h,size_t t,const float *states,const float *minis,const float *memory,const float *arcs,float *delta,const float *role_logits,const A910RolePlan *roles){
     if(t<2||t>8192)return 1;
     float *buf=calloc(t*35,sizeof(float));if(!buf)return 2;
     float *values=buf,*prior=values+t*32,*score=prior+t,*work=score+t;
@@ -37,6 +37,20 @@ static int structured_impl(const NraStructuredPlan *p,const float *h,size_t t,co
         score[i]=dot(q,k,32)/sqrtf(32.f)+.5f*logf(fmaxf(prior[i],1e-8f));
     }
     float contrast[32]={0};
+#ifdef CALIBRI_A910_INDEPENDENT_ROLES
+    if(roles){
+        if(role_logits){free(buf);return 3;}
+        int active=0;for(unsigned r=0;r<8;r++){if(!isfinite(roles->gain[r])){free(buf);return 3;}active|=roles->gain[r]!=0.f;}
+        if(active){
+            float *features=malloc(t*320*sizeof(float));if(!features){free(buf);return 2;}
+            for(size_t i=0;i<t;i++)norm(p,h+i*320,features+i*320);
+            int rc=a910_independent_roles(features,values,arcs,t,roles->basis,roles->query,roles->gain,contrast);
+            free(features);if(rc){free(buf);return 3;}
+        }
+    }
+#else
+    if(roles){free(buf);return 3;}
+#endif
 #ifdef CALIBRI_A9_ROLE_CONTRAST
     if(role_logits){
         /* Recompute content scores without the mixed role prior. */
@@ -57,18 +71,23 @@ static int structured_impl(const NraStructuredPlan *p,const float *h,size_t t,co
     for(unsigned b=0;b<2;b++)extra(p->sem_down[b],p->sem_up[b],f,sem,30,32);
     for(unsigned j=0;j<32;j++){
         float s=0;for(size_t i=0;i<t;i++)s+=score[i]*values[i*32+j];
-        z[j]=nra_gelu(role_logits ? (s+sem[j])+contrast[j] : s+sem[j]);
+        z[j]=nra_gelu((role_logits || roles) ? (s+sem[j])+contrast[j] : s+sem[j]);
     }
     nra_linear(p->fuse,0,z,delta,32,320);
     for(unsigned b=0;b<2;b++)extra(p->bind_down[b],p->bind_up[b],z,delta,32,320);
     free(buf);return 0;
 }
 int nra_structured(const NraStructuredPlan *p,const float *h,size_t t,const float *states,const float *minis,const float *memory,const float *arcs,float *delta){
-    return structured_impl(p,h,t,states,minis,memory,arcs,delta,NULL);
+    return structured_impl(p,h,t,states,minis,memory,arcs,delta,NULL,NULL);
 }
 #ifdef CALIBRI_A9_ROLE_CONTRAST
 int nra_structured_a9(const NraStructuredPlan *p,const float *h,size_t t,const float *states,const float *minis,const float *memory,const float *arcs,float *delta,const float *role_logits){
-    return structured_impl(p,h,t,states,minis,memory,arcs,delta,role_logits);
+    return structured_impl(p,h,t,states,minis,memory,arcs,delta,role_logits,NULL);
+}
+#endif
+#ifdef CALIBRI_A910_INDEPENDENT_ROLES
+int nra_structured_a910(const NraStructuredPlan *p,const float *h,size_t t,const float *states,const float *minis,const float *memory,const float *arcs,float *delta,const A910RolePlan *roles){
+    return structured_impl(p,h,t,states,minis,memory,arcs,delta,NULL,roles);
 }
 #endif
 void nra_grow(const NraStructuredPlan *p,float *h,size_t t){

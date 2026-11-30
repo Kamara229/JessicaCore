@@ -12,4 +12,7 @@ int nra_joint(const NraGraphPlan *g,const NraJointPlan *p,float *h,size_t t,floa
 #ifdef CALIBRI_A9_ROLE_CONTRAST
 int nra_joint_a9(const NraGraphPlan *g,const NraJointPlan *p,float *h,size_t t,float *graph,NraJointOutput *out,const float *role_logits);
 #endif
+#ifdef CALIBRI_A910_INDEPENDENT_ROLES
+int nra_joint_a910(const NraGraphPlan *g,const NraJointPlan *p,float *h,size_t t,float *graph,NraJointOutput *out,const A910RolePlan *roles);
+#endif
 #endif
