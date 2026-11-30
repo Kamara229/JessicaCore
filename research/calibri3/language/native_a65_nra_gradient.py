@@ -45,7 +45,7 @@ def build_tail(plans,recipe,warm,copy):
     late.base=base
     return layers,ContextualLate(late,warm,C3P4Readout(copy.read_bytes()),shared=True)
 
-def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve):
+def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None):
     projector=Projector(plans[5]);joint=Joint(plans)
     for model in (projector,joint):
         for p in model.parameters():p.requires_grad_(False)
@@ -54,6 +54,11 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
         v=getattr(joint.graph,field).detach().clone().requires_grad_(True)
         setattr(joint.graph,field,v);params.append(v)
     layers,model=build_tail(plans,recipe,warm,copy)
+    names=list(FIELDS)
+    if extend is not None:
+        extra,extra_names=extend(layers,model)
+        assert len(extra)==len(extra_names) and all(v.is_leaf and v.requires_grad for v in extra)
+        params.extend(extra);names.extend(extra_names)
     native_ce,native_m=score_rows(native,samples)
     assert len(early)==len(prefixes) and len(reserve)==len(samples)
     focus=set(np.asarray(pairs).ravel().tolist())
@@ -105,7 +110,7 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
     assert len(constraints)==len(fragile)
     assert all(torch.isfinite(g).all() and float(g.abs().max())>0 for g in dg)
     return dg,gg,constraints,{'native_max_abs':error,'native_top1_equal':top,'margin_sign_equal':sign,
-           'fields':{f:{'coefficients':g.numel(),'max_abs_gradient':float(g.abs().max())} for f,g in zip(FIELDS,dg)},
+           'fields':{f:{'coefficients':g.numel(),'max_abs_gradient':float(g.abs().max())} for f,g in zip(names,dg)},
            'prefixes':len(prefixes),'samples':len(samples),'focus_pairs':len(pairs),'constraints':len(constraints)}
 
 def propose(plans,out,dg,gg,constraints):
