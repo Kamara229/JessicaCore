@@ -1,23 +1,18 @@
-name: CALIBRI 3.0 A9.8 paired role sensitivity diagnosis
+name: CALIBRI 3.0 A9.9a independent role channels
 on:
   pull_request:
     types: [opened, synchronize, reopened]
     branches: [research/calibri3-language-pilot-prep-20261128]
 permissions:
   contents: read
-  actions: read
 jobs:
   native_core:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'research/calibri3-language-baseline-20261129'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 15
     env:
       PYTHONPATH: .:research:research/calibri
-      OMP_NUM_THREADS: '2'
-      MKL_NUM_THREADS: '2'
-      OPENBLAS_NUM_THREADS: '2'
-      HF_HUB_DISABLE_TELEMETRY: '1'
-      TOKENIZERS_PARALLELISM: 'false'
+      OMP_NUM_THREADS: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,7 +22,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 293
+          test "$(wc -l </tmp/scope)" -eq 294
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -36,192 +31,6 @@ jobs:
       - name: Pinned CPU dependencies
         run: |
           python -m pip install 'torch==2.5.1' --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install 'numpy==1.26.4' 'scipy==1.14.1' 'transformers==4.46.3' 'datasets==2.21.0' 'pyarrow==17.0.0' 'pandas==2.2.3' 'python-dateutil==2.9.0.post0' 'safetensors==0.4.5' 'huggingface_hub==0.27.1' 'accelerate==1.1.1' 'protobuf==5.28.3' 'Jinja2==3.1.6' 'wordfreq==3.1.1'
-      - name: System tokenizer dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y libpcre2-dev zlib1g-dev
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri-fusion-growth-f08-runtime-budget-G0
-          run-id: 45671309936
-          path: inputs/f08
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-v009c-frozen-l6
-          run-id: 46175642651
-          path: inputs/c
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-standalone-native-matrix-loader
-          run-id: 46257528810
-          path: inputs/bank
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-native-legacy-64
-          run-id: 46260077148
-          path: inputs/prior
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-native-onpath-64
-          run-id: 46262831395
-          path: inputs/onpath
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-integrated-tokenizer-sweep
-          run-id: 46245763485
-          path: inputs/sweep
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-native-vocab-4096
-          run-id: 46264426027
-          path: inputs/vocab
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-native-tokenizer-4096
-          run-id: 46266225127
-          path: inputs/tokenizer
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-native-eight-position-benchmark
-          run-id: 46268657113
-          path: inputs/batch
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-extended-full-coverage
-          run-id: 46316372353
-          path: inputs/parent
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-extended-secondary-sequence
-          run-id: 46320719742
-          path: inputs/secondary
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-extended-pointer-retention
-          run-id: 46327853530
-          path: inputs/pointer
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-extended-context-residual
-          run-id: 46331990131
-          path: inputs/c3p4
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-contextual-adaptive-a14
-          run-id: 46357590734
-          path: inputs/a14
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a24-residual-routes
-          run-id: 46416785860
-          path: inputs/a24
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a31-nra-router
-          run-id: 46442926322
-          path: inputs/a31
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a41-adaptive-gt
-          run-id: 46447797853
-          path: inputs/a41
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a61-fast7-joint-language
-          run-id: 46457725412
-          path: inputs/a61
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a62b-margin-constrained
-          run-id: 46464959538
-          path: inputs/a62b
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a62h-first-token
-          run-id: 46466554957
-          path: inputs/a62h
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a62m-combined
-          run-id: 46477286815
-          path: inputs/a62m
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a63-four-layer
-          run-id: 46480385842
-          path: inputs/a63
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a64-relations
-          run-id: 46486527743
-          path: inputs/a64
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a65-nra-gradient
-          run-id: 46491549175
-          path: inputs/a65
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a71-revalidated
-          run-id: 46502528681
-          path: inputs/a71
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a73-six-layer-joint
-          run-id: 46509263403
-          path: inputs/a73
-          github-token: ${{ github.token }}
-      - name: A8 deterministic group search self-test
-        run: python -m research.calibri3.language.native_a8_group_search
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a74c-factorial
-          run-id: 46521074270
-          path: inputs/a74c
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a96-real-parity
-          run-id: 46531282961
-          path: inputs/a96
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri3-a97-role-learning
-          run-id: 46532154016
-          path: inputs/a97
-          github-token: ${{ github.token }}
-      - name: Run paired role sensitivity diagnosis
-        run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --a62b inputs/a62b --a62h inputs/a62h --a62m inputs/a62m --a63 inputs/a63 --a64 inputs/a64 --a65 inputs/a65 --a71 inputs/a71 --a73 inputs/a73 --a74c inputs/a74c --out results/tail
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: calibri3-a98-role-diagnosis
-          path: |
-            results/tail/A98_REPORT.json
-          retention-days: 30
-          if-no-files-found: error
+          python -m pip install 'numpy==1.26.4'
+      - name: Independent role channels synthetic checks
+        run: python -m research.calibri3.language.native_a99_independent_roles
