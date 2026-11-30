@@ -27,7 +27,7 @@ def edit_gt(raw,field,layer,delta):
 
 def load_parent(plans,head,copy,a14,a24,a31):
     plans,prior,manifest=load_accepted(plans,head,copy,a14)
-    assert manifest['accepted_version'] in ('A3.1','A4.1','A6.1-bank','A6.2b')
+    assert manifest['accepted_version'] in ('A3.1','A4.1','A6.1-bank','A6.2b','A6.2m')
     ra=manifest['route_artifact'];na=manifest['nra_artifact']
     prev=json.loads((a24/ra['report']).read_text());nr=json.loads((a31/na['report']).read_text())
     gt=a24/ra['file'];graph=a31/na['file']
