@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A9.10c native independent role real parity
+name: CALIBRI 3.0 A9.11a guarded independent role gain warmup
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -27,7 +27,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 301
+          test "$(wc -l </tmp/scope)" -eq 303
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -227,15 +227,22 @@ jobs:
           run-id: 46537108682
           path: inputs/a99
           github-token: ${{ github.token }}
-      - name: Run real native independent role parity
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a910-real-parity
+          run-id: 46539084209
+          path: inputs/a910
+          github-token: ${{ github.token }}
+      - name: Run guarded independent role gain warmup
         run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --a62b inputs/a62b --a62h inputs/a62h --a62m inputs/a62m --a63 inputs/a63 --a64 inputs/a64 --a65 inputs/a65 --a71 inputs/a71 --a73 inputs/a73 --a74c inputs/a74c --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-a910-real-parity
+          name: calibri3-a911-gain-warmup
           path: |
-            results/tail/A910_REPORT.json
-            results/tail/A910_ZERO.bin
-            results/tail/A910_DIAGNOSTIC.bin
+            results/tail/A911_REPORT.json
+            results/tail/A911_ROLE.bin
+            results/tail/sequential_candidate.json
+            results/tail/parallel_candidate.json
           retention-days: 30
           if-no-files-found: error
