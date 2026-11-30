@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A9.3 structured NRA integration parity
+name: CALIBRI 3.0 A9.4 joint NRA integration parity
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -22,7 +22,7 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          test "$(wc -l </tmp/scope)" -eq 287
+          test "$(wc -l </tmp/scope)" -eq 288
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
       - uses: actions/setup-python@v4
         with:
@@ -30,5 +30,5 @@ jobs:
       - run: |
           python -m pip install 'torch==2.5.1' --index-url https://download.pytorch.org/whl/cpu
           python -m pip install 'numpy==1.26.4'
-      - name: A9 structured integration parity
-        run: python -m research.calibri3.language.native_a9_structured_parity
+      - name: A9 joint integration parity
+        run: python -m research.calibri3.language.native_a9_joint_parity
