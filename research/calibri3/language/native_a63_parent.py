@@ -17,7 +17,7 @@ def restore_head(warm,head):
         for i,k in enumerate(warm.active):
             assert struct.unpack_from('<H',raw,off)[0]==k;off+=2
             x=np.frombuffer(raw,dtype='<f2',count=65,offset=off).astype(np.float32);off+=130
-            slot.up.weight[i].copy_(torch.from_numpy(x[:64]));slot.up.bias[i].copy_(torch.from_numpy(x[64:]))
+            slot.up.weight[i].copy_(torch.from_numpy(x[:64]));slot.up.bias[i:i+1].copy_(torch.from_numpy(x[64:]))
     assert off==len(raw)
 
 def load_parent(plans,head,copy,warm,a14,a24,a31,a41,a61,a62b,a62h,a62m):
@@ -42,4 +42,12 @@ def load_parent(plans,head,copy,warm,a14,a24,a31,a41,a61,a62b,a62h,a62m):
         assert not any(report['missed'].values())
         head=hp;source=a62m;run=a['run_id']
     restore_head(warm,head)
+    # Verify a byte-for-byte serialization of the restored physical decoder.
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory(prefix='c3_restore_') as td:
+        check=Path(td)/'HEAD.bin'
+        warm.save(check)
+        assert sha(check)==sha(head),'restored decoder differs from accepted FP16 bytes'
+    print('A63_HEAD_ROUNDTRIP',sha(head),flush=True)
     return plans,head,prior,report,version,source,run
