@@ -20,6 +20,7 @@ from .native_full_ffn_model import ScaledMatrix
 from .native_adaptive_codes import decode
 from .native_c3p4_context_tail import ContextualLate
 from .native_c3p4_readout import C3P4Readout
+from .native_a913_pair_objective import pair_margin_weights,direct_margin_loss
 
 FIELDS=('router','role_mix','bilinear','struct_bilinear','morph_scale','affinity_gate','trust')
 
@@ -45,7 +46,7 @@ def build_tail(plans,recipe,warm,copy):
     late.base=base
     return layers,ContextualLate(late,warm,C3P4Readout(copy.read_bytes()),shared=True)
 
-def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False):
+def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False,pair_margin_objective=False):
     assert role_contrast is None or independent_roles is None
     assert not learn_queries or independent_roles is not None
     projector=Projector(plans[5]);joint=Joint(plans)
@@ -85,6 +86,7 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
         boost[a]=boost[b]=4.
         boost[a if native_ce[a]>=native_ce[b] else b]=8.
     weights=np.asarray([s[3] for s in samples]);den=float((weights*boost).sum())
+    direct=pair_margin_weights(native_m,pairs) if pair_margin_objective else None
     anchor=native_m>0
     fragile=sorted(np.where(anchor)[0],key=lambda j:float(native_m[j]-reserve[j]))[:16]
     fragile=set(fragile);constraints=[]
@@ -114,6 +116,8 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
         ce=z.logsumexp(-1)-gold
         penalty=F.relu(nm.clamp(max=2.)-margin)*protect
         loss=((ce+penalty)*w*torch.tensor(boost[js],dtype=w.dtype)).sum()/den
+        if direct is not None:
+            loss=.1*loss+direct_margin_loss(margin,direct[js])
         guard=((ce+penalty)*w*protect).sum()/float(weights[anchor].sum())
         for k,j in enumerate(js):
             if j in fragile:
@@ -127,6 +131,7 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
     assert all(torch.isfinite(g).all() and float(g.abs().max())>0 for g in dg)
     return dg,gg,constraints,{'native_max_abs':error,'native_top1_equal':top,'margin_sign_equal':sign,
            'fields':{f:{'coefficients':g.numel(),'max_abs_gradient':float(g.abs().max())} for f,g in zip(names,dg)},
+           'objective':'pair_margin' if pair_margin_objective else 'weighted_ce',
            'prefixes':len(prefixes),'samples':len(samples),'focus_pairs':len(pairs),'constraints':len(constraints)}
 
 def propose(plans,out,dg,gg,constraints):
