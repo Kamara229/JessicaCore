@@ -14,7 +14,7 @@ from .native_text_bridge import TextRuntime
 from .native_experiment_parallel import ordered
 
 def fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
-                 fast,out,workers,base_ce,base_m,reserve,*,warm,early,experimental,role,first_layer=7,compensated=False):
+                 fast,out,workers,base_ce,base_m,reserve,*,warm,early,experimental,role,first_layer=7,compensated=False,focus_pair=None):
     start=time.perf_counter()
     weights=np.asarray([s[3] for s in samples]);anchor=base_m>0
     before=pair_rank(base_ce,base_m,pairs,weights)
@@ -29,6 +29,12 @@ def fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
     mask=np.array([i in ix for i,s,y,w in samples]);inds=np.where(mask)[0]
     remap={int(j):i for i,j in enumerate(inds)}
     local=np.asarray([[remap[int(j)] for j in pair] for pair in pairs])
+    local_focus=None
+    if focus_pair is not None:
+        from .native_a103_pair_focus import pair_deficits,exact_focus_gate
+        if not any(row['indices']==list(focus_pair) for row in pair_deficits(base_m,pairs)):
+            raise ValueError('focus must be a failed TRAIN pair')
+        local_focus=[remap[int(j)] for j in focus_pair]
     ss=[(ix[i],s,y,w) for i,s,y,w in samples if i in ix];ps=[prefixes[i] for i in chosen]
     sw=weights[mask];screen_before=pair_rank(base_ce[mask],base_m[mask],local,sw)
     boundary,native,meta=capture(plans,recipe,tokenizer,head,copy,ps,fast,early,out)
@@ -38,7 +44,7 @@ def fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
     assert np.array_equal(c,base_ce[mask]) and np.array_equal(m,base_m[mask])
     torch.set_num_threads(workers)
     t=time.perf_counter()
-    dg,gg,guards,grad,state=joint_gradients(plans,recipe,warm,copy,ps,ss,local,boundary,native,reserve[mask],first_layer=first_layer,independent_roles=roles,pair_margin_objective=True)
+    dg,gg,guards,grad,state=joint_gradients(plans,recipe,warm,copy,ps,ss,local,boundary,native,reserve[mask],first_layer=first_layer,independent_roles=roles,pair_margin_objective=True,focus_pair=local_focus)
     grad['seconds']=time.perf_counter()-t
     print('A101_GRADIENT',grad,flush=True)
     jobs=physical_candidates(plans,out,dg,gg,guards,state,compensated=compensated);del boundary,native,dg,gg,guards,state
@@ -55,23 +61,30 @@ def fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
         label,candidate,details=item;q=pair_rank(c,m,local,sw)
         lost=int((anchor[mask]&(m<=0)).sum());fail=int((anchor[mask]&(m<reserve[mask])).sum())
         rows.append({'label':label,'physical_update':details,'metrics':q,'lost':lost,'reserve_fail':fail})
-        if not lost and not fail and improved(q,screen_before):eligible.append((rank_key(q),label,item))
+        if local_focus is not None:
+            rows[-1]['focus_gate']=exact_focus_gate(base_m[mask],m,local,reserve[mask],local_focus)
+        if not lost and not fail and improved(q,screen_before) and (local_focus is None or rows[-1]['focus_gate']['eligible']):eligible.append((rank_key(q),label,item))
     best=before;best_plans=plans;selected=None;final_m=base_m;final_ce=base_ce
     shortlist=sorted(eligible,key=lambda v:v[:2])[:3]
     for v,(c,m) in zip(shortlist,ordered(lambda x:evaluate(x[2],True),shortlist,workers)):
         q=pair_rank(c,m,pairs,weights);lost=int((anchor&(m<=0)).sum());fail=int((anchor&(m<reserve)).sum())
         next(x for x in rows if x['label']==v[1]).update(full=q,full_lost=lost,full_reserve_fail=fail)
-        if not lost and not fail and improved(q,before) and rank_key(q)<rank_key(best):
+        focus_ok=True
+        if focus_pair is not None:
+            gate=exact_focus_gate(base_m,m,pairs,reserve,focus_pair)
+            next(x for x in rows if x['label']==v[1])['full_focus_gate']=gate
+            focus_ok=gate['eligible']
+        if not lost and not fail and focus_ok and improved(q,before) and rank_key(q)<rank_key(best):
             best=q;best_plans=v[2][1];selected=v[1];final_m=m;final_ce=c
     candidate=list(best_plans)
-    tag='A102' if compensated else 'A101'
+    tag='A104' if focus_pair is not None else ('A102' if compensated else 'A101')
     for i,name in ((0,tag+'_BANK.c3pk'),(2,tag+'_GT.bin'),(5,tag+'_NRA_GRAPH.bin')):
         dest=out/name;shutil.copyfile(candidate[i],dest)
         assert sha(dest)==sha(candidate[i]) and dest.stat().st_size==plans[i].stat().st_size
         candidate[i]=dest
     for _,trial,_ in jobs:
         for i in (0,2,5):trial[i].unlink(missing_ok=True)
-    fit={'compensated':compensated,'before':before,'after':best,'selected':selected,'gradient':grad,
+    fit={'compensated':compensated,'target_pair':None if focus_pair is None else list(map(int,focus_pair)),'before':before,'after':best,'selected':selected,'gradient':grad,
          'boundary_cache':meta,'proposals':rows,'screen_prefixes':len(ps),
          'full_samples':len(samples),'full_candidates':len(shortlist),
          'selected_update':next((row['physical_update'] for row in rows if row['label']==selected),None),
