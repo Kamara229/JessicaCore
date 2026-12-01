@@ -101,7 +101,7 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
     early=build_routes(out,True,training_fast=True,early_cache=True)
     plain=build_routes(out,False,independent_roles=True)
     candidate,fit,expected_ce,expected_m=fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
-        fast,out,min(4,capacity()),c,v,reserve,warm=warm,early=early,experimental=experimental,role=role)
+        fast,out,min(4,capacity()),c,v,reserve,warm=warm,early=early,experimental=experimental,role=role,compensated=True)
     def crt(exe):return TextRuntime(exe,candidate,out,{'C3_A910_ROLE_PLAN':str(role)})
     nc,nm=train_values(crt(normal),'a101_final',prefixes,samples,tokenizer,recipe,head,copy)
     assert np.array_equal(nc,expected_ce) and np.array_equal(nm,expected_m)
@@ -131,14 +131,14 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
         generation_nonregression=all(after[k][s]['exact_EOS']>=before[k][s]['exact_EOS'] for k in modes for s in splits),
         eos_utf8=all(after[k][s]['EOS']>=before[k][s]['EOS'] and after[k][s]['invalid_utf8']<=before[k][s]['invalid_utf8'] and after[k][s]['empty']<=before[k][s]['empty'] for k in modes for s in splits),
         bpp=bpp<=.7,immutable=all(sha(path)==digest for path,digest in immutable.items()))
-    result=dict(stage='A10.1',parent_run=46509263403,role_run=46547581249,diagnosis_run=46552762594,
+    result=dict(stage='A10.2',parent_run=46509263403,role_run=46547581249,diagnosis_run=46552762594,
         role_sha=sha(role),parent_plan_shas=[sha(p) for p in plans],plan_shas=[sha(p) for p in candidate],
         head_sha=sha(head),fit=fit,paired_train={'before':a,'after':b,'pairs':len(pairs)},
         native_train={'correct_before':int(anchor.sum()),'correct_after':int((nm>0).sum()),'lost':int((anchor&(nm<=0)).sum()),'reserve_fail':int((anchor&(nm<reserve)).sum())},
         before=before,after=after,missed=missed,cache=cache,bpp=bpp,gates=gates,
         research_promotion_eligible=all(gates.values()),candidate_accepted=False,
-        limitations='TRAIN-only joint direct margin adaptation; independent-role plan frozen; six upper layers, existing compact codes; no new holdout, J7 or CPU speed result.')
+        limitations='TRAIN-only compensated packed-group adaptation with exact native screening; matched A10.1 starting point; independent-role plan frozen; six upper layers, existing compact codes; no new holdout, J7 or CPU speed result.')
     raw=json.dumps(result,allow_nan=False)
-    (out/'A101_REPORT.json').write_text(raw+'\n')
-    print('A101_REPORT',raw,flush=True)
+    (out/'A102_REPORT.json').write_text(raw+'\n')
+    print('A102_REPORT',raw,flush=True)
     assert gates['immutable']
