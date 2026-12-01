@@ -132,7 +132,8 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
         print('A103_REPORT',raw,flush=True)
         return
     focus_pair=None
-    if os.environ.get('C3_A104_FOCUSED')=='1':
+    staged=os.environ.get('C3_A105_STAGED')=='1'
+    if staged or os.environ.get('C3_A104_FOCUSED')=='1':
         from .native_a103_pair_focus import pair_deficits,exact_focus_gate
         proof=json.loads((out.parent.parent/'inputs'/'a103'/'A103_REPORT.json').read_text())
         assert proof['stage']=='A10.3' and proof['immutable'] and not proof['candidate_accepted']
@@ -140,9 +141,19 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
         ranked=pair_deficits(v,pairs)
         assert ranked==proof['focus']['ranked'] and ranked[0]['indices']==[1200,1204]
         focus_pair=ranked[0]['indices']
+        if staged:
+            from .native_a105_progress_gate import progress_gate,self_test
+            self_test()
+            prior104=json.loads((out.parent.parent/'inputs'/'a104'/'A104_REPORT.json').read_text())
+            assert prior104['stage']=='A10.4' and prior104['gates']['immutable'] and not prior104['candidate_accepted']
+            assert prior104['parent_run']==46509263403 and prior104['role_run']==46547581249 and prior104['role_sha']==sha(role)
+            assert prior104['parent_plan_shas']==[sha(p) for p in plans]
+            assert prior104['fit']['target_pair']==focus_pair and prior104['fit']['selected'] is None
+            assert prior104['paired_train']['before']==pair_rank(c,v,pairs,weights)
+            assert prior104['native_train']['correct_before']==int(anchor.sum())
     plain=build_routes(out,False,independent_roles=True)
     candidate,fit,expected_ce,expected_m=fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
-        fast,out,min(4,capacity()),c,v,reserve,warm=warm,early=early,experimental=experimental,role=role,compensated=True,focus_pair=focus_pair)
+        fast,out,min(4,capacity()),c,v,reserve,warm=warm,early=early,experimental=experimental,role=role,compensated=True,focus_pair=focus_pair,staged=staged)
     def crt(exe):return TextRuntime(exe,candidate,out,{'C3_A910_ROLE_PLAN':str(role)})
     nc,nm=train_values(crt(normal),'a101_final',prefixes,samples,tokenizer,recipe,head,copy)
     assert np.array_equal(nc,expected_ce) and np.array_equal(nm,expected_m)
@@ -176,15 +187,20 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
     if focus_pair is not None:
         focus_gate=exact_focus_gate(v,nm,pairs,reserve,focus_pair)
         gates['focused_pair_crossing']=focus_gate['eligible']
-    result=dict(stage='A10.4' if focus_pair is not None else 'A10.2',focus_gate=focus_gate,parent_run=46509263403,role_run=46547581249,diagnosis_run=46552762594,
+    progress=None
+    if staged:
+        progress=progress_gate(v,v,nm,pairs,reserve,focus_pair)
+        gates['staged_margin_progress']=progress['research_step_eligible']
+    result=dict(stage='A10.5' if staged else ('A10.4' if focus_pair is not None else 'A10.2'),progress_gate=progress,focus_gate=focus_gate,parent_run=46509263403,role_run=46547581249,diagnosis_run=46552762594,
         role_sha=sha(role),parent_plan_shas=[sha(p) for p in plans],plan_shas=[sha(p) for p in candidate],
         head_sha=sha(head),fit=fit,paired_train={'before':a,'after':b,'pairs':len(pairs)},
         native_train={'correct_before':int(anchor.sum()),'correct_after':int((nm>0).sum()),'lost':int((anchor&(nm<=0)).sum()),'reserve_fail':int((anchor&(nm<reserve)).sum())},
         before=before,after=after,missed=missed,cache=cache,bpp=bpp,gates=gates,
-        research_promotion_eligible=all(gates.values()),candidate_accepted=False,
+        research_promotion_eligible=not staged and all(gates.values()),candidate_accepted=False,
+        staged_research_only=staged,
         limitations='TRAIN-only compensated packed-group adaptation with exact native screening; matched A10.1 starting point; independent-role plan frozen; six upper layers, existing compact codes; no new holdout, J7 or CPU speed result.')
     raw=json.dumps(result,allow_nan=False)
-    tag='A104' if focus_pair is not None else 'A102'
+    tag='A105' if staged else ('A104' if focus_pair is not None else 'A102')
     (out/(tag+'_REPORT.json')).write_text(raw+'\n')
     print(tag+'_REPORT',raw,flush=True)
     assert gates['immutable']
