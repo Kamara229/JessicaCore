@@ -14,7 +14,7 @@ from .native_text_bridge import TextRuntime
 from .native_experiment_parallel import ordered
 
 def fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
-                 fast,out,workers,base_ce,base_m,reserve,*,warm,early,experimental,role,first_layer=7):
+                 fast,out,workers,base_ce,base_m,reserve,*,warm,early,experimental,role,first_layer=7,compensated=False):
     start=time.perf_counter()
     weights=np.asarray([s[3] for s in samples]);anchor=base_m>0
     before=pair_rank(base_ce,base_m,pairs,weights)
@@ -41,7 +41,7 @@ def fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
     dg,gg,guards,grad,state=joint_gradients(plans,recipe,warm,copy,ps,ss,local,boundary,native,reserve[mask],first_layer=first_layer,independent_roles=roles,pair_margin_objective=True)
     grad['seconds']=time.perf_counter()-t
     print('A101_GRADIENT',grad,flush=True)
-    jobs=physical_candidates(plans,out,dg,gg,guards,state);del boundary,native,dg,gg,guards,state
+    jobs=physical_candidates(plans,out,dg,gg,guards,state,compensated=compensated);del boundary,native,dg,gg,guards,state
     print('A101_PROPOSALS',len(jobs),flush=True)
     def evaluate(item,full):
         label,candidate,details=item
@@ -64,14 +64,14 @@ def fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
         if not lost and not fail and improved(q,before) and rank_key(q)<rank_key(best):
             best=q;best_plans=v[2][1];selected=v[1];final_m=m;final_ce=c
     candidate=list(best_plans)
-    tag='A101'
+    tag='A102' if compensated else 'A101'
     for i,name in ((0,tag+'_BANK.c3pk'),(2,tag+'_GT.bin'),(5,tag+'_NRA_GRAPH.bin')):
         dest=out/name;shutil.copyfile(candidate[i],dest)
         assert sha(dest)==sha(candidate[i]) and dest.stat().st_size==plans[i].stat().st_size
         candidate[i]=dest
     for _,trial,_ in jobs:
         for i in (0,2,5):trial[i].unlink(missing_ok=True)
-    fit={'before':before,'after':best,'selected':selected,'gradient':grad,
+    fit={'compensated':compensated,'before':before,'after':best,'selected':selected,'gradient':grad,
          'boundary_cache':meta,'proposals':rows,'screen_prefixes':len(ps),
          'full_samples':len(samples),'full_candidates':len(shortlist),
          'selected_update':next((row['physical_update'] for row in rows if row['label']==selected),None),
