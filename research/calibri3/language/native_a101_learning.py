@@ -99,6 +99,38 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
     reserve=np.where(anchor,np.maximum(reserve,np.maximum(np.minimum(v*.5,.02),np.minimum(floor,v))),0.)
     assert not (anchor&(v<reserve)).any()
     early=build_routes(out,True,training_fast=True,early_cache=True)
+    if os.environ.get('C3_A103_DIAGNOSTIC')=='1':
+        from .native_a103_layer_sensitivity import diagnose
+        from .native_a103_pair_focus import from_a914
+        from .native_a65_nra_boundary import capture
+        from .native_a912_query_proposals import load_role
+        selected=sorted(set(int(j) for j in pairs.ravel()))
+        chosen=sorted({samples[j][0] for j in selected})
+        remap={i:j for j,i in enumerate(chosen)}
+        sample_map={i:j for j,i in enumerate(selected)}
+        ps=[prefixes[i] for i in chosen]
+        ss=[(remap[samples[j][0]],*samples[j][1:]) for j in selected]
+        local=np.asarray([[sample_map[int(j)] for j in pair] for pair in pairs])
+        boundary,_,meta=capture(plans,recipe,tokenizer,head,copy,ps,fast,early,out)
+        native=extract(rt(normal,role),'a103_role_reference',ps,tokenizer,recipe,head,'context_scores',copy)
+        roles,_=load_role(role)
+        layer_report=diagnose(plans,recipe,warm,copy,ps,ss,local,boundary,native,roles)
+        for row in layer_report['rows']:
+            row['sample_index']=selected[row['sample_index']]
+            row['prefix_index']=chosen[row['prefix_index']]
+            assert abs(row['native_margin']-float(v[row['sample_index']]))<1e-9
+        focus_report=from_a914(diagnosis)
+        assert layer_report['wrong_tokens']==focus_report['wrong_tokens']==31
+        assert layer_report['failed_pairs']==focus_report['failed_pairs']==20
+        assert {row['sample_index'] for row in layer_report['rows']}=={j for row in focus_report['ranked'] for j in row['wrong_indices']}
+        assert all(sha(path)==digest for path,digest in immutable.items())
+        result=dict(stage='A10.3',parent_run=46509263403,role_run=46547581249,
+                    role_sha=sha(role),focus=focus_report,sensitivity=layer_report,
+                    boundary_cache=meta,immutable=True,candidate_accepted=False)
+        raw=json.dumps(result,allow_nan=False)
+        (out/'A103_REPORT.json').write_text(raw+'\n')
+        print('A103_REPORT',raw,flush=True)
+        return
     plain=build_routes(out,False,independent_roles=True)
     candidate,fit,expected_ce,expected_m=fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
         fast,out,min(4,capacity()),c,v,reserve,warm=warm,early=early,experimental=experimental,role=role,compensated=True)
