@@ -46,7 +46,7 @@ def build_tail(plans,recipe,warm,copy):
     late.base=base
     return layers,ContextualLate(late,warm,C3P4Readout(copy.read_bytes()),shared=True)
 
-def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False,pair_margin_objective=False,frozen_independent_roles=False,focus_pair=None):
+def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False,pair_margin_objective=False,frozen_independent_roles=False,focus_pair=None,global_ce_guard=False):
     assert role_contrast is None or independent_roles is None
     assert not learn_queries or independent_roles is not None
     assert not frozen_independent_roles or (independent_roles is not None and not learn_queries)
@@ -99,6 +99,7 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
     fragile=sorted(np.where(anchor)[0],key=lambda j:float(native_m[j]-reserve[j]))[:16]
     fragile=set(fragile);constraints=[]
     dg=[torch.zeros_like(p) for p in params];gg=[torch.zeros_like(p) for p in params]
+    cg=[torch.zeros_like(p) for p in params] if global_ce_guard else None
     by_prefix={i:[] for i in range(len(prefixes))}
     for j,(i,s,y,w) in enumerate(samples):by_prefix[i].append(j)
     assert all(by_prefix.values())
@@ -131,17 +132,24 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
             if j in fragile:
                 g=torch.autograd.grad(margin[k],params,retain_graph=True)
                 constraints.append((float(native_m[j]-reserve[j]),torch.cat([v.flatten() for v in g]).detach()))
+        if cg is not None:
+            ce_grad=torch.autograd.grad((ce*w).sum()/float(weights.sum()),params,retain_graph=True)
+            for a,b in zip(cg,ce_grad):a.add_(b)
         g=torch.autograd.grad(guard,params,retain_graph=True);d=torch.autograd.grad(loss,params)
         for a,b in zip(gg,g):a.add_(b)
         for a,b in zip(dg,d):a.add_(b)
     assert top and sign and error<.002,(error,top,sign)
     assert len(constraints)==len(fragile)
+    if cg is not None:
+        assert all(torch.isfinite(g).all() for g in cg)
+        # A nonnegative change along -grad(CE) means nonincreasing CE.
+        constraints.append((0.,-torch.cat([g.flatten() for g in cg]).detach()))
     assert all(torch.isfinite(g).all() and float(g.abs().max())>0 for g in dg)
     return dg,gg,constraints,{'native_max_abs':error,'native_top1_equal':top,'margin_sign_equal':sign,
            'fields':{f:{'coefficients':g.numel(),'max_abs_gradient':float(g.abs().max())} for f,g in zip(names,dg)},
            'objective':'focused_pair_margin' if focus_pair is not None else ('pair_margin' if pair_margin_objective else 'weighted_ce'),
            'target_pair':None if focus_pair is None else list(map(int,focus_pair)),
-           'prefixes':len(prefixes),'samples':len(samples),'focus_pairs':len(pairs),'constraints':len(constraints)}
+           'global_ce_guard':global_ce_guard,'prefixes':len(prefixes),'samples':len(samples),'focus_pairs':len(pairs),'constraints':len(constraints)}
 
 def propose(plans,out,dg,gg,constraints):
     raw=plans[5].read_bytes();size,offsets=layout(out);assert len(raw)==size
