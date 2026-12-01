@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A10.4 focused compensated semantic adaptation
+name: CALIBRI 3.0 A10.5 staged semantic adaptation
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -18,7 +18,7 @@ jobs:
       OPENBLAS_NUM_THREADS: '2'
       HF_HUB_DISABLE_TELEMETRY: '1'
       TOKENIZERS_PARALLELISM: 'false'
-      C3_A104_FOCUSED: '1'
+      C3_A105_STAGED: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,9 +28,9 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          git diff --name-only 8bd67637c76d67b028bff763652f67eb451bc6ad HEAD >/tmp/a104_scope
-          test "$(wc -l </tmp/a104_scope)" -eq 5
-          ! grep -Ev '^(research/calibri3/language/native_(a101_learning|a101_joint_fit|a65_nra_gradient|a71_joint_gradient)\.py|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/a104_scope
+          git diff --name-only 490f380f7cf54d779a11f5cb2c963d2b08af783d HEAD >/tmp/a105_scope
+          test "$(wc -l </tmp/a105_scope)" -eq 4
+          ! grep -Ev '^(research/calibri3/language/native_(a101_learning|a101_joint_fit|a105_progress_gate)\.py|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/a105_scope
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -266,19 +266,27 @@ jobs:
           run-id: 46748298829
           path: inputs/a103
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a104-focused-pair
+          run-id: 46752393229
+          path: inputs/a104
+          github-token: ${{ github.token }}
+      - name: A10.5 research progress gate self-test
+        run: python -m research.calibri3.language.native_a105_progress_gate
       - name: Verify frozen TRAIN pair diagnosis
         run: python -m research.calibri3.language.native_a103_pair_focus inputs/a914/A914_REPORT.json
-      - name: Run focused compensated adaptation with full native retention (TRAIN pair 1200/1204)
+      - name: Run staged native margin improvement with fixed retention anchor (TRAIN pair 1200/1204)
         run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --a62b inputs/a62b --a62h inputs/a62h --a62m inputs/a62m --a63 inputs/a63 --a64 inputs/a64 --a65 inputs/a65 --a71 inputs/a71 --a73 inputs/a73 --a74c inputs/a74c --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-a104-focused-pair
+          name: calibri3-a105-staged-progress
           path: |
-            results/tail/A104_REPORT.json
-            results/tail/A104_BANK.c3pk
-            results/tail/A104_GT.bin
-            results/tail/A104_NRA_GRAPH.bin
+            results/tail/A105_REPORT.json
+            results/tail/A105_BANK.c3pk
+            results/tail/A105_GT.bin
+            results/tail/A105_NRA_GRAPH.bin
             results/tail/sequential_candidate.json
             results/tail/parallel_candidate.json
           retention-days: 30
