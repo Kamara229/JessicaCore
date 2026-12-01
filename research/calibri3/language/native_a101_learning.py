@@ -98,6 +98,10 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
     anchor=v>0
     reserve=np.where(anchor,np.maximum(reserve,np.maximum(np.minimum(v*.5,.02),np.minimum(floor,v))),0.)
     assert not (anchor&(v<reserve)).any()
+    if os.environ.get('C3_A107_FACTORIAL')=='1':
+        from .native_a107_factorial import diagnose
+        diagnose(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,normal,role,out,c,v,reserve,immutable)
+        return
     early=build_routes(out,True,training_fast=True,early_cache=True)
     if os.environ.get('C3_A103_DIAGNOSTIC')=='1':
         from .native_a103_layer_sensitivity import diagnose
