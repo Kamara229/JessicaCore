@@ -14,7 +14,11 @@ from .native_text_bridge import TextRuntime
 from .native_experiment_parallel import ordered
 
 def fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
-                 fast,out,workers,base_ce,base_m,reserve,*,warm,early,experimental,role,first_layer=7,compensated=False,focus_pair=None):
+                 fast,out,workers,base_ce,base_m,reserve,*,warm,early,experimental,role,first_layer=7,compensated=False,focus_pair=None,staged=False):
+    if staged and focus_pair is None:
+        raise ValueError('staged adaptation requires a TRAIN focus pair')
+    if staged:
+        from .native_a105_progress_gate import progress_gate
     start=time.perf_counter()
     weights=np.asarray([s[3] for s in samples]);anchor=base_m>0
     before=pair_rank(base_ce,base_m,pairs,weights)
@@ -63,8 +67,14 @@ def fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
         rows.append({'label':label,'physical_update':details,'metrics':q,'lost':lost,'reserve_fail':fail})
         if local_focus is not None:
             rows[-1]['focus_gate']=exact_focus_gate(base_m[mask],m,local,reserve[mask],local_focus)
-        if not lost and not fail and improved(q,screen_before) and (local_focus is None or rows[-1]['focus_gate']['eligible']):eligible.append((rank_key(q),label,item))
+        if staged:
+            pg=progress_gate(base_m[mask],base_m[mask],m,local,reserve[mask],local_focus)
+            rows[-1]['progress_gate']=pg
+            if pg['research_step_eligible'] and q['first_correct']>=screen_before['first_correct']:
+                eligible.append(((-pg['gain'],*rank_key(q)),label,item))
+        elif not lost and not fail and improved(q,screen_before) and (local_focus is None or rows[-1]['focus_gate']['eligible']):eligible.append((rank_key(q),label,item))
     best=before;best_plans=plans;selected=None;final_m=base_m;final_ce=base_ce
+    best_gain=0.0
     shortlist=sorted(eligible,key=lambda v:v[:2])[:3]
     for v,(c,m) in zip(shortlist,ordered(lambda x:evaluate(x[2],True),shortlist,workers)):
         q=pair_rank(c,m,pairs,weights);lost=int((anchor&(m<=0)).sum());fail=int((anchor&(m<reserve)).sum())
@@ -74,17 +84,24 @@ def fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
             gate=exact_focus_gate(base_m,m,pairs,reserve,focus_pair)
             next(x for x in rows if x['label']==v[1])['full_focus_gate']=gate
             focus_ok=gate['eligible']
-        if not lost and not fail and focus_ok and improved(q,before) and rank_key(q)<rank_key(best):
+        if staged:
+            pg=progress_gate(base_m,base_m,m,pairs,reserve,focus_pair)
+            next(x for x in rows if x['label']==v[1])['full_progress_gate']=pg
+            choose=pg['research_step_eligible'] and q['first_correct']>=before['first_correct'] and (pg['gain']>best_gain or (pg['gain']==best_gain and rank_key(q)<rank_key(best)))
+            if choose:best_gain=pg['gain']
+        else:
+            choose=not lost and not fail and focus_ok and improved(q,before) and rank_key(q)<rank_key(best)
+        if choose:
             best=q;best_plans=v[2][1];selected=v[1];final_m=m;final_ce=c
     candidate=list(best_plans)
-    tag='A104' if focus_pair is not None else ('A102' if compensated else 'A101')
+    tag='A105' if staged else ('A104' if focus_pair is not None else ('A102' if compensated else 'A101'))
     for i,name in ((0,tag+'_BANK.c3pk'),(2,tag+'_GT.bin'),(5,tag+'_NRA_GRAPH.bin')):
         dest=out/name;shutil.copyfile(candidate[i],dest)
         assert sha(dest)==sha(candidate[i]) and dest.stat().st_size==plans[i].stat().st_size
         candidate[i]=dest
     for _,trial,_ in jobs:
         for i in (0,2,5):trial[i].unlink(missing_ok=True)
-    fit={'compensated':compensated,'target_pair':None if focus_pair is None else list(map(int,focus_pair)),'before':before,'after':best,'selected':selected,'gradient':grad,
+    fit={'staged_research_only':staged,'selected_margin_gain':best_gain if staged else None,'compensated':compensated,'target_pair':None if focus_pair is None else list(map(int,focus_pair)),'before':before,'after':best,'selected':selected,'gradient':grad,
          'boundary_cache':meta,'proposals':rows,'screen_prefixes':len(ps),
          'full_samples':len(samples),'full_candidates':len(shortlist),
          'selected_update':next((row['physical_update'] for row in rows if row['label']==selected),None),
