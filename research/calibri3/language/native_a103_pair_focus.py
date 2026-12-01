@@ -100,7 +100,37 @@ def from_a914(report, target_margin=0.15):
                 candidate_accepted=False)
 
 
+def self_test():
+    pairs = [[0, 1], [2, 3], [4, 5]]
+    before = np.array([.5, -.2, -.8, -.9, .7, .6, .3])
+    reserve = np.array([.02, 0, 0, 0, .02, .02, .02])
+    ranked = pair_deficits(before, pairs)
+    assert [r["indices"] for r in ranked] == pairs[:2]
+    assert np.array_equal(focused_margin_weights(before, pairs, pairs[0]),
+                          [0, 1, 0, 0, 0, 0, 0])
+    assert np.array_equal(focused_margin_weights(before, pairs, pairs[1]),
+                          [0, 0, .5, .5, 0, 0, 0])
+    after = before.copy()
+    after[1] = -.01
+    assert not exact_focus_gate(before, after, pairs, reserve, pairs[0])["eligible"]
+    after[1] = .15
+    assert exact_focus_gate(before, after, pairs, reserve, pairs[0])["eligible"]
+    after[6] = .01
+    assert exact_focus_gate(before, after, pairs, reserve, pairs[0])["reserve_fail"] == 1
+    assert not exact_focus_gate(before, after, pairs, reserve, pairs[0])["eligible"]
+    after[6] = -1
+    assert exact_focus_gate(before, after, pairs, reserve, pairs[0])["lost"] == 1
+    try:
+        pair_deficits(before, [[0, 1], [1, 2]])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("duplicate token index accepted")
+    print("A103_PAIR_FOCUS_SELF_TEST_OK", flush=True)
+
+
 def main():
+    self_test()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     parser.add_argument("--out", type=Path)
