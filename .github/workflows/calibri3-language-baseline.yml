@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A10.6 CE-guarded semantic adaptation
+name: CALIBRI 3.0 A10.7 exact factorial component diagnosis
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -18,7 +18,7 @@ jobs:
       OPENBLAS_NUM_THREADS: '2'
       HF_HUB_DISABLE_TELEMETRY: '1'
       TOKENIZERS_PARALLELISM: 'false'
-      C3_A106_CE_GUARD: '1'
+      C3_A107_FACTORIAL: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,9 +28,9 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          git diff --name-only 051cf85c1a3848c0f6aa15becfcf3d722069d6a6 HEAD >/tmp/a106_scope
-          test "$(wc -l </tmp/a106_scope)" -eq 5
-          ! grep -Ev '^(research/calibri3/language/native_(a101_learning|a101_joint_fit|a65_nra_gradient|a71_joint_gradient)\.py|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/a106_scope
+          git diff --name-only 41e6e91e1e65c56ce3324648f86e82a17dda29e1 HEAD >/tmp/a107_scope
+          test "$(wc -l </tmp/a107_scope)" -eq 3
+          ! grep -Ev '^(research/calibri3/language/native_(a101_learning|a107_factorial)\.py|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/a107_scope
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -272,22 +272,30 @@ jobs:
           run-id: 46752393229
           path: inputs/a104
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a105-staged-progress
+          run-id: 46757944997
+          path: inputs/a105
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a106-ce-guarded
+          run-id: 46762200121
+          path: inputs/a106
+          github-token: ${{ github.token }}
+      - name: A10.7 factorial self-test
+        run: python -m research.calibri3.language.native_a107_factorial
       - name: A10.5 research progress gate self-test
         run: python -m research.calibri3.language.native_a105_progress_gate
       - name: Verify frozen TRAIN pair diagnosis
         run: python -m research.calibri3.language.native_a103_pair_focus inputs/a914/A914_REPORT.json
-      - name: Run A10.6 CE-guarded native margin improvement with fixed retention anchor (TRAIN pair 1200/1204)
+      - name: Run A10.7 exact native factorial of rejected A10.5 deltas (TRAIN only)
         run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --a62b inputs/a62b --a62h inputs/a62h --a62m inputs/a62m --a63 inputs/a63 --a64 inputs/a64 --a65 inputs/a65 --a71 inputs/a71 --a73 inputs/a73 --a74c inputs/a74c --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-a106-ce-guarded
-          path: |
-            results/tail/A106_REPORT.json
-            results/tail/A106_BANK.c3pk
-            results/tail/A106_GT.bin
-            results/tail/A106_NRA_GRAPH.bin
-            results/tail/sequential_candidate.json
-            results/tail/parallel_candidate.json
+          name: calibri3-a107-factorial-diagnosis
+          path: results/tail/A107_REPORT.json
           retention-days: 30
           if-no-files-found: error
