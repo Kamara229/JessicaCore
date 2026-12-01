@@ -136,7 +136,8 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
         print('A103_REPORT',raw,flush=True)
         return
     focus_pair=None
-    ce_guard=os.environ.get('C3_A106_CE_GUARD')=='1'
+    core_only=os.environ.get('C3_A108_CORE_ONLY')=='1'
+    ce_guard=core_only or os.environ.get('C3_A106_CE_GUARD')=='1'
     staged=ce_guard or os.environ.get('C3_A105_STAGED')=='1'
     if staged or os.environ.get('C3_A104_FOCUSED')=='1':
         from .native_a103_pair_focus import pair_deficits,exact_focus_gate
@@ -157,8 +158,13 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
             assert prior104['paired_train']['before']==pair_rank(c,v,pairs,weights)
             assert prior104['native_train']['correct_before']==int(anchor.sum())
     plain=build_routes(out,False,independent_roles=True)
-    candidate,fit,expected_ce,expected_m=fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
-        fast,out,min(4,capacity()),c,v,reserve,warm=warm,early=early,experimental=experimental,role=role,compensated=True,focus_pair=focus_pair,staged=staged,global_ce_guard=ce_guard)
+    if core_only:
+        from .native_a108_core_fit import fit_core
+        candidate,fit,expected_ce,expected_m=fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
+            fast,out,min(4,capacity()),c,v,reserve,warm=warm,early=early,experimental=experimental,role=role,focus_pair=focus_pair)
+    else:
+        candidate,fit,expected_ce,expected_m=fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
+            fast,out,min(4,capacity()),c,v,reserve,warm=warm,early=early,experimental=experimental,role=role,compensated=True,focus_pair=focus_pair,staged=staged,global_ce_guard=ce_guard)
     def crt(exe):return TextRuntime(exe,candidate,out,{'C3_A910_ROLE_PLAN':str(role)})
     nc,nm=train_values(crt(normal),'a101_final',prefixes,samples,tokenizer,recipe,head,copy)
     assert np.array_equal(nc,expected_ce) and np.array_equal(nm,expected_m)
@@ -179,7 +185,7 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
     bpp=8*(sum(p.stat().st_size for p in candidate)+sum(p.stat().st_size for p in (head,copy,recipe,tokenizer,normal,role)))/denom
     splits=tuple(before[modes[0]])
     changed=[i for i in range(len(plans)) if sha(candidate[i])!=sha(plans[i])]
-    gates=dict(physical_change=changed==[0,2,5],global_ce=b['global_ce']<a['global_ce']-1e-7,
+    gates=dict(physical_change=changed==([0] if core_only else [0,2,5]),global_ce=b['global_ce']<a['global_ce']-1e-7,
         pair_accuracy_gain=b['both_correct']>a['both_correct'] or b['first_correct']>a['first_correct'],
         pair_nonregression=b['both_correct']>=a['both_correct'] and b['first_correct']>=a['first_correct'],
         token_retention=not bool((anchor&(nm<reserve)).any()),legacy_floor=not bool((anchor&(nm<floor)).any()),
@@ -196,16 +202,16 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
     if staged:
         progress=progress_gate(v,v,nm,pairs,reserve,focus_pair)
         gates['staged_margin_progress']=progress['research_step_eligible']
-    result=dict(stage='A10.6' if ce_guard else ('A10.5' if staged else ('A10.4' if focus_pair is not None else 'A10.2')),progress_gate=progress,focus_gate=focus_gate,parent_run=46509263403,role_run=46547581249,diagnosis_run=46552762594,
+    result=dict(stage='A10.8' if core_only else 'A10.6' if ce_guard else ('A10.5' if staged else ('A10.4' if focus_pair is not None else 'A10.2')),progress_gate=progress,focus_gate=focus_gate,parent_run=46509263403,role_run=46547581249,diagnosis_run=46552762594,
         role_sha=sha(role),parent_plan_shas=[sha(p) for p in plans],plan_shas=[sha(p) for p in candidate],
         head_sha=sha(head),fit=fit,paired_train={'before':a,'after':b,'pairs':len(pairs)},
         native_train={'correct_before':int(anchor.sum()),'correct_after':int((nm>0).sum()),'lost':int((anchor&(nm<=0)).sum()),'reserve_fail':int((anchor&(nm<reserve)).sum())},
         before=before,after=after,missed=missed,cache=cache,bpp=bpp,gates=gates,
         research_promotion_eligible=not staged and all(gates.values()),candidate_accepted=False,
         staged_research_only=staged,
-        limitations='TRAIN-only compensated packed-group adaptation with exact native screening; matched A10.1 starting point; independent-role plan frozen; six upper layers, existing compact codes; no new holdout, J7 or CPU speed result.')
+        limitations=('Full-TRAIN core-only gradient and exact packed native evaluation; GT/NRA/role frozen; existing codes; research-only; no new holdout, J7 or CPU speed result.' if core_only else 'TRAIN-only compensated packed-group adaptation with exact native screening; matched A10.1 starting point; independent-role plan frozen; six upper layers, existing compact codes; no new holdout, J7 or CPU speed result.'))
     raw=json.dumps(result,allow_nan=False)
-    tag='A106' if ce_guard else ('A105' if staged else ('A104' if focus_pair is not None else 'A102'))
+    tag='A108' if core_only else 'A106' if ce_guard else ('A105' if staged else ('A104' if focus_pair is not None else 'A102'))
     (out/(tag+'_REPORT.json')).write_text(raw+'\n')
     print(tag+'_REPORT',raw,flush=True)
     assert gates['immutable']
