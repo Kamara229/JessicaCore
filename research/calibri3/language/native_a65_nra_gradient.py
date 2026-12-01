@@ -46,7 +46,7 @@ def build_tail(plans,recipe,warm,copy):
     late.base=base
     return layers,ContextualLate(late,warm,C3P4Readout(copy.read_bytes()),shared=True)
 
-def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False,pair_margin_objective=False,frozen_independent_roles=False):
+def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False,pair_margin_objective=False,frozen_independent_roles=False,focus_pair=None):
     assert role_contrast is None or independent_roles is None
     assert not learn_queries or independent_roles is not None
     assert not frozen_independent_roles or (independent_roles is not None and not learn_queries)
@@ -90,6 +90,11 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
         boost[a if native_ce[a]>=native_ce[b] else b]=8.
     weights=np.asarray([s[3] for s in samples]);den=float((weights*boost).sum())
     direct=pair_margin_weights(native_m,pairs) if pair_margin_objective else None
+    if focus_pair is not None:
+        if not pair_margin_objective:
+            raise ValueError('focused pair requires direct margin objective')
+        from .native_a103_pair_focus import focused_margin_weights
+        direct=focused_margin_weights(native_m,pairs,focus_pair)
     anchor=native_m>0
     fragile=sorted(np.where(anchor)[0],key=lambda j:float(native_m[j]-reserve[j]))[:16]
     fragile=set(fragile);constraints=[]
@@ -134,7 +139,8 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
     assert all(torch.isfinite(g).all() and float(g.abs().max())>0 for g in dg)
     return dg,gg,constraints,{'native_max_abs':error,'native_top1_equal':top,'margin_sign_equal':sign,
            'fields':{f:{'coefficients':g.numel(),'max_abs_gradient':float(g.abs().max())} for f,g in zip(names,dg)},
-           'objective':'pair_margin' if pair_margin_objective else 'weighted_ce',
+           'objective':'focused_pair_margin' if focus_pair is not None else ('pair_margin' if pair_margin_objective else 'weighted_ce'),
+           'target_pair':None if focus_pair is None else list(map(int,focus_pair)),
            'prefixes':len(prefixes),'samples':len(samples),'focus_pairs':len(pairs),'constraints':len(constraints)}
 
 def propose(plans,out,dg,gg,constraints):
