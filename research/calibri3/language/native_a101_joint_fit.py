@@ -14,7 +14,9 @@ from .native_text_bridge import TextRuntime
 from .native_experiment_parallel import ordered
 
 def fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
-                 fast,out,workers,base_ce,base_m,reserve,*,warm,early,experimental,role,first_layer=7,compensated=False,focus_pair=None,staged=False):
+                 fast,out,workers,base_ce,base_m,reserve,*,warm,early,experimental,role,first_layer=7,compensated=False,focus_pair=None,staged=False,global_ce_guard=False):
+    if global_ce_guard and not staged:
+        raise ValueError('CE-guarded adaptation requires staged mode')
     if staged and focus_pair is None:
         raise ValueError('staged adaptation requires a TRAIN focus pair')
     if staged:
@@ -48,7 +50,7 @@ def fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
     assert np.array_equal(c,base_ce[mask]) and np.array_equal(m,base_m[mask])
     torch.set_num_threads(workers)
     t=time.perf_counter()
-    dg,gg,guards,grad,state=joint_gradients(plans,recipe,warm,copy,ps,ss,local,boundary,native,reserve[mask],first_layer=first_layer,independent_roles=roles,pair_margin_objective=True,focus_pair=local_focus)
+    dg,gg,guards,grad,state=joint_gradients(plans,recipe,warm,copy,ps,ss,local,boundary,native,reserve[mask],first_layer=first_layer,independent_roles=roles,pair_margin_objective=True,focus_pair=local_focus,global_ce_guard=global_ce_guard)
     grad['seconds']=time.perf_counter()-t
     print('A101_GRADIENT',grad,flush=True)
     jobs=physical_candidates(plans,out,dg,gg,guards,state,compensated=compensated);del boundary,native,dg,gg,guards,state
@@ -70,7 +72,7 @@ def fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
         if staged:
             pg=progress_gate(base_m[mask],base_m[mask],m,local,reserve[mask],local_focus)
             rows[-1]['progress_gate']=pg
-            if pg['research_step_eligible'] and q['first_correct']>=screen_before['first_correct']:
+            if pg['research_step_eligible'] and q['first_correct']>=screen_before['first_correct'] and (not global_ce_guard or q['global_ce']<=screen_before['global_ce']):
                 eligible.append(((-pg['gain'],*rank_key(q)),label,item))
         elif not lost and not fail and improved(q,screen_before) and (local_focus is None or rows[-1]['focus_gate']['eligible']):eligible.append((rank_key(q),label,item))
     best=before;best_plans=plans;selected=None;final_m=base_m;final_ce=base_ce
@@ -87,21 +89,21 @@ def fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
         if staged:
             pg=progress_gate(base_m,base_m,m,pairs,reserve,focus_pair)
             next(x for x in rows if x['label']==v[1])['full_progress_gate']=pg
-            choose=pg['research_step_eligible'] and q['first_correct']>=before['first_correct'] and (pg['gain']>best_gain or (pg['gain']==best_gain and rank_key(q)<rank_key(best)))
+            choose=pg['research_step_eligible'] and q['first_correct']>=before['first_correct'] and (not global_ce_guard or q['global_ce']<=before['global_ce']) and (pg['gain']>best_gain or (pg['gain']==best_gain and rank_key(q)<rank_key(best)))
             if choose:best_gain=pg['gain']
         else:
             choose=not lost and not fail and focus_ok and improved(q,before) and rank_key(q)<rank_key(best)
         if choose:
             best=q;best_plans=v[2][1];selected=v[1];final_m=m;final_ce=c
     candidate=list(best_plans)
-    tag='A105' if staged else ('A104' if focus_pair is not None else ('A102' if compensated else 'A101'))
+    tag='A106' if global_ce_guard else ('A105' if staged else ('A104' if focus_pair is not None else ('A102' if compensated else 'A101')))
     for i,name in ((0,tag+'_BANK.c3pk'),(2,tag+'_GT.bin'),(5,tag+'_NRA_GRAPH.bin')):
         dest=out/name;shutil.copyfile(candidate[i],dest)
         assert sha(dest)==sha(candidate[i]) and dest.stat().st_size==plans[i].stat().st_size
         candidate[i]=dest
     for _,trial,_ in jobs:
         for i in (0,2,5):trial[i].unlink(missing_ok=True)
-    fit={'staged_research_only':staged,'selected_margin_gain':best_gain if staged else None,'compensated':compensated,'target_pair':None if focus_pair is None else list(map(int,focus_pair)),'before':before,'after':best,'selected':selected,'gradient':grad,
+    fit={'global_ce_guard':global_ce_guard,'staged_research_only':staged,'selected_margin_gain':best_gain if staged else None,'compensated':compensated,'target_pair':None if focus_pair is None else list(map(int,focus_pair)),'before':before,'after':best,'selected':selected,'gradient':grad,
          'boundary_cache':meta,'proposals':rows,'screen_prefixes':len(ps),
          'full_samples':len(samples),'full_candidates':len(shortlist),
          'selected_update':next((row['physical_update'] for row in rows if row['label']==selected),None),
