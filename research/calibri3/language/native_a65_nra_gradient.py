@@ -46,14 +46,17 @@ def build_tail(plans,recipe,warm,copy):
     late.base=base
     return layers,ContextualLate(late,warm,C3P4Readout(copy.read_bytes()),shared=True)
 
-def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False,pair_margin_objective=False):
+def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False,pair_margin_objective=False,frozen_independent_roles=False):
     assert role_contrast is None or independent_roles is None
     assert not learn_queries or independent_roles is not None
+    assert not frozen_independent_roles or (independent_roles is not None and not learn_queries)
+    if frozen_independent_roles:
+        for p in independent_roles.parameters():p.requires_grad_(False)
     projector=Projector(plans[5]);joint=Joint(plans)
     for model in (projector,joint):
         for p in model.parameters():p.requires_grad_(False)
     params=[]
-    if independent_roles is not None:
+    if independent_roles is not None and not frozen_independent_roles:
         assert extend is None
         assert independent_roles.gain.shape==(8,) and independent_roles.query.shape==(8,32)
         params=[independent_roles.gain];names=['independent_gain']
