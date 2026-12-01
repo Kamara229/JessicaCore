@@ -55,7 +55,7 @@ def split_guard(v,grads):
     return [x.reshape_as(g) for x,g in zip(v.split([g.numel() for g in grads]),grads)]
 
 @torch.no_grad()
-def physical_candidates(plans,out,dg,gg,guards,state):
+def physical_candidates(plans,out,dg,gg,guards,state,*,compensated=False):
     """Use exact native screens as final arbiter, not an overconstrained
     first-order intersection. Rank by predicted language loss and individual
     risk; compare independently scaled continuous blocks and discrete moves."""
@@ -122,13 +122,25 @@ def physical_candidates(plans,out,dg,gg,guards,state):
                (8,.0078125,2**-20),(16,.0078125,2**-20),(8,.00390625,2**-21),
                (1,.0078125,2**-20),(4,.0078125,2**-20))
     else:pool=None
+    compensation_choices=None
+    if compensated:
+        from .native_a102_move_pool import propose_sets
+        combined=propose_sets(dg,gg,guards,state)
+        compensation_choices=[(budget,choice) for budget,choices in sorted(combined.items())
+                              for choice in choices]
+        specs=tuple((budget,.015625 if budget<=4 else .0078125,
+                     2**-18 if budget<=4 else 2**-20)
+                    for budget,_ in compensation_choices)
     for variant,(budget,nra_step,gt_step) in enumerate(specs):
         chosen=best[:budget] if variant!=5 else best[1:2] or best[:1]
         if len(layer_balanced)>1 and budget>1:
             chosen=layer_balanced[:budget]
             used={m['matrix'] for m in chosen}
             chosen.extend(m for m in best if m['matrix'] not in used and len(chosen)<budget)
-        if pool is not None:
+        if compensation_choices is not None:
+            chosen=compensation_choices[variant][1]
+            assert len({(m['matrix'],m['group']) for m in chosen})==len(chosen)
+        elif pool is not None:
             if budget not in pool:continue
             chosen=pool[budget][2 if variant>=6 else int(variant in (3,5))]
         if len(chosen)!=budget:continue
@@ -167,7 +179,7 @@ def physical_candidates(plans,out,dg,gg,guards,state):
         real=torch.from_numpy(np.concatenate(actual))
         if not bool(real[:NRA_N].any()) or not bool(real[NRA_N:].any()):continue
         if float(torch.dot(real,g))+loss_code>=0:continue
-        label=f'joint_{variant+1}_{budget}';bank=out/(label+'_BANK.c3pk')
+        label=f'{"comp" if compensated else "joint"}_{variant+1}_{budget}';bank=out/(label+'_BANK.c3pk')
         for mv in chosen:mats[mv['matrix_index']].codes.flatten()[mv['group']]=mv['new_code']
         try:
             physical=export(raw,mats,ids,bank,True)
