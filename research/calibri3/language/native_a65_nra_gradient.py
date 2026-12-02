@@ -46,7 +46,7 @@ def build_tail(plans,recipe,warm,copy):
     late.base=base
     return layers,ContextualLate(late,warm,C3P4Readout(copy.read_bytes()),shared=True)
 
-def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False,pair_margin_objective=False,frozen_independent_roles=False,focus_pair=None,global_ce_guard=False,batch_prefixes=2,skip_protected_grad=False):
+def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False,pair_margin_objective=False,frozen_independent_roles=False,focus_pair=None,global_ce_guard=False,batch_prefixes=2,skip_protected_grad=False,fused_ffn=False):
     assert batch_prefixes in (2,4,8)
     assert not skip_protected_grad or global_ce_guard
     assert role_contrast is None or independent_roles is None
@@ -77,6 +77,9 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
         assert role_contrast.logits.requires_grad
         params=[role_contrast.logits];names=['role_contrast']
     layers,model=build_tail(plans,recipe,warm,copy)
+    if fused_ffn:
+        from .native_a116_fused_ffn import install
+        install(layers)
     if extend is not None:
         extra,extra_names=extend(layers,model)
         assert len(extra)==len(extra_names) and all(v.is_leaf and v.requires_grad for v in extra)
@@ -153,7 +156,7 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
            'fields':{f:{'coefficients':g.numel(),'max_abs_gradient':float(g.abs().max())} for f,g in zip(names,dg)},
            'objective':'focused_pair_margin' if focus_pair is not None else ('pair_margin' if pair_margin_objective else 'weighted_ce'),
            'target_pair':None if focus_pair is None else list(map(int,focus_pair)),
-           'global_ce_guard':global_ce_guard,'batch_prefixes':batch_prefixes,'protected_grad_computed':not skip_protected_grad,'prefixes':len(prefixes),'samples':len(samples),'focus_pairs':len(pairs),'constraints':len(constraints)}
+           'global_ce_guard':global_ce_guard,'fused_ffn':fused_ffn,'batch_prefixes':batch_prefixes,'protected_grad_computed':not skip_protected_grad,'prefixes':len(prefixes),'samples':len(samples),'focus_pairs':len(pairs),'constraints':len(constraints)}
 
 def propose(plans,out,dg,gg,constraints):
     raw=plans[5].read_bytes();size,offsets=layout(out);assert len(raw)==size
