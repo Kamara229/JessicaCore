@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A10.9 sequential core adaptation
+name: CALIBRI 3.0 A10.10 bounded sequential core chain
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -18,7 +18,7 @@ jobs:
       OPENBLAS_NUM_THREADS: '2'
       HF_HUB_DISABLE_TELEMETRY: '1'
       TOKENIZERS_PARALLELISM: 'false'
-      C3_A109_CONTINUE: '1'
+      C3_A110_CHAIN: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,9 +28,9 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          git diff --name-only 9c0b4cd83091ccc6f0f4bc9fc19067f796b87bcb HEAD >/tmp/a109_scope
-          test "$(wc -l </tmp/a109_scope)" -eq 4
-          ! grep -Ev '^(research/calibri3/language/native_(a101_learning|a108_core_fit|a109_checkpoint)\.py|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/a109_scope
+          git diff --name-only 3f132947267f11f8ce80cdfd36b67f8bdd174219 HEAD >/tmp/a110_scope
+          test "$(wc -l </tmp/a110_scope)" -eq 4
+          ! grep -Ev '^(research/calibri3/language/native_(a101_learning|a108_core_fit|a110_chain)\.py|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/a110_scope
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -296,6 +296,14 @@ jobs:
           run-id: 46773859236
           path: inputs/a108
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a109-sequential-core
+          run-id: 46795335011
+          path: inputs/a109
+          github-token: ${{ github.token }}
+      - name: A10.10 transaction guard self-test
+        run: python -m research.calibri3.language.native_a110_chain
       - name: A10.9 cumulative reserve self-test
         run: python -m research.calibri3.language.native_a109_checkpoint
       - name: A10.8 core-only compensation self-test
@@ -304,15 +312,15 @@ jobs:
         run: python -m research.calibri3.language.native_a105_progress_gate
       - name: Verify frozen TRAIN pair diagnosis
         run: python -m research.calibri3.language.native_a103_pair_focus inputs/a914/A914_REPORT.json
-      - name: Run A10.9 sequential packed update from verified A10.8
+      - name: Run A10.10 two guarded sequential transactions from verified A10.9
         run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --a62b inputs/a62b --a62h inputs/a62h --a62m inputs/a62m --a63 inputs/a63 --a64 inputs/a64 --a65 inputs/a65 --a71 inputs/a71 --a73 inputs/a73 --a74c inputs/a74c --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-a109-sequential-core
+          name: calibri3-a110-sequential-chain
           path: |
-            results/tail/A109_REPORT.json
-            results/tail/A109_BANK.c3pk
+            results/tail/A110_REPORT.json
+            results/tail/A110_BANK.c3pk
             results/tail/sequential_candidate.json
             results/tail/parallel_candidate.json
           retention-days: 30
