@@ -36,7 +36,7 @@ def self_test():
 
 def run_chain(plans,c,v,reserve,root,root_reserve,checkpoint,checkpoint_dir,immutable,
               recipe,tokenizer,head,copy,prefixes,samples,pairs,evaluation,hf,backend,warm,
-              fast,early,experimental,normal,plain,role,out,workers,denom,focus_pair,root_previous):
+              fast,early,experimental,normal,plain,role,out,workers,denom,focus_pair,root_previous,optimized=False):
     self_test()
     start=time.perf_counter()
     weights=np.asarray([s[3] for s in samples])
@@ -74,22 +74,27 @@ def run_chain(plans,c,v,reserve,root,root_reserve,checkpoint,checkpoint_dir,immu
     assert checkpoint['after']==proof['before']
     immutable[proof_path]=sha(proof_path);immutable[bank]=sha(bank)
     reserve=extend_reserve(v,nm,reserve)
+    required={k:{x['id'] for x in previous[k]+root_previous[k] if x['split'] in PROTECTED and x['exact_EOS']} for k in MODES}
+    if optimized:
+        from .native_a111_resume import resume
+        current,nc,nm,reserve,previous,required=resume(current,nc,nm,reserve,root,root_reserve,proof,previous,required,immutable,
+            recipe,tokenizer,head,copy,prefixes,samples,pairs,normal,role,out,focus_pair)
     initial_c,initial_m=nc.copy(),nm.copy()
     initial_shas=[sha(p) for p in current]
-    required={k:{x['id'] for x in previous[k]+root_previous[k] if x['split'] in PROTECTED and x['exact_EOS']} for k in MODES}
     initial_totals={k:totals(previous[k]) for k in MODES}
     rows=[];accepted=0;stop='budget'
-    dest=out/'A110_BANK.c3pk'
+    stage_tag='A111' if optimized else 'A110'
+    dest=out/(stage_tag+'_BANK.c3pk')
     def publish():
         shutil.copyfile(current[0],dest)
         assert sha(dest)==sha(current[0])
         for k in MODES:(out/(k+'_candidate.json')).write_text(json.dumps(previous[k],ensure_ascii=False,indent=2))
     publish()
     for step in (1,2):
-        tag=f'A110_{step}'
+        tag=f'{stage_tag}_{step}'
         candidate,fit,expected_c,expected_m=fit_core(current,recipe,tokenizer,head,copy,prefixes,samples,pairs,
             fast,out,workers,nc,nm,reserve,warm=warm,early=early,experimental=experimental,role=role,
-            focus_pair=focus_pair,root=root,tag=tag)
+            focus_pair=focus_pair,root=root,tag=tag,optimized=optimized)
         if fit['selected'] is None:
             rows.append(dict(step=step,committed=False,reason='no_train_candidate',fit=fit))
             stop='no_train_candidate';break
@@ -117,7 +122,7 @@ def run_chain(plans,c,v,reserve,root,root_reserve,checkpoint,checkpoint_dir,immu
         row=dict(step=step,committed=ok,fit=fit,gates=gates,before=a,after=b,progress=pg,bpp=bpp,
                  plan_shas=[sha(p) for p in candidate],generation_before=before,generation_after=after,missed=missed)
         rows.append(row)
-        print('A110_TRANSACTION',json.dumps(row,allow_nan=False),flush=True)
+        print(stage_tag+'_TRANSACTION',json.dumps(row,allow_nan=False),flush=True)
         assert gates['immutable']
         if not ok:stop='guard_rejected';break
         reserve=extend_reserve(nm,tm,reserve)
@@ -131,7 +136,7 @@ def run_chain(plans,c,v,reserve,root,root_reserve,checkpoint,checkpoint_dir,immu
     assert sha(dest)==sha(current[0])
     cumulative=progress_gate(root[2],root[2],nm,pairs,root_reserve,focus_pair)
     assert cumulative['research_step_eligible']
-    result=dict(stage='A10.10',source_run=46795335011,root_plan_shas=[sha(p) for p in root[0]],
+    result=dict(stage='A10.11' if optimized else 'A10.10',source_run=46806922943 if optimized else 46795335011,root_plan_shas=[sha(p) for p in root[0]],
         parent_plan_shas=initial_shas,plan_shas=[sha(p) for p in current],role_sha=sha(role),head_sha=sha(head),
         parent_run=46509263403,role_run=46547581249,focus_pair=list(focus_pair),
         transactions=rows,committed_transactions=accepted,stop_reason=stop,
@@ -141,12 +146,12 @@ def run_chain(plans,c,v,reserve,root,root_reserve,checkpoint,checkpoint_dir,immu
             lost=int(((initial_m>0)&(nm<=0)).sum()),reserve_fail=int(((nm>0)&(nm<reserve)).sum())),
         before=initial_totals,after={k:totals(previous[k]) for k in MODES},
         bpp=8*(sum(p.stat().st_size for p in current)+sum(p.stat().st_size for p in (head,copy,recipe,tokenizer,normal,role)))/denom,
-        elapsed_seconds=time.perf_counter()-start,immutable=True,research_checkpoint_eligible=accepted>0,
+        optimized=optimized,elapsed_seconds=time.perf_counter()-start,immutable=True,research_checkpoint_eligible=accepted>0,
         candidate_accepted=False,research_promotion_eligible=False,
         limitations='Two sequential TRAIN transactions at most; no new holdout, J7, CPU benchmark or runtime RAM result.')
     raw=json.dumps(result,allow_nan=False)
-    (out/'A110_REPORT.json').write_text(raw+'\n')
-    print('A110_REPORT',raw,flush=True)
+    (out/(stage_tag+'_REPORT.json')).write_text(raw+'\n')
+    print(stage_tag+'_REPORT',raw,flush=True)
 
 if __name__=='__main__':
     self_test()
