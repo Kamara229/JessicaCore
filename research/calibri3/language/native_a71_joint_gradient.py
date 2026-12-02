@@ -13,13 +13,14 @@ GT_INDICES=tuple(range(20486,20491))+tuple(range(20498,20503))
 NRA_N=10320
 GT_N=len(GT_INDICES)
 
-def joint_gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,first_layer=12,independent_roles=None,pair_margin_objective=False,focus_pair=None,global_ce_guard=False,batch_prefixes=2,skip_protected_grad=False,fused_ffn=False):
+def joint_gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,first_layer=12,independent_roles=None,pair_margin_objective=False,focus_pair=None,global_ce_guard=False,batch_prefixes=2,skip_protected_grad=False,fused_ffn=False,core_only_grad=False):
+    assert not core_only_grad or (first_layer==7 and independent_roles is not None and global_ce_guard and skip_protected_grad and not fused_ffn)
     assert 7<=first_layer<=12
     state={}
     def extend(layers,model):
         gt=np.frombuffer(plans[2].read_bytes()[:82016],dtype='<f4')
         assert len(gt)==20504
-        control=torch.from_numpy(gt[list(GT_INDICES)].copy()).requires_grad_(True)
+        control=torch.from_numpy(gt[list(GT_INDICES)].copy()).requires_grad_(not core_only_grad)
         # Recompute sigmoid/tanh in each forward. A single shared graph
         # created outside the minibatch loop would be freed after backward.
         for j,layer in enumerate(layers[:5]):
@@ -43,12 +44,15 @@ def joint_gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,r
             views.append(v)
         count=6*(13-first_layer)
         assert len(matrices)==len(ids)==len(layer_ids)==count and len(set(ids))==count
-        state.update(matrices=matrices,ids=ids,control=control,layer_ids=layer_ids)
-        return [control,*views],['GT_L7_L11_gate_mix',*[f'L{l}_down_{i}' for l,i in zip(layer_ids,ids)]]
-    dg,gg,guards,report=gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,extend=extend,independent_roles=independent_roles,frozen_independent_roles=independent_roles is not None,pair_margin_objective=pair_margin_objective,focus_pair=focus_pair,global_ce_guard=global_ce_guard,batch_prefixes=batch_prefixes,skip_protected_grad=skip_protected_grad,fused_ffn=fused_ffn)
-    assert len(dg)==len(gg)==len(FIELDS)+1+6*(13-first_layer)
+        state.update(matrices=matrices,ids=ids,control=control,layer_ids=layer_ids,core_gradient_offset=0 if core_only_grad else len(FIELDS)+1)
+        names=[f'L{l}_down_{i}' for l,i in zip(layer_ids,ids)]
+        if core_only_grad:
+            return views,names
+        return [control,*views],['GT_L7_L11_gate_mix',*names]
+    dg,gg,guards,report=gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,extend=extend,independent_roles=independent_roles,frozen_independent_roles=independent_roles is not None,pair_margin_objective=pair_margin_objective,focus_pair=focus_pair,global_ce_guard=global_ce_guard,batch_prefixes=batch_prefixes,skip_protected_grad=skip_protected_grad,fused_ffn=fused_ffn,core_only_grad=core_only_grad)
+    assert len(dg)==len(gg)==state['core_gradient_offset']+6*(13-first_layer)
     report.update({'joint_loss':True,'core_matrix_ids':state['ids'],'core_layers':list(range(first_layer,13)),'gt_layers':list(range(7,12)),
-                   'gt_fields':GT_N,'nra_fields':NRA_N,'dense_master':False})
+                   'gt_fields':0 if core_only_grad else GT_N,'nra_fields':0 if core_only_grad else NRA_N,'dense_master':False})
     return dg,gg,guards,report,state
 
 def split_guard(v,grads):
