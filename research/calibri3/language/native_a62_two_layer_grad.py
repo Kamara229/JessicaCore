@@ -21,7 +21,8 @@ def late_trace(layer,h,carry):
     x=rms(h,layer.norm1,layer.eps)
     a,b,c,d=[layer.attention(x,j) for j in range(4)]
     h=h+.25*((a+d)+(b+c));x=rms(h,layer.norm2,layer.eps)
-    return torch.cat((h,*[F.silu(layer.ff[3*j](x))*layer.ff[3*j+1](x) for j in range(6)],carry),-1)
+    gates=layer.fused_gate_up(x) if hasattr(layer,'fused_gate_up') else [F.silu(layer.ff[3*j](x))*layer.ff[3*j+1](x) for j in range(6)]
+    return torch.cat((h,*gates,carry),-1)
 
 def propose(plans,recipe,warm,copy,ps,ss,boundary,native,out,start_layer=10,boundary_layer=10,focus=(),selector=select_sets):
     assert 6<=boundary_layer<=start_layer<=10
