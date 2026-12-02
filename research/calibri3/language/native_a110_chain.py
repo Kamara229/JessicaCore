@@ -36,7 +36,8 @@ def self_test():
 
 def run_chain(plans,c,v,reserve,root,root_reserve,checkpoint,checkpoint_dir,immutable,
               recipe,tokenizer,head,copy,prefixes,samples,pairs,evaluation,hf,backend,warm,
-              fast,early,experimental,normal,plain,role,out,workers,denom,focus_pair,root_previous,optimized=False,parallel_eval=False,cached_eval=False):
+              fast,early,experimental,normal,plain,role,out,workers,denom,focus_pair,root_previous,optimized=False,parallel_eval=False,cached_eval=False,gradient_proof=False):
+    assert not gradient_proof or (parallel_eval and not cached_eval)
     assert not cached_eval or parallel_eval
     assert not parallel_eval or optimized
     self_test()
@@ -93,6 +94,18 @@ def run_chain(plans,c,v,reserve,root,root_reserve,checkpoint,checkpoint_dir,immu
         assert sha(current[0])=='588062724946f355a534454e3b62d2fa3ca0f55d1f03e091b4139de9e42992c9'
         from .native_a115_cached_eval import CacheSession
         cache_session=CacheSession(current,recipe,tokenizer,head,copy,role,prefixes,samples,experimental,out)
+    if gradient_proof:
+        from .native_a65_nra_boundary import capture
+        from .native_a116_gradient_proof import prove
+        boundary,reference,_=capture(current,recipe,tokenizer,head,copy,prefixes,fast,early,out)
+        del reference
+        native=extract(rt(experimental,current),'a116_reference',prefixes,tokenizer,recipe,head,'context_scores',copy)
+        from .native_a61_joint_learning import score_rows
+        pc,pm=score_rows(native,samples)
+        assert np.array_equal(pc,nc) and np.array_equal(pm,nm)
+        prove(current,recipe,warm,copy,role,prefixes,samples,pairs,boundary,native,reserve,focus_pair,workers,out)
+        assert all(sha(p)==s for p,s in immutable.items())
+        return
     initial_c,initial_m=nc.copy(),nm.copy()
     initial_shas=[sha(p) for p in current]
     initial_totals={k:totals(previous[k]) for k in MODES}
