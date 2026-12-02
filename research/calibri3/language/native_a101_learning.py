@@ -136,7 +136,8 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
         print('A103_REPORT',raw,flush=True)
         return
     focus_pair=None
-    core_only=os.environ.get('C3_A108_CORE_ONLY')=='1'
+    continued=os.environ.get('C3_A109_CONTINUE')=='1'
+    core_only=continued or os.environ.get('C3_A108_CORE_ONLY')=='1'
     ce_guard=core_only or os.environ.get('C3_A106_CE_GUARD')=='1'
     staged=ce_guard or os.environ.get('C3_A105_STAGED')=='1'
     if staged or os.environ.get('C3_A104_FOCUSED')=='1':
@@ -157,11 +158,16 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
             assert prior104['fit']['target_pair']==focus_pair and prior104['fit']['selected'] is None
             assert prior104['paired_train']['before']==pair_rank(c,v,pairs,weights)
             assert prior104['native_train']['correct_before']==int(anchor.sum())
+    root=None;checkpoint=None;checkpoint_dir=None
+    if continued:
+        from .native_a109_checkpoint import load_checkpoint
+        plans,c,v,reserve,root,checkpoint,checkpoint_dir=load_checkpoint(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,normal,role,out,c,v,reserve,focus_pair,immutable)
+        anchor=v>0
     plain=build_routes(out,False,independent_roles=True)
     if core_only:
         from .native_a108_core_fit import fit_core
         candidate,fit,expected_ce,expected_m=fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
-            fast,out,min(4,capacity()),c,v,reserve,warm=warm,early=early,experimental=experimental,role=role,focus_pair=focus_pair)
+            fast,out,min(4,capacity()),c,v,reserve,warm=warm,early=early,experimental=experimental,role=role,focus_pair=focus_pair,root=root,tag='A109' if continued else 'A108')
     else:
         candidate,fit,expected_ce,expected_m=fit_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
             fast,out,min(4,capacity()),c,v,reserve,warm=warm,early=early,experimental=experimental,role=role,compensated=True,focus_pair=focus_pair,staged=staged,global_ce_guard=ce_guard)
@@ -175,11 +181,17 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
     previous={k:json.loads((final_dir/(k+'_candidate.json')).read_text()) for k in modes}
     before={k:totals(previous[k]) for k in modes}
     assert before==final['after'] and before==report['after']
+    root_previous=previous
+    if continued:
+        assert checkpoint['before']==before
+        previous={k:json.loads((checkpoint_dir/(k+'_candidate.json')).read_text()) for k in modes}
+        before={k:totals(previous[k]) for k in modes}
+        assert before==checkpoint['after']
     assert all([x['id'] for x in previous[k]]==[x['id'] for x in evaluation] for k in modes)
     gen={k:crt(normal).generate('a101_'+k,evaluation,tokenizer,recipe,head,hf,backend,k,copy=copy) for k in modes}
     after={k:totals(gen[k][0]) for k in modes}
     for k in modes:(out/(k+'_candidate.json')).write_text(json.dumps(gen[k][0],ensure_ascii=False,indent=2))
-    required={k:{x['id'] for x in previous[k] if x['split'] in ('TRAIN','AUG','REPLAY','BIND_TRAIN') and x['exact_EOS']} for k in modes}
+    required={k:{x['id'] for x in previous[k]+root_previous[k] if x['split'] in ('TRAIN','AUG','REPLAY','BIND_TRAIN') and x['exact_EOS']} for k in modes}
     missed=retained(gen,required)
     a,b=pair_rank(c,v,pairs,weights),pair_rank(nc,nm,pairs,weights)
     bpp=8*(sum(p.stat().st_size for p in candidate)+sum(p.stat().st_size for p in (head,copy,recipe,tokenizer,normal,role)))/denom
@@ -200,9 +212,9 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
         gates['focused_pair_crossing']=focus_gate['eligible']
     progress=None
     if staged:
-        progress=progress_gate(v,v,nm,pairs,reserve,focus_pair)
+        progress=progress_gate(root[2] if continued else v,v,nm,pairs,reserve,focus_pair)
         gates['staged_margin_progress']=progress['research_step_eligible']
-    result=dict(stage='A10.8' if core_only else 'A10.6' if ce_guard else ('A10.5' if staged else ('A10.4' if focus_pair is not None else 'A10.2')),progress_gate=progress,focus_gate=focus_gate,parent_run=46509263403,role_run=46547581249,diagnosis_run=46552762594,
+    result=dict(stage='A10.9' if continued else 'A10.8' if core_only else 'A10.6' if ce_guard else ('A10.5' if staged else ('A10.4' if focus_pair is not None else 'A10.2')),progress_gate=progress,focus_gate=focus_gate,parent_run=46509263403,role_run=46547581249,diagnosis_run=46552762594,
         role_sha=sha(role),parent_plan_shas=[sha(p) for p in plans],plan_shas=[sha(p) for p in candidate],
         head_sha=sha(head),fit=fit,paired_train={'before':a,'after':b,'pairs':len(pairs)},
         native_train={'correct_before':int(anchor.sum()),'correct_after':int((nm>0).sum()),'lost':int((anchor&(nm<=0)).sum()),'reserve_fail':int((anchor&(nm<reserve)).sum())},
@@ -210,8 +222,13 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
         research_promotion_eligible=not staged and all(gates.values()),candidate_accepted=False,
         staged_research_only=staged,
         limitations=('Full-TRAIN core-only gradient and exact packed native evaluation; GT/NRA/role frozen; existing codes; research-only; no new holdout, J7 or CPU speed result.' if core_only else 'TRAIN-only compensated packed-group adaptation with exact native screening; matched A10.1 starting point; independent-role plan frozen; six upper layers, existing compact codes; no new holdout, J7 or CPU speed result.'))
+    if continued:
+        result.update(source_run=46773859236,root_plan_shas=[sha(p) for p in root[0]],root_paired_train=pair_rank(root[1],root[2],pairs,weights),
+            cumulative_progress=progress_gate(root[2],root[2],nm,pairs,reserve,focus_pair),
+            research_checkpoint_eligible=all(x for k,x in gates.items() if k not in ('pair_accuracy_gain','focused_pair_crossing')),
+            limitations='One sequential full-TRAIN packed core update from verified A10.8; cumulative reserve, GT/NRA/role frozen; no new holdout, J7 or CPU speed result.')
     raw=json.dumps(result,allow_nan=False)
-    tag='A108' if core_only else 'A106' if ce_guard else ('A105' if staged else ('A104' if focus_pair is not None else 'A102'))
+    tag='A109' if continued else 'A108' if core_only else 'A106' if ce_guard else ('A105' if staged else ('A104' if focus_pair is not None else 'A102'))
     (out/(tag+'_REPORT.json')).write_text(raw+'\n')
     print(tag+'_REPORT',raw,flush=True)
     assert gates['immutable']
