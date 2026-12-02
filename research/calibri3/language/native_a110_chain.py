@@ -36,7 +36,8 @@ def self_test():
 
 def run_chain(plans,c,v,reserve,root,root_reserve,checkpoint,checkpoint_dir,immutable,
               recipe,tokenizer,head,copy,prefixes,samples,pairs,evaluation,hf,backend,warm,
-              fast,early,experimental,normal,plain,role,out,workers,denom,focus_pair,root_previous,optimized=False,parallel_eval=False):
+              fast,early,experimental,normal,plain,role,out,workers,denom,focus_pair,root_previous,optimized=False,parallel_eval=False,cached_eval=False):
+    assert not cached_eval or parallel_eval
     assert not parallel_eval or optimized
     self_test()
     start=time.perf_counter()
@@ -84,11 +85,19 @@ def run_chain(plans,c,v,reserve,root,root_reserve,checkpoint,checkpoint_dir,immu
         source110=json.loads((out.parent.parent/'inputs'/'a110'/'A110_REPORT.json').read_text())
         current,nc,nm,reserve,previous,required=resume(current,nc,nm,reserve,root,root_reserve,source110,previous,required,immutable,
             recipe,tokenizer,head,copy,prefixes,samples,pairs,normal,role,out,focus_pair,stage='A111')
+    cache_session=None
+    if cached_eval:
+        source111=json.loads((out.parent.parent/'inputs'/'a111'/'A111_REPORT.json').read_text())
+        current,nc,nm,reserve,previous,required=resume(current,nc,nm,reserve,root,root_reserve,source111,previous,required,immutable,
+            recipe,tokenizer,head,copy,prefixes,samples,pairs,normal,role,out,focus_pair,stage='A114')
+        assert sha(current[0])=='588062724946f355a534454e3b62d2fa3ca0f55d1f03e091b4139de9e42992c9'
+        from .native_a115_cached_eval import CacheSession
+        cache_session=CacheSession(current,recipe,tokenizer,head,copy,role,prefixes,samples,experimental,out)
     initial_c,initial_m=nc.copy(),nm.copy()
     initial_shas=[sha(p) for p in current]
     initial_totals={k:totals(previous[k]) for k in MODES}
     rows=[];accepted=0;stop='budget'
-    stage_tag='A114' if parallel_eval else ('A111' if optimized else 'A110')
+    stage_tag='A115' if cached_eval else ('A114' if parallel_eval else ('A111' if optimized else 'A110'))
     dest=out/(stage_tag+'_BANK.c3pk')
     def publish():
         shutil.copyfile(current[0],dest)
@@ -99,7 +108,7 @@ def run_chain(plans,c,v,reserve,root,root_reserve,checkpoint,checkpoint_dir,immu
         tag=f'{stage_tag}_{step}'
         candidate,fit,expected_c,expected_m=fit_core(current,recipe,tokenizer,head,copy,prefixes,samples,pairs,
             fast,out,workers,nc,nm,reserve,warm=warm,early=early,experimental=experimental,role=role,
-            focus_pair=focus_pair,root=root,tag=tag,optimized=optimized,parallel_eval=parallel_eval)
+            focus_pair=focus_pair,root=root,tag=tag,optimized=optimized,parallel_eval=parallel_eval,cache_session=cache_session)
         if fit['selected'] is None:
             rows.append(dict(step=step,committed=False,reason='no_train_candidate',fit=fit))
             stop='no_train_candidate';break
@@ -139,9 +148,12 @@ def run_chain(plans,c,v,reserve,root,root_reserve,checkpoint,checkpoint_dir,immu
         if pg['target_complete']:stop='target_crossed';break
     assert all(sha(p)==s for p,s in immutable.items())
     assert sha(dest)==sha(current[0])
+    if cache_session is not None:
+        cache_session.check(current)
+        cache_session.close()
     cumulative=progress_gate(root[2],root[2],nm,pairs,root_reserve,focus_pair)
     assert cumulative['research_step_eligible']
-    result=dict(stage='A10.14' if parallel_eval else ('A10.11' if optimized else 'A10.10'),source_run=46826971894 if parallel_eval else (46806922943 if optimized else 46795335011),root_plan_shas=[sha(p) for p in root[0]],
+    result=dict(stage='A10.15' if cached_eval else ('A10.14' if parallel_eval else ('A10.11' if optimized else 'A10.10')),source_run=46859063221 if cached_eval else (46826971894 if parallel_eval else (46806922943 if optimized else 46795335011)),root_plan_shas=[sha(p) for p in root[0]],
         parent_plan_shas=initial_shas,plan_shas=[sha(p) for p in current],role_sha=sha(role),head_sha=sha(head),
         parent_run=46509263403,role_run=46547581249,focus_pair=list(focus_pair),
         transactions=rows,committed_transactions=accepted,stop_reason=stop,
@@ -151,7 +163,7 @@ def run_chain(plans,c,v,reserve,root,root_reserve,checkpoint,checkpoint_dir,immu
             lost=int(((initial_m>0)&(nm<=0)).sum()),reserve_fail=int(((nm>0)&(nm<reserve)).sum())),
         before=initial_totals,after={k:totals(previous[k]) for k in MODES},
         bpp=8*(sum(p.stat().st_size for p in current)+sum(p.stat().st_size for p in (head,copy,recipe,tokenizer,normal,role)))/denom,
-        optimized=optimized,parallel_eval=parallel_eval,elapsed_seconds=time.perf_counter()-start,immutable=True,research_checkpoint_eligible=accepted>0,
+        optimized=optimized,parallel_eval=parallel_eval,cached_eval=cached_eval,elapsed_seconds=time.perf_counter()-start,immutable=True,research_checkpoint_eligible=accepted>0,
         candidate_accepted=False,research_promotion_eligible=False,
         limitations='Two sequential TRAIN transactions at most; no new holdout, J7, CPU benchmark or runtime RAM result.')
     raw=json.dumps(result,allow_nan=False)
