@@ -75,7 +75,7 @@ def self_test():
 
 def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,workers,c,v,reserve,*,warm,early,experimental,role,focus_pair,root=None,tag='A108'):
     self_test()
-    assert tag in ('A108','A109')
+    assert tag in ('A108','A109','A110_1','A110_2')
     assert (root is None)==(tag=='A108')
     root_plans,root_c,root_v=(plans,c,v) if root is None else root
     start=time.perf_counter()
