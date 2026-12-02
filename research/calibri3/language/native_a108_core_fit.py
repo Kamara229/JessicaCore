@@ -20,7 +20,8 @@ from .native_text_bridge import TextRuntime
 
 @torch.no_grad()
 def core_pool(dg,guards,state):
-    offset=len(FIELDS)+1
+    offset=state.get('core_gradient_offset',len(FIELDS)+1)
+    assert offset in (0,len(FIELDS)+1) and len(dg)==offset+len(state['matrices'])
     split=[(s,split_guard(g,dg)) for s,g in guards]
     assert split[-1][0]==0.
     slack=[max(0.,s) for s,_ in split[:-1]]
