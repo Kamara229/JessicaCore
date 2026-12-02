@@ -27,11 +27,14 @@ def rewrite_codes(raw,moves):
     return bytes(buf)
 
 def resume(current,nc,nm,reserve,root,root_reserve,source109,previous,required,immutable,
-           recipe,tokenizer,head,copy,prefixes,samples,pairs,normal,role,out,focus_pair):
-    source=out.parent.parent/'inputs'/'a110'
-    report_path=source/'A110_REPORT.json';bank=source/'A110_BANK.c3pk'
+           recipe,tokenizer,head,copy,prefixes,samples,pairs,normal,role,out,focus_pair,stage='A110'):
+    assert stage in ('A110','A111')
+    expected_stage='A10.10' if stage=='A110' else 'A10.11'
+    expected_run=46795335011 if stage=='A110' else 46806922943
+    source=out.parent.parent/'inputs'/stage.lower()
+    report_path=source/(stage+'_REPORT.json');bank=source/(stage+'_BANK.c3pk')
     proof=json.loads(report_path.read_text())
-    assert proof['stage']=='A10.10' and proof['source_run']==46795335011
+    assert proof['stage']==expected_stage and proof['source_run']==expected_run
     assert proof['parent_run']==46509263403 and proof['role_run']==46547581249
     assert proof['role_sha']==sha(role) and proof['head_sha']==sha(head)
     assert proof['root_plan_shas']==[sha(p) for p in root[0]]
@@ -45,12 +48,12 @@ def resume(current,nc,nm,reserve,root,root_reserve,source109,previous,required,i
         assert number==row['step'] and row['committed'] and all(row['gates'].values())
         choice=next(p for p in row['fit']['proposals'] if p['label']==row['fit']['selected'])
         raw=rewrite_codes(current[0].read_bytes(),choice['moves'])
-        path=out/f'A111_replay_{number}.c3pk'
+        path=out/f'{stage}_verified_replay_{number}.c3pk'
         path.write_bytes(raw)
         trial=[path,*current[1:]]
         assert [sha(p) for p in trial]==row['plan_shas']
         tc,tm=train_values(TextRuntime(normal,trial,out,{'C3_A910_ROLE_PLAN':str(role)}),
-            f'a111_replay_{number}',prefixes,samples,tokenizer,recipe,head,copy)
+            f'{stage.lower()}_verified_replay_{number}',prefixes,samples,tokenizer,recipe,head,copy)
         assert pair_rank(nc,nm,pairs,weights)==row['before']
         assert pair_rank(tc,tm,pairs,weights)==row['after']
         assert progress_gate(root[2],nm,tm,pairs,reserve,focus_pair)==row['progress']
@@ -70,6 +73,6 @@ def resume(current,nc,nm,reserve,root,root_reserve,source109,previous,required,i
         required[mode].update(x['id'] for x in previous[mode] if x['split'] in ('TRAIN','AUG','REPLAY','BIND_TRAIN') and x['exact_EOS'])
         immutable[p]=sha(p)
     immutable[report_path]=sha(report_path);immutable[bank]=sha(bank)
-    print('A111_REPLAY_VERIFIED',proof['paired_train']['after'],flush=True)
+    print(stage+'_REPLAY_VERIFIED',proof['paired_train']['after'],flush=True)
     return [bank,*current[1:]],nc,nm,reserve,previous,required
 
