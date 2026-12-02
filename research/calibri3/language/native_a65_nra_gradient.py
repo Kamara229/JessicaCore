@@ -46,7 +46,9 @@ def build_tail(plans,recipe,warm,copy):
     late.base=base
     return layers,ContextualLate(late,warm,C3P4Readout(copy.read_bytes()),shared=True)
 
-def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False,pair_margin_objective=False,frozen_independent_roles=False,focus_pair=None,global_ce_guard=False):
+def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False,pair_margin_objective=False,frozen_independent_roles=False,focus_pair=None,global_ce_guard=False,batch_prefixes=2,skip_protected_grad=False):
+    assert batch_prefixes in (2,4,8)
+    assert not skip_protected_grad or global_ce_guard
     assert role_contrast is None or independent_roles is None
     assert not learn_queries or independent_roles is not None
     assert not frozen_independent_roles or (independent_roles is not None and not learn_queries)
@@ -104,8 +106,8 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
     for j,(i,s,y,w) in enumerate(samples):by_prefix[i].append(j)
     assert all(by_prefix.values())
     error=0.;top=True;sign=True
-    for start in range(0,len(prefixes),2):
-        ix=list(range(start,min(start+2,len(prefixes))));traces={}
+    for start in range(0,len(prefixes),batch_prefixes):
+        ix=list(range(start,min(start+batch_prefixes,len(prefixes))));traces={}
         for i in ix:
             h,carry=[torch.from_numpy(a) for a in early[i]]
             boundary,*_=joint(projector(h),h[-1],role_contrast,independent_roles=independent_roles)
@@ -135,8 +137,10 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
         if cg is not None:
             ce_grad=torch.autograd.grad((ce*w).sum()/float(weights.sum()),params,retain_graph=True)
             for a,b in zip(cg,ce_grad):a.add_(b)
-        g=torch.autograd.grad(guard,params,retain_graph=True);d=torch.autograd.grad(loss,params)
-        for a,b in zip(gg,g):a.add_(b)
+        if not skip_protected_grad:
+            g=torch.autograd.grad(guard,params,retain_graph=True)
+            for a,b in zip(gg,g):a.add_(b)
+        d=torch.autograd.grad(loss,params)
         for a,b in zip(dg,d):a.add_(b)
     assert top and sign and error<.002,(error,top,sign)
     assert len(constraints)==len(fragile)
@@ -149,7 +153,7 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
            'fields':{f:{'coefficients':g.numel(),'max_abs_gradient':float(g.abs().max())} for f,g in zip(names,dg)},
            'objective':'focused_pair_margin' if focus_pair is not None else ('pair_margin' if pair_margin_objective else 'weighted_ce'),
            'target_pair':None if focus_pair is None else list(map(int,focus_pair)),
-           'global_ce_guard':global_ce_guard,'prefixes':len(prefixes),'samples':len(samples),'focus_pairs':len(pairs),'constraints':len(constraints)}
+           'global_ce_guard':global_ce_guard,'batch_prefixes':batch_prefixes,'protected_grad_computed':not skip_protected_grad,'prefixes':len(prefixes),'samples':len(samples),'focus_pairs':len(pairs),'constraints':len(constraints)}
 
 def propose(plans,out,dg,gg,constraints):
     raw=plans[5].read_bytes();size,offsets=layout(out);assert len(raw)==size
