@@ -73,11 +73,12 @@ def self_test():
     assert feasible_sets([a],[.01])==[]
     print('A108_CORE_SELF_TEST_OK',flush=True)
 
-def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,workers,c,v,reserve,*,warm,early,experimental,role,focus_pair,root=None,tag='A108',optimized=False,parallel_eval=False):
+def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,workers,c,v,reserve,*,warm,early,experimental,role,focus_pair,root=None,tag='A108',optimized=False,parallel_eval=False,cache_session=None):
     self_test()
-    assert tag in ('A108','A109','A110_1','A110_2','A111_1','A111_2','A114_1','A114_2')
-    assert optimized==tag.startswith(('A111_','A114_'))
-    assert parallel_eval==tag.startswith('A114_')
+    assert tag in ('A108','A109','A110_1','A110_2','A111_1','A111_2','A114_1','A114_2','A115_1','A115_2')
+    assert optimized==tag.startswith(('A111_','A114_','A115_'))
+    assert parallel_eval==tag.startswith(('A114_','A115_'))
+    assert (cache_session is not None)==tag.startswith('A115_')
     assert (root is None)==(tag=='A108')
     root_plans,root_c,root_v=(plans,c,v) if root is None else root
     start=time.perf_counter()
@@ -96,9 +97,17 @@ def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,wo
     assert len(samples)==1232
     assert set(s[0] for s in samples)==set(range(len(prefixes)))
     phase_start=time.perf_counter()
-    boundary,reference,meta=capture(plans,recipe,tokenizer,head,copy,prefixes,fast,early,out)
-    del reference
-    native=extract(TextRuntime(experimental,plans,out,{'C3_A910_ROLE_PLAN':str(role)}),tag.lower()+'_reference',prefixes,tokenizer,recipe,head,'context_scores',copy)
+    if cache_session is None:
+        boundary,reference,meta=capture(plans,recipe,tokenizer,head,copy,prefixes,fast,early,out)
+        del reference
+        native=extract(TextRuntime(experimental,plans,out,{'C3_A910_ROLE_PLAN':str(role)}),tag.lower()+'_reference',prefixes,tokenizer,recipe,head,'context_scores',copy)
+    else:
+        baseline=None
+        if cache_session.meta is None:
+            baseline,reference,_=capture(plans,recipe,tokenizer,head,copy,prefixes,fast,early,out)
+            del reference
+        boundary,native,meta=cache_session.reference(plans,tag.lower(),baseline)
+        del baseline
     nc,nm=score_rows(native,samples)
     assert np.array_equal(nc,c) and np.array_equal(nm,v)
     timings={'capture_reference_seconds':time.perf_counter()-phase_start}
@@ -135,7 +144,9 @@ def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,wo
             for m in mats:m.codes.copy_(m.initial_codes)
         trial=[bank,*plans[1:]]
         pending.append((label,bank,chosen,physical,trial))
-    if parallel_eval:
+    if cache_session is not None:
+        values,layout=cache_session.evaluate([x[4] for x in pending],tag.lower())
+    elif parallel_eval:
         from .native_a114_candidate_eval import evaluate
         values,layout=evaluate([x[4] for x in pending],recipe,tokenizer,head,copy,role,prefixes,samples,experimental,out,tag.lower())
     else:
