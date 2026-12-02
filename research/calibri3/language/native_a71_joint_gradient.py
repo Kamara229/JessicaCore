@@ -13,7 +13,7 @@ GT_INDICES=tuple(range(20486,20491))+tuple(range(20498,20503))
 NRA_N=10320
 GT_N=len(GT_INDICES)
 
-def joint_gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,first_layer=12,independent_roles=None,pair_margin_objective=False,focus_pair=None,global_ce_guard=False,batch_prefixes=2,skip_protected_grad=False):
+def joint_gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,first_layer=12,independent_roles=None,pair_margin_objective=False,focus_pair=None,global_ce_guard=False,batch_prefixes=2,skip_protected_grad=False,fused_ffn=False):
     assert 7<=first_layer<=12
     state={}
     def extend(layers,model):
@@ -45,7 +45,7 @@ def joint_gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,r
         assert len(matrices)==len(ids)==len(layer_ids)==count and len(set(ids))==count
         state.update(matrices=matrices,ids=ids,control=control,layer_ids=layer_ids)
         return [control,*views],['GT_L7_L11_gate_mix',*[f'L{l}_down_{i}' for l,i in zip(layer_ids,ids)]]
-    dg,gg,guards,report=gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,extend=extend,independent_roles=independent_roles,frozen_independent_roles=independent_roles is not None,pair_margin_objective=pair_margin_objective,focus_pair=focus_pair,global_ce_guard=global_ce_guard,batch_prefixes=batch_prefixes,skip_protected_grad=skip_protected_grad)
+    dg,gg,guards,report=gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,extend=extend,independent_roles=independent_roles,frozen_independent_roles=independent_roles is not None,pair_margin_objective=pair_margin_objective,focus_pair=focus_pair,global_ce_guard=global_ce_guard,batch_prefixes=batch_prefixes,skip_protected_grad=skip_protected_grad,fused_ffn=fused_ffn)
     assert len(dg)==len(gg)==len(FIELDS)+1+6*(13-first_layer)
     report.update({'joint_loss':True,'core_matrix_ids':state['ids'],'core_layers':list(range(first_layer,13)),'gt_layers':list(range(7,12)),
                    'gt_fields':GT_N,'nra_fields':NRA_N,'dense_master':False})
