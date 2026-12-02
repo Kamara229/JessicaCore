@@ -17,11 +17,12 @@ def route_bytes(routes,shift=0):
     assert shift==0 or 2<=shift<=6
     return (struct.pack('<4sII',b'C3R1',11,32) if shift==0 else struct.pack('<4sBBBBI',b'C3R2',11,shift,0,0,32))+p
 
-def build_routes(out,cached,training_fast=False,early_cache=False,trace_capture=False,role_contrast=False,independent_roles=False):
+def build_routes(out,cached,training_fast=False,early_cache=False,trace_capture=False,role_contrast=False,independent_roles=False,early_role_proof=False):
+    assert not early_role_proof or (early_cache and cached and training_fast and independent_roles and not trace_capture)
     assert not (role_contrast and independent_roles)
     assert not early_cache or cached
     assert not trace_capture or (cached and not early_cache)
-    assert not ((role_contrast or independent_roles) and (early_cache or trace_capture)), 'A9 uses full native route, not a bypassed boundary'
+    assert not ((role_contrast or independent_roles) and (early_cache or trace_capture)) or early_role_proof, 'A9 uses full native route, except isolated A112 parity proof'
     sources=SOURCES+('native_a9_role_contrast.c',) if role_contrast else SOURCES
     if independent_roles:sources+=('native_a910_independent_roles.c',)
     root=Path(__file__).resolve().parent
