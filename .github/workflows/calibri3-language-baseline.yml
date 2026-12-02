@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A10.13 exact parallel candidate evaluation proof
+name: CALIBRI 3.0 A10.14 guarded parallel candidate training
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -18,7 +18,7 @@ jobs:
       OPENBLAS_NUM_THREADS: '2'
       HF_HUB_DISABLE_TELEMETRY: '1'
       TOKENIZERS_PARALLELISM: 'false'
-      C3_A113_PARALLEL_PROOF: '1'
+      C3_A114_PARALLEL_EVAL: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,9 +28,9 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          git diff --name-only ac20c28c858bae0c55f7de643820d51d8407eadb HEAD >/tmp/a113_scope
-          test "$(wc -l </tmp/a113_scope)" -eq 3
-          ! grep -Ev '^(research/calibri3/language/native_(a101_learning|a113_parallel_proof)\.py|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/a113_scope
+          git diff --name-only 18baec8ce95b6d722d40a4d2974f1155a5d2a8a1 HEAD >/tmp/a114_scope
+          test "$(wc -l </tmp/a114_scope)" -eq 6
+          ! grep -Ev '^(research/calibri3/language/native_(a101_learning|a108_core_fit|a110_chain|a111_resume|a114_candidate_eval)\.py|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/a114_scope
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -308,6 +308,18 @@ jobs:
           run-id: 46806922943
           path: inputs/a110
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a111-optimized-chain
+          run-id: 46826971894
+          path: inputs/a111
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a113-parallel-proof
+          run-id: 46854673727
+          path: inputs/a113
+          github-token: ${{ github.token }}
       - name: A10.12 cache scope self-test
         run: python -m research.calibri3.language.native_a112_cache_scope
       - name: A10.10 transaction guard self-test
@@ -320,12 +332,16 @@ jobs:
         run: python -m research.calibri3.language.native_a105_progress_gate
       - name: Verify frozen TRAIN pair diagnosis
         run: python -m research.calibri3.language.native_a103_pair_focus inputs/a914/A914_REPORT.json
-      - name: Run A10.13 exact serial versus parallel evaluation on full TRAIN
+      - name: Run A10.14 two guarded transactions with parallel full TRAIN candidate evaluation
         run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --a62b inputs/a62b --a62h inputs/a62h --a62m inputs/a62m --a63 inputs/a63 --a64 inputs/a64 --a65 inputs/a65 --a71 inputs/a71 --a73 inputs/a73 --a74c inputs/a74c --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-a113-parallel-proof
-          path: results/tail/A113_REPORT.json
+          name: calibri3-a114-parallel-chain
+          path: |
+            results/tail/A114_REPORT.json
+            results/tail/A114_BANK.c3pk
+            results/tail/sequential_candidate.json
+            results/tail/parallel_candidate.json
           retention-days: 30
           if-no-files-found: error
