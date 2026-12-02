@@ -62,7 +62,10 @@ class TailLayer(nn.Module):
     def forward(self,h,carry):
         x=rms(h,self.norm1,self.eps);a,b,c,d=[self.attention(x,j) for j in range(4)]
         h=h+.25*((a+d)+(b+c));x=rms(h,self.norm2,self.eps)
-        a,b,c,d,e,f=[self.ff[3*j+2](F.silu(self.ff[3*j](x))*self.ff[3*j+1](x)) for j in range(6)]
+        if hasattr(self,'fused_gate_up'):
+            a,b,c,d,e,f=[self.ff[3*j+2](v) for j,v in enumerate(self.fused_gate_up(x))]
+        else:
+            a,b,c,d,e,f=[self.ff[3*j+2](F.silu(self.ff[3*j](x))*self.ff[3*j+1](x)) for j in range(6)]
         h=h+(((.25*(a+f)+.25*b)+.125*c)+.0625*(d+e))
         if self.has_donor:
             h=h+.5*F.linear(F.linear(F.layer_norm(h,(320,)),self.donor_down).tanh(),self.donor_up)
