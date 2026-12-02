@@ -46,7 +46,8 @@ def build_tail(plans,recipe,warm,copy):
     late.base=base
     return layers,ContextualLate(late,warm,C3P4Readout(copy.read_bytes()),shared=True)
 
-def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False,pair_margin_objective=False,frozen_independent_roles=False,focus_pair=None,global_ce_guard=False,batch_prefixes=2,skip_protected_grad=False,fused_ffn=False):
+def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve,*,extend=None,role_contrast=None,independent_roles=None,learn_queries=False,pair_margin_objective=False,frozen_independent_roles=False,focus_pair=None,global_ce_guard=False,batch_prefixes=2,skip_protected_grad=False,fused_ffn=False,core_only_grad=False):
+    assert not core_only_grad or (frozen_independent_roles and extend is not None and global_ce_guard and skip_protected_grad and role_contrast is None and not fused_ffn)
     assert batch_prefixes in (2,4,8)
     assert not skip_protected_grad or global_ce_guard
     assert role_contrast is None or independent_roles is None
@@ -58,7 +59,9 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
     for model in (projector,joint):
         for p in model.parameters():p.requires_grad_(False)
     params=[]
-    if independent_roles is not None and not frozen_independent_roles:
+    if core_only_grad:
+        names=[]
+    elif independent_roles is not None and not frozen_independent_roles:
         assert extend is None
         assert independent_roles.gain.shape==(8,) and independent_roles.query.shape==(8,32)
         params=[independent_roles.gain];names=['independent_gain']
@@ -156,7 +159,7 @@ def gradients(plans,recipe,warm,copy,prefixes,samples,pairs,early,native,reserve
            'fields':{f:{'coefficients':g.numel(),'max_abs_gradient':float(g.abs().max())} for f,g in zip(names,dg)},
            'objective':'focused_pair_margin' if focus_pair is not None else ('pair_margin' if pair_margin_objective else 'weighted_ce'),
            'target_pair':None if focus_pair is None else list(map(int,focus_pair)),
-           'global_ce_guard':global_ce_guard,'fused_ffn':fused_ffn,'batch_prefixes':batch_prefixes,'protected_grad_computed':not skip_protected_grad,'prefixes':len(prefixes),'samples':len(samples),'focus_pairs':len(pairs),'constraints':len(constraints)}
+           'global_ce_guard':global_ce_guard,'fused_ffn':fused_ffn,'core_only_grad':core_only_grad,'batch_prefixes':batch_prefixes,'protected_grad_computed':not skip_protected_grad,'prefixes':len(prefixes),'samples':len(samples),'focus_pairs':len(pairs),'constraints':len(constraints)}
 
 def propose(plans,out,dg,gg,constraints):
     raw=plans[5].read_bytes();size,offsets=layout(out);assert len(raw)==size
