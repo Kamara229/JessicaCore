@@ -28,9 +28,8 @@ def rewrite_codes(raw,moves):
 
 def resume(current,nc,nm,reserve,root,root_reserve,source109,previous,required,immutable,
            recipe,tokenizer,head,copy,prefixes,samples,pairs,normal,role,out,focus_pair,stage='A110'):
-    assert stage in ('A110','A111')
-    expected_stage='A10.10' if stage=='A110' else 'A10.11'
-    expected_run=46795335011 if stage=='A110' else 46806922943
+    stages={'A110':('A10.10',46795335011),'A111':('A10.11',46806922943),'A114':('A10.14',46826971894)}
+    expected_stage,expected_run=stages[stage]
     source=out.parent.parent/'inputs'/stage.lower()
     report_path=source/(stage+'_REPORT.json');bank=source/(stage+'_BANK.c3pk')
     proof=json.loads(report_path.read_text())
