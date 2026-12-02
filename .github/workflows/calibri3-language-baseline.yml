@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A10.16 paired full TRAIN gradient proof
+name: CALIBRI 3.0 A10.17 paired core-only gradient proof
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -18,7 +18,7 @@ jobs:
       OPENBLAS_NUM_THREADS: '2'
       HF_HUB_DISABLE_TELEMETRY: '1'
       TOKENIZERS_PARALLELISM: 'false'
-      C3_A116_GRADIENT_PROOF: '1'
+      C3_A117_CORE_GRADIENT_PROOF: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,9 +28,9 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          git diff --name-only 4a6af1440c7db5132f633684f3addc499f1ae496 HEAD >/tmp/a116_scope
-          test "$(wc -l </tmp/a116_scope)" -eq 9
-          ! grep -Ev '^(research/calibri3/language/native_(a101_learning|a110_chain|a116_fused_ffn|a116_gradient_proof|tail_layer|a62_two_layer_grad|a65_nra_gradient|a71_joint_gradient)\.py|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/a116_scope
+          git diff --name-only d6d5755c85f63c5398ae54b3ecde8b7dae43d37e HEAD >/tmp/a117_scope
+          test "$(wc -l </tmp/a117_scope)" -eq 7
+          ! grep -Ev '^(research/calibri3/language/native_(a101_learning|a108_core_fit|a110_chain|a117_core_gradient_proof|a65_nra_gradient|a71_joint_gradient)\.py|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/a117_scope
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -344,14 +344,12 @@ jobs:
         run: python -m research.calibri3.language.native_a105_progress_gate
       - name: Verify frozen TRAIN pair diagnosis
         run: python -m research.calibri3.language.native_a103_pair_focus inputs/a914/A914_REPORT.json
-      - name: A10.16 synthetic forward and backward parity
-        run: python -m research.calibri3.language.native_a116_fused_ffn
-      - name: Run A10.16 same runner paired full TRAIN gradient proof
+      - name: Run A10.17 same runner paired core-only gradient proof
         run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --a62b inputs/a62b --a62h inputs/a62h --a62m inputs/a62m --a63 inputs/a63 --a64 inputs/a64 --a65 inputs/a65 --a71 inputs/a71 --a73 inputs/a73 --a74c inputs/a74c --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-a116-gradient-proof
-          path: results/tail/A116_REPORT.json
+          name: calibri3-a117-core-gradient-proof
+          path: results/tail/A117_REPORT.json
           retention-days: 30
           if-no-files-found: error
