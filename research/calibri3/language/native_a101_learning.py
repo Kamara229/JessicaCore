@@ -136,7 +136,8 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
         print('A103_REPORT',raw,flush=True)
         return
     focus_pair=None
-    chain=os.environ.get('C3_A110_CHAIN')=='1'
+    optimized=os.environ.get('C3_A111_OPTIMIZED')=='1'
+    chain=optimized or os.environ.get('C3_A110_CHAIN')=='1'
     continued=chain or os.environ.get('C3_A109_CONTINUE')=='1'
     core_only=continued or os.environ.get('C3_A108_CORE_ONLY')=='1'
     ce_guard=core_only or os.environ.get('C3_A106_CE_GUARD')=='1'
@@ -172,7 +173,7 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
         assert {k:totals(x) for k,x in root_previous.items()}==final['after']==report['after']
         run_chain(plans,c,v,reserve,root,root_reserve,checkpoint,checkpoint_dir,immutable,
             recipe,tokenizer,head,copy,prefixes,samples,pairs,evaluation,hf,backend,warm,
-            fast,early,experimental,normal,plain,role,out,min(4,capacity()),denom,focus_pair,root_previous)
+            fast,early,experimental,normal,plain,role,out,min(4,capacity()),denom,focus_pair,root_previous,optimized=optimized)
         return
     if core_only:
         from .native_a108_core_fit import fit_core
