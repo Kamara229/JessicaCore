@@ -73,9 +73,10 @@ def self_test():
     assert feasible_sets([a],[.01])==[]
     print('A108_CORE_SELF_TEST_OK',flush=True)
 
-def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,workers,c,v,reserve,*,warm,early,experimental,role,focus_pair,root=None,tag='A108'):
+def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,workers,c,v,reserve,*,warm,early,experimental,role,focus_pair,root=None,tag='A108',optimized=False):
     self_test()
-    assert tag in ('A108','A109','A110_1','A110_2')
+    assert tag in ('A108','A109','A110_1','A110_2','A111_1','A111_2')
+    assert optimized==tag.startswith('A111_')
     assert (root is None)==(tag=='A108')
     root_plans,root_c,root_v=(plans,c,v) if root is None else root
     start=time.perf_counter()
@@ -93,21 +94,28 @@ def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,wo
     frozen={p:sha(p) for p in (*root_plans,*plans,head,copy,recipe,tokenizer,role,proof_path)}
     assert len(samples)==1232
     assert set(s[0] for s in samples)==set(range(len(prefixes)))
+    phase_start=time.perf_counter()
     boundary,reference,meta=capture(plans,recipe,tokenizer,head,copy,prefixes,fast,early,out)
     del reference
     native=extract(TextRuntime(experimental,plans,out,{'C3_A910_ROLE_PLAN':str(role)}),tag.lower()+'_reference',prefixes,tokenizer,recipe,head,'context_scores',copy)
     nc,nm=score_rows(native,samples)
     assert np.array_equal(nc,c) and np.array_equal(nm,v)
+    timings={'capture_reference_seconds':time.perf_counter()-phase_start}
+    phase_start=time.perf_counter()
     roles,_=load_role(role)
     torch.set_num_threads(workers)
     dg,gg,guards,grad,state=joint_gradients(plans,recipe,warm,copy,prefixes,samples,pairs,boundary,native,reserve,
-        first_layer=7,independent_roles=roles,pair_margin_objective=True,focus_pair=focus_pair,global_ce_guard=True)
+        first_layer=7,independent_roles=roles,pair_margin_objective=True,focus_pair=focus_pair,global_ce_guard=True,batch_prefixes=4 if optimized else 2,skip_protected_grad=optimized)
+    timings['gradient_seconds']=time.perf_counter()-phase_start
+    phase_start=time.perf_counter()
     del boundary,native,gg
     assert grad['samples']==len(samples)
     print(tag+'_FULL_GRADIENT',grad,flush=True)
     pool,slack=core_pool(dg,guards,state)
     choices=feasible_sets(pool,slack)
     del dg,guards
+    timings['search_seconds']=time.perf_counter()-phase_start
+    phase_start=time.perf_counter()
     raw=plans[0].read_bytes();mats=state['matrices'];ids=state['ids']
     rows=[];best_gain=0.;best=before;best_c=c;best_m=v;selected=None
     dest=out/(tag+'_BANK.c3pk')
@@ -137,9 +145,10 @@ def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,wo
             shutil.copyfile(bank,dest)
             assert sha(bank)==sha(dest)
         bank.unlink()
+    timings['native_candidates_seconds']=time.perf_counter()-phase_start
     assert all(sha(p)==s for p,s in frozen.items())
     candidate=[dest,*plans[1:]]
-    fit=dict(mode='full_train_core_only',root_plan_shas=[sha(p) for p in root_plans],diagnosis_run=46767350736,global_ce_guard=True,staged_research_only=True,
+    fit=dict(mode='full_train_core_only',optimized=optimized,phase_seconds=timings,root_plan_shas=[sha(p) for p in root_plans],diagnosis_run=46767350736,global_ce_guard=True,staged_research_only=True,
         target_pair=list(focus_pair),selected=selected,selected_margin_gain=best_gain,before=before,after=best,
         gradient=grad,boundary_cache=meta,pool_size=len(pool),full_samples=len(samples),full_candidates=len(choices),
         proposals=rows,fit_seconds=time.perf_counter()-start)
