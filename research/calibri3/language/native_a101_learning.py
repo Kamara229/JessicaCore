@@ -136,8 +136,10 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
         print('A103_REPORT',raw,flush=True)
         return
     focus_pair=None
+    gradient_proof=os.environ.get('C3_A116_GRADIENT_PROOF')=='1'
     cached_eval=os.environ.get('C3_A115_CACHED_EVAL')=='1'
-    parallel_eval=cached_eval or os.environ.get('C3_A114_PARALLEL_EVAL')=='1'
+    assert not (gradient_proof and cached_eval)
+    parallel_eval=gradient_proof or cached_eval or os.environ.get('C3_A114_PARALLEL_EVAL')=='1'
     optimized=parallel_eval or os.environ.get('C3_A111_OPTIMIZED')=='1'
     chain=optimized or os.environ.get('C3_A110_CHAIN')=='1'
     parallel_proof=os.environ.get('C3_A113_PARALLEL_PROOF')=='1'
@@ -189,7 +191,7 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
         assert {k:totals(x) for k,x in root_previous.items()}==final['after']==report['after']
         run_chain(plans,c,v,reserve,root,root_reserve,checkpoint,checkpoint_dir,immutable,
             recipe,tokenizer,head,copy,prefixes,samples,pairs,evaluation,hf,backend,warm,
-            fast,early,experimental,normal,plain,role,out,min(4,capacity()),denom,focus_pair,root_previous,optimized=optimized,parallel_eval=parallel_eval,cached_eval=cached_eval)
+            fast,early,experimental,normal,plain,role,out,min(4,capacity()),denom,focus_pair,root_previous,optimized=optimized,parallel_eval=parallel_eval,cached_eval=cached_eval,gradient_proof=gradient_proof)
         return
     if core_only:
         from .native_a108_core_fit import fit_core
