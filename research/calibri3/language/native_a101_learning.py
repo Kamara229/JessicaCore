@@ -138,7 +138,9 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
     focus_pair=None
     optimized=os.environ.get('C3_A111_OPTIMIZED')=='1'
     chain=optimized or os.environ.get('C3_A110_CHAIN')=='1'
-    continued=chain or os.environ.get('C3_A109_CONTINUE')=='1'
+    cache_proof=os.environ.get('C3_A112_CACHE_PROOF')=='1'
+    assert not (cache_proof and chain)
+    continued=cache_proof or chain or os.environ.get('C3_A109_CONTINUE')=='1'
     core_only=continued or os.environ.get('C3_A108_CORE_ONLY')=='1'
     ce_guard=core_only or os.environ.get('C3_A106_CE_GUARD')=='1'
     staged=ce_guard or os.environ.get('C3_A105_STAGED')=='1'
@@ -166,6 +168,13 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
         from .native_a109_checkpoint import load_checkpoint
         plans,c,v,reserve,root,checkpoint,checkpoint_dir=load_checkpoint(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,normal,role,out,c,v,reserve,focus_pair,immutable)
         anchor=v>0
+    if cache_proof:
+        from .native_a112_cache_proof import prove
+        # Root and A10.8 are immutable, already verified physical banks.
+        assert len(prefixes)==846 and len(samples)==1232
+        prove(root[0],plans,recipe,tokenizer,head,copy,role,prefixes,out,experimental)
+        assert all(sha(p)==digest for p,digest in immutable.items())
+        return
     plain=build_routes(out,False,independent_roles=True)
     if chain:
         from .native_a110_chain import run_chain
