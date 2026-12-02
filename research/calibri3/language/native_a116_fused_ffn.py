@@ -21,6 +21,30 @@ def fused_projection(weights):
 def separate_projection(weights,x):
     return tuple(F.silu(F.linear(x,weights[2*j]))*F.linear(x,weights[2*j+1]) for j in range(6))
 
+def install(layers):
+    """Attach fused frozen projections to the six differentiable tail layers."""
+    from .native_adaptive_codes import decode
+    assert len(layers)==6
+    for layer in layers:
+        assert len(layer.ff)==18
+        modules=[layer.ff[3*j+k] for j in range(6) for k in (0,1)]
+        assert all(not p.requires_grad for m in modules for p in m.parameters())
+        with torch.no_grad():
+            weights=[decode(m).detach() for m in modules]
+        layer.fused_gate_up=fused_projection(weights)
+        # Reuse the fused storage instead of retaining the separate decoded
+        # copies attached by build_tail. These modules are no longer called
+        # on the fused path; an unexpected call fails closed.
+        def disabled(x):
+            raise RuntimeError('separate gate/up called with A116 fusion enabled')
+        for m in modules:
+            m.forward=disabled
+
+def gate_up(layer,x):
+    if hasattr(layer,'fused_gate_up'):
+        return layer.fused_gate_up(x)
+    return tuple(F.silu(layer.ff[3*j](x))*layer.ff[3*j+1](x) for j in range(6))
+
 def self_test():
     # Deterministic isolated algebra/gradient proof; full real TRAIN
     # native parity and exact candidate guards are still mandatory.
