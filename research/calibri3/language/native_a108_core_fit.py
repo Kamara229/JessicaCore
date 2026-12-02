@@ -73,8 +73,11 @@ def self_test():
     assert feasible_sets([a],[.01])==[]
     print('A108_CORE_SELF_TEST_OK',flush=True)
 
-def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,workers,c,v,reserve,*,warm,early,experimental,role,focus_pair):
+def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,workers,c,v,reserve,*,warm,early,experimental,role,focus_pair,root=None,tag='A108'):
     self_test()
+    assert tag in ('A108','A109')
+    assert (root is None)==(tag=='A108')
+    root_plans,root_c,root_v=(plans,c,v) if root is None else root
     start=time.perf_counter()
     weights=np.asarray([s[3] for s in samples])
     before=pair_rank(c,v,pairs,weights)
@@ -82,17 +85,17 @@ def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,wo
     proof=json.loads(proof_path.read_text())
     assert proof['stage']=='A10.7' and proof['immutable'] and not proof['candidate_accepted']
     assert proof['parent_run']==46509263403 and proof['role_run']==46547581249
-    assert proof['role_sha']==sha(role) and proof['parent_plan_shas']==[sha(p) for p in plans]
-    assert proof['target']==list(focus_pair)==[1200,1204] and proof['rows'][0]['metrics']==before
-    assert proof['rows'][0]['target_margins']==v[focus_pair].tolist()
+    assert proof['role_sha']==sha(role) and proof['parent_plan_shas']==[sha(p) for p in root_plans]
+    assert proof['target']==list(focus_pair)==[1200,1204] and proof['rows'][0]['metrics']==pair_rank(root_c,root_v,pairs,weights)
+    assert proof['rows'][0]['target_margins']==root_v[focus_pair].tolist()
     assert len(proof['rows'])==8 and all(x['global_ce_delta']>0 for x in proof['rows'][1:])
     assert proof['factorial_ce']['core']>.99*proof['rows'][7]['global_ce_delta']
-    frozen={p:sha(p) for p in (*plans,head,copy,recipe,tokenizer,role,proof_path)}
+    frozen={p:sha(p) for p in (*root_plans,*plans,head,copy,recipe,tokenizer,role,proof_path)}
     assert len(samples)==1232
     assert set(s[0] for s in samples)==set(range(len(prefixes)))
     boundary,reference,meta=capture(plans,recipe,tokenizer,head,copy,prefixes,fast,early,out)
     del reference
-    native=extract(TextRuntime(experimental,plans,out,{'C3_A910_ROLE_PLAN':str(role)}),'a108_reference',prefixes,tokenizer,recipe,head,'context_scores',copy)
+    native=extract(TextRuntime(experimental,plans,out,{'C3_A910_ROLE_PLAN':str(role)}),tag.lower()+'_reference',prefixes,tokenizer,recipe,head,'context_scores',copy)
     nc,nm=score_rows(native,samples)
     assert np.array_equal(nc,c) and np.array_equal(nm,v)
     roles,_=load_role(role)
@@ -101,13 +104,13 @@ def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,wo
         first_layer=7,independent_roles=roles,pair_margin_objective=True,focus_pair=focus_pair,global_ce_guard=True)
     del boundary,native,gg
     assert grad['samples']==len(samples)
-    print('A108_FULL_GRADIENT',grad,flush=True)
+    print(tag+'_FULL_GRADIENT',grad,flush=True)
     pool,slack=core_pool(dg,guards,state)
     choices=feasible_sets(pool,slack)
     del dg,guards
     raw=plans[0].read_bytes();mats=state['matrices'];ids=state['ids']
     rows=[];best_gain=0.;best=before;best_c=c;best_m=v;selected=None
-    dest=out/'A108_BANK.c3pk'
+    dest=out/(tag+'_BANK.c3pk')
     shutil.copyfile(plans[0],dest)
     for i,chosen in enumerate(choices):
         label=f'core_{i+1}_{len(chosen)}'
@@ -122,13 +125,13 @@ def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,wo
             for m in mats:m.codes.copy_(m.initial_codes)
         trial=[bank,*plans[1:]]
         nc,nm=train_values(TextRuntime(experimental,trial,out,{'C3_A910_ROLE_PLAN':str(role)}),
-            'a108_'+label,prefixes,samples,tokenizer,recipe,head,copy)
+            tag.lower()+'_'+label,prefixes,samples,tokenizer,recipe,head,copy)
         q=pair_rank(nc,nm,pairs,weights)
-        pg=progress_gate(v,v,nm,pairs,reserve,focus_pair)
+        pg=progress_gate(root_v,v,nm,pairs,reserve,focus_pair)
         row=dict(label=label,moves=chosen,physical=physical,metrics=q,progress_gate=pg,
                  predicted_ce_delta=sum(r['guard_cost'] for r in chosen))
         rows.append(row)
-        print('A108_EXACT',json.dumps(row,allow_nan=False),flush=True)
+        print(tag+'_EXACT',json.dumps(row,allow_nan=False),flush=True)
         if pg['research_step_eligible'] and q['first_correct']>=before['first_correct'] and q['global_ce']<before['global_ce']-1e-7 and pg['gain']>best_gain:
             best_gain=pg['gain'];best=q;best_c=nc;best_m=nm;selected=label
             shutil.copyfile(bank,dest)
@@ -136,7 +139,7 @@ def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,wo
         bank.unlink()
     assert all(sha(p)==s for p,s in frozen.items())
     candidate=[dest,*plans[1:]]
-    fit=dict(mode='full_train_core_only',diagnosis_run=46767350736,global_ce_guard=True,staged_research_only=True,
+    fit=dict(mode='full_train_core_only',root_plan_shas=[sha(p) for p in root_plans],diagnosis_run=46767350736,global_ce_guard=True,staged_research_only=True,
         target_pair=list(focus_pair),selected=selected,selected_margin_gain=best_gain,before=before,after=best,
         gradient=grad,boundary_cache=meta,pool_size=len(pool),full_samples=len(samples),full_candidates=len(choices),
         proposals=rows,fit_seconds=time.perf_counter()-start)
