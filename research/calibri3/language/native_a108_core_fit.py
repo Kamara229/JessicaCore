@@ -73,10 +73,11 @@ def self_test():
     assert feasible_sets([a],[.01])==[]
     print('A108_CORE_SELF_TEST_OK',flush=True)
 
-def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,workers,c,v,reserve,*,warm,early,experimental,role,focus_pair,root=None,tag='A108',optimized=False):
+def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,workers,c,v,reserve,*,warm,early,experimental,role,focus_pair,root=None,tag='A108',optimized=False,parallel_eval=False):
     self_test()
-    assert tag in ('A108','A109','A110_1','A110_2','A111_1','A111_2')
-    assert optimized==tag.startswith('A111_')
+    assert tag in ('A108','A109','A110_1','A110_2','A111_1','A111_2','A114_1','A114_2')
+    assert optimized==tag.startswith(('A111_','A114_'))
+    assert parallel_eval==tag.startswith('A114_')
     assert (root is None)==(tag=='A108')
     root_plans,root_c,root_v=(plans,c,v) if root is None else root
     start=time.perf_counter()
@@ -120,6 +121,7 @@ def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,wo
     rows=[];best_gain=0.;best=before;best_c=c;best_m=v;selected=None
     dest=out/(tag+'_BANK.c3pk')
     shutil.copyfile(plans[0],dest)
+    pending=[]
     for i,chosen in enumerate(choices):
         label=f'core_{i+1}_{len(chosen)}'
         bank=out/(label+'_BANK.c3pk')
@@ -132,8 +134,15 @@ def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,wo
         finally:
             for m in mats:m.codes.copy_(m.initial_codes)
         trial=[bank,*plans[1:]]
-        nc,nm=train_values(TextRuntime(experimental,trial,out,{'C3_A910_ROLE_PLAN':str(role)}),
-            tag.lower()+'_'+label,prefixes,samples,tokenizer,recipe,head,copy)
+        pending.append((label,bank,chosen,physical,trial))
+    if parallel_eval:
+        from .native_a114_candidate_eval import evaluate
+        values,layout=evaluate([x[4] for x in pending],recipe,tokenizer,head,copy,role,prefixes,samples,experimental,out,tag.lower())
+    else:
+        layout=None
+        values=[train_values(TextRuntime(experimental,trial,out,{'C3_A910_ROLE_PLAN':str(role)}),
+            tag.lower()+'_'+label,prefixes,samples,tokenizer,recipe,head,copy) for label,bank,chosen,physical,trial in pending]
+    for (label,bank,chosen,physical,trial),(nc,nm) in zip(pending,values):
         q=pair_rank(nc,nm,pairs,weights)
         pg=progress_gate(root_v,v,nm,pairs,reserve,focus_pair)
         row=dict(label=label,moves=chosen,physical=physical,metrics=q,progress_gate=pg,
@@ -148,7 +157,7 @@ def fit_core(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,fast,out,wo
     timings['native_candidates_seconds']=time.perf_counter()-phase_start
     assert all(sha(p)==s for p,s in frozen.items())
     candidate=[dest,*plans[1:]]
-    fit=dict(mode='full_train_core_only',optimized=optimized,phase_seconds=timings,root_plan_shas=[sha(p) for p in root_plans],diagnosis_run=46767350736,global_ce_guard=True,staged_research_only=True,
+    fit=dict(mode='full_train_core_only',optimized=optimized,parallel_eval_layout=layout,phase_seconds=timings,root_plan_shas=[sha(p) for p in root_plans],diagnosis_run=46767350736,global_ce_guard=True,staged_research_only=True,
         target_pair=list(focus_pair),selected=selected,selected_margin_gain=best_gain,before=before,after=best,
         gradient=grad,boundary_cache=meta,pool_size=len(pool),full_samples=len(samples),full_candidates=len(choices),
         proposals=rows,fit_seconds=time.perf_counter()-start)
