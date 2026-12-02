@@ -35,13 +35,13 @@ def masked_digest(raw,spans):
     h.update(raw[cursor:])
     return h.digest()
 
-def scope_key(exe,plans,recipe,tokenizer,head,copy,prefixes):
+def scope_key(exe,plans,recipe,tokenizer,head,copy,role,prefixes):
     """Training cache key; conservatively bind every other input in full."""
     assert len(plans)==8
     raw=plans[0].read_bytes();core=plans[1].read_bytes()
     h=hashlib.sha256(b'C3-A112-EARLY-SCOPE-v1\0')
     h.update(masked_digest(raw,upper_code_spans(raw,core)))
-    for p in (exe,*plans[1:],recipe,tokenizer,head,copy):
+    for p in (exe,*plans[1:],recipe,tokenizer,head,copy,role):
         h.update(hashlib.sha256(p.read_bytes()).digest())
     h.update(struct.pack('<I',len(prefixes)))
     for ids in prefixes:
