@@ -1,4 +1,4 @@
-name: CALIBRI 3.0 A10.11 optimized core chain
+name: CALIBRI 3.0 A10.12 exact native cache replay proof
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -18,7 +18,7 @@ jobs:
       OPENBLAS_NUM_THREADS: '2'
       HF_HUB_DISABLE_TELEMETRY: '1'
       TOKENIZERS_PARALLELISM: 'false'
-      C3_A111_OPTIMIZED: '1'
+      C3_A112_CACHE_PROOF: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,9 +28,9 @@ jobs:
       - name: Strict research scope
         run: |
           git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
-          git diff --name-only a22e92f6c4e9534b70b377202fec35dba76ff38d HEAD >/tmp/a111_scope
-          test "$(wc -l </tmp/a111_scope)" -eq 7
-          ! grep -Ev '^(research/calibri3/language/native_(a101_learning|a108_core_fit|a110_chain|a111_resume|a65_nra_gradient|a71_joint_gradient)\.py|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/a111_scope
+          git diff --name-only c1f1d95359a39e5499f1246246436fe22adb710f HEAD >/tmp/a112_scope
+          test "$(wc -l </tmp/a112_scope)" -eq 5
+          ! grep -Ev '^(research/calibri3/language/native_(a101_learning|route_audit|a112_cache_scope|a112_cache_proof)\.py|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/a112_scope
           ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
           python3 -m compileall -q research/calibri3/language
       - uses: actions/setup-python@v4
@@ -308,6 +308,8 @@ jobs:
           run-id: 46806922943
           path: inputs/a110
           github-token: ${{ github.token }}
+      - name: A10.12 cache scope self-test
+        run: python -m research.calibri3.language.native_a112_cache_scope
       - name: A10.10 transaction guard self-test
         run: python -m research.calibri3.language.native_a110_chain
       - name: A10.9 cumulative reserve self-test
@@ -318,16 +320,12 @@ jobs:
         run: python -m research.calibri3.language.native_a105_progress_gate
       - name: Verify frozen TRAIN pair diagnosis
         run: python -m research.calibri3.language.native_a103_pair_focus inputs/a914/A914_REPORT.json
-      - name: Run A10.11 two optimized guarded transactions from verified A10.10
+      - name: Run A10.12 exact native cache replay parity on full TRAIN
         run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --a62b inputs/a62b --a62h inputs/a62h --a62m inputs/a62m --a63 inputs/a63 --a64 inputs/a64 --a65 inputs/a65 --a71 inputs/a71 --a73 inputs/a73 --a74c inputs/a74c --out results/tail
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: calibri3-a111-optimized-chain
-          path: |
-            results/tail/A111_REPORT.json
-            results/tail/A111_BANK.c3pk
-            results/tail/sequential_candidate.json
-            results/tail/parallel_candidate.json
+          name: calibri3-a112-cache-proof
+          path: results/tail/A112_REPORT.json
           retention-days: 30
           if-no-files-found: error
