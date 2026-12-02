@@ -138,7 +138,9 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
     focus_pair=None
     optimized=os.environ.get('C3_A111_OPTIMIZED')=='1'
     chain=optimized or os.environ.get('C3_A110_CHAIN')=='1'
-    cache_proof=os.environ.get('C3_A112_CACHE_PROOF')=='1'
+    parallel_proof=os.environ.get('C3_A113_PARALLEL_PROOF')=='1'
+    assert not (parallel_proof and os.environ.get('C3_A112_CACHE_PROOF')=='1')
+    cache_proof=parallel_proof or os.environ.get('C3_A112_CACHE_PROOF')=='1'
     assert not (cache_proof and chain)
     continued=cache_proof or chain or os.environ.get('C3_A109_CONTINUE')=='1'
     core_only=continued or os.environ.get('C3_A108_CORE_ONLY')=='1'
@@ -169,7 +171,10 @@ def run_a101(plans,recipe,tokenizer,head,copy,prefixes,samples,evaluation,hf,bac
         plans,c,v,reserve,root,checkpoint,checkpoint_dir=load_checkpoint(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,normal,role,out,c,v,reserve,focus_pair,immutable)
         anchor=v>0
     if cache_proof:
-        from .native_a112_cache_proof import prove
+        if parallel_proof:
+            from .native_a113_parallel_proof import prove
+        else:
+            from .native_a112_cache_proof import prove
         # Root and A10.8 are immutable, already verified physical banks.
         assert len(prefixes)==846 and len(samples)==1232
         prove(root[0],plans,recipe,tokenizer,head,copy,role,prefixes,out,experimental)
