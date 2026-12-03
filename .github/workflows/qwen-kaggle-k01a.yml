@@ -1,4 +1,4 @@
-name: QWEN K01B Kaggle GPU notebook probe
+name: QWEN K01C Kaggle L4 and network probe
 on:
   push:
     branches:
@@ -61,14 +61,14 @@ jobs:
               sys.exit("KAGGLE_USERNAME_NOT_RESOLVED")
           owner = m.group(1)
           print("::add-mask::" + owner)
-          slug = "qwen-k01b-resources-" + os.environ["GITHUB_RUN_ID"]
+          slug = "qwen-k01c-resources-" + os.environ["GITHUB_RUN_ID"]
           handle = owner + "/" + slug
-          title = "Qwen K01B Resources " + os.environ["GITHUB_RUN_ID"]
+          title = "Qwen K01C Resources " + os.environ["GITHUB_RUN_ID"]
           root = Path(tempfile.mkdtemp())
           probe = r'''
           import json, os, shutil, subprocess
           from pathlib import Path
-          report = {"experiment": "QWEN-K01A", "cuda_ok": False}
+          report = {"experiment": "QWEN-K01C", "cuda_ok": False}
           def memory_file(path):
               try:
                   value = Path(path).read_text().strip()
@@ -116,6 +116,26 @@ jobs:
               report["tmp_write_ok"] = True
           except Exception as e:
               report["tmp_write_error_type"] = type(e).__name__
+          import socket, urllib.request, urllib.error
+          report["network"] = {}
+          for host in ("huggingface.co", "github.com", "pypi.org"):
+              check = {}
+              try:
+                  socket.getaddrinfo(host, 443)
+                  check["dns_ok"] = True
+              except Exception as e:
+                  check["dns_error"] = type(e).__name__
+              try:
+                  with urllib.request.urlopen("https://" + host + "/", timeout=8) as response:
+                      check["https_status"] = response.status
+              except urllib.error.HTTPError as e:
+                  check["https_status"] = e.code
+              except Exception as e:
+                  check["https_error"] = type(e).__name__
+                  reason = getattr(e, "reason", None)
+                  check["reason_type"] = type(reason).__name__ if reason is not None else None
+              report["network"][host] = check
+          report["gpu_device_nodes"] = sorted(p.name for p in Path("/dev").glob("nvidia*"))
           try:
               from huggingface_hub import HfApi
               info = HfApi().model_info("unsloth/Qwen3.8-Flash-Next-GGUF", files_metadata=True, timeout=30)
@@ -125,7 +145,7 @@ jobs:
               report["iq1_s_bytes"] = sum(x["bytes"] for x in files) if files and all(isinstance(x["bytes"],int) for x in files) else None
           except Exception as e:
               report["hf_error_type"] = type(e).__name__
-          out = Path("/kaggle/working/qwen_k01a.json")
+          out = Path("/kaggle/working/qwen_k01c.json")
           out.write_text(json.dumps(report, indent=2))
           print(json.dumps(report))
           '''
@@ -133,10 +153,10 @@ jobs:
           (root / "probe.ipynb").write_text(json.dumps(notebook))
           meta = {"id": handle, "title": title, "code_file": "probe.ipynb",
                   "language": "python", "kernel_type": "notebook", "is_private": True,
-                  "enable_gpu": True, "enable_internet": True, "machine_shape": "NvidiaTeslaT4", "accelerator": "NvidiaTeslaT4",
+                  "enable_gpu": True, "enable_internet": True, "machine_shape": "NvidiaL4", "docker_image_pinning_type": "latest",
                   "dataset_sources": [], "competition_sources": [], "kernel_sources": [], "model_sources": []}
           (root / "kernel-metadata.json").write_text(json.dumps(meta))
-          r = cli(["kernels", "push", "-p", str(root), "--accelerator", "NvidiaTeslaT4", "--timeout", "600"], 120)
+          r = cli(["kernels", "push", "-p", str(root), "--accelerator", "NvidiaL4", "--timeout", "600"], 120)
           if r.returncode:
               fail("PUSH", r)
           print("KAGGLE_PUSH_ACCEPTED", flush=True)
@@ -145,7 +165,7 @@ jobs:
           rmeta = cli(["kernels", "pull", handle, "-p", str(pulled), "-m"], 60)
           if rmeta.returncode == 0 and (pulled / "kernel-metadata.json").exists():
               persisted = json.loads((pulled / "kernel-metadata.json").read_text())
-              print("KAGGLE_PERSISTED_SETTINGS=" + json.dumps({k: persisted.get(k) for k in ("enable_gpu", "enable_internet", "machine_shape", "accelerator", "accelerators", "kernel_type", "is_private")}))
+              print("KAGGLE_PERSISTED_SETTINGS=" + json.dumps({k: persisted.get(k) for k in ("enable_gpu", "enable_internet", "machine_shape", "docker_image_pinning_type", "kernel_type", "is_private")}))
           else:
               print("KAGGLE_METADATA_PULL_UNAVAILABLE", rmeta.returncode)
           for attempt in range(32):
@@ -161,17 +181,17 @@ jobs:
                   r = cli(["kernels", "output", handle, "-p", str(output)], 90)
                   if r.returncode:
                       fail("OUTPUT", r)
-                  files = list(output.rglob("qwen_k01a.json"))
+                  files = list(output.rglob("qwen_k01c.json"))
                   if len(files) != 1:
                       sys.exit("REPORT_MISSING_OR_AMBIGUOUS")
                   report = json.loads(files[0].read_text())
-                  if report.get("experiment") != "QWEN-K01A":
+                  if report.get("experiment") != "QWEN-K01C":
                       sys.exit("REPORT_INVALID")
                   # The public CI log contains only hardware/model metadata, not credentials.
-                  print("QWEN_K01A_REPORT=" + json.dumps(report, ensure_ascii=True), flush=True)
+                  print("QWEN_K01C_REPORT=" + json.dumps(report, ensure_ascii=True), flush=True)
                   if not report.get("cuda_ok"):
                       sys.exit("CUDA_NOT_VERIFIED")
-                  print("QWEN_K01A_CUDA_VERIFIED")
+                  print("QWEN_K01C_CUDA_VERIFIED")
                   sys.exit(0)
               print("KAGGLE_STATUS_POLL", attempt + 1, flush=True)
               time.sleep(20)
