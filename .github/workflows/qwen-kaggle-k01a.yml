@@ -1,0 +1,152 @@
+name: QWEN K01A Kaggle GPU resource probe
+on:
+  push:
+    branches:
+      - research/qwen-kaggle
+    paths:
+      - .github/workflows/qwen-kaggle-k01a.yml
+permissions:
+  contents: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.repository == 'Kamara229/JessicaCore' && github.ref == 'refs/heads/research/qwen-kaggle'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install official CLI
+        run: python -m pip install --quiet 'kaggle>=2.2.4,<3' six
+      - name: Submit private diagnostic and retrieve report
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, re, subprocess, sys, tempfile, time
+          from pathlib import Path
+          if not os.environ.get("KAGGLE_API_TOKEN"):
+              sys.exit("KAGGLE_SECRET_MISSING")
+          def cli(args, timeout=60):
+              try:
+                  return subprocess.run(["kaggle", *args], text=True,
+                      capture_output=True, timeout=timeout, check=False)
+              except subprocess.TimeoutExpired:
+                  sys.exit("KAGGLE_CLI_TIMEOUT")
+          def fail(stage, r):
+              msg = r.stdout + "\n" + r.stderr
+              codes = sorted(set(re.findall(r"(?<!\d)(?:400|401|403|404|409|422|429|500|503)(?!\d)", msg)))
+              print(stage, "exit=", r.returncode, "http_codes=", ",".join(codes))
+              for label in ("quota", "authentication", "permission", "phone", "accelerator", "not found", "invalid", "forbidden"):
+                  if label in msg.lower():
+                      print("SIGNAL:", label)
+              sys.exit(1)
+          quota = cli(["quota"])
+          if quota.returncode:
+              fail("QUOTA", quota)
+          print("QUOTA_AUTH_OK", flush=True)
+          config = cli(["config", "view"])
+          if config.returncode:
+              fail("CONFIG", config)
+          m = re.search(r"(?im)^\s*(?:-\s*)?username\s*:\s*([a-z0-9][a-z0-9_-]*)\s*$", config.stdout)
+          if not m:
+              sys.exit("KAGGLE_USERNAME_NOT_RESOLVED")
+          owner = m.group(1)
+          print("::add-mask::" + owner)
+          slug = "qwen-k01a-resources-" + os.environ["GITHUB_RUN_ID"]
+          handle = owner + "/" + slug
+          title = "Qwen K01A Resources " + os.environ["GITHUB_RUN_ID"]
+          root = Path(tempfile.mkdtemp())
+          probe = r'''
+          import json, os, shutil, subprocess
+          from pathlib import Path
+          report = {"experiment": "QWEN-K01A", "cuda_ok": False}
+          def memory_file(path):
+              try:
+                  value = Path(path).read_text().strip()
+                  return int(value) if value.isdigit() else None
+              except OSError:
+                  return None
+          report["ram_total_bytes"] = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+          report["cgroup_memory_limit_bytes"] = memory_file("/sys/fs/cgroup/memory.max") or memory_file("/sys/fs/cgroup/memory/memory.limit_in_bytes")
+          report["storage"] = {}
+          for p in ("/kaggle/working", "/tmp", "/kaggle/input"):
+              if Path(p).exists():
+                  d = shutil.disk_usage(p)
+                  report["storage"][p] = {"total_bytes": d.total, "free_bytes": d.free}
+          try:
+              smi = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,memory.free,driver_version", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=30)
+              report["nvidia_smi"] = smi.stdout.strip().splitlines() if smi.returncode == 0 else []
+          except Exception as e:
+              report["smi_error_type"] = type(e).__name__
+          try:
+              import torch
+              report["torch_version"] = str(torch.__version__)
+              report["cuda_version"] = torch.version.cuda
+              report["gpu_count"] = torch.cuda.device_count()
+              report["gpus"] = []
+              for i in range(report["gpu_count"]):
+                  p = torch.cuda.get_device_properties(i)
+                  x = torch.ones((256,256), device=f"cuda:{i}", dtype=torch.float32)
+                  value = float((x @ x)[0,0].item())
+                  torch.cuda.synchronize(i)
+                  report["gpus"].append({"name": p.name, "vram_bytes": p.total_memory, "compute_capability": [p.major,p.minor], "matmul_ok": value == 256.0})
+              report["cuda_ok"] = bool(report["gpus"]) and all(g["matmul_ok"] for g in report["gpus"])
+          except Exception as e:
+              report["cuda_error_type"] = type(e).__name__
+          try:
+              from huggingface_hub import HfApi
+              info = HfApi().model_info("unsloth/Qwen3.8-Flash-Next-GGUF", files_metadata=True, timeout=30)
+              files = [{"file": x.rfilename, "bytes": x.size} for x in info.siblings if "UD-IQ1_S" in x.rfilename and x.rfilename.endswith(".gguf")]
+              report["hf_revision"] = info.sha
+              report["iq1_s_files"] = files
+              report["iq1_s_bytes"] = sum(x["bytes"] for x in files) if files and all(isinstance(x["bytes"],int) for x in files) else None
+          except Exception as e:
+              report["hf_error_type"] = type(e).__name__
+          out = Path("/kaggle/working/qwen_k01a.json")
+          out.write_text(json.dumps(report, indent=2))
+          print(json.dumps(report))
+          '''
+          (root / "probe.py").write_text(probe)
+          meta = {"id": handle, "title": title, "code_file": "probe.py",
+                  "language": "python", "kernel_type": "script", "is_private": "true",
+                  "enable_gpu": "true", "enable_internet": "true", "machine_shape": "NvidiaTeslaT4",
+                  "dataset_sources": [], "competition_sources": [], "kernel_sources": [], "model_sources": []}
+          (root / "kernel-metadata.json").write_text(json.dumps(meta))
+          r = cli(["kernels", "push", "-p", str(root), "--accelerator", "NvidiaTeslaT4", "--timeout", "600"], 120)
+          if r.returncode:
+              fail("PUSH", r)
+          print("KAGGLE_PUSH_ACCEPTED", flush=True)
+          for attempt in range(32):
+              r = cli(["kernels", "status", handle], 30)
+              if r.returncode:
+                  fail("STATUS", r)
+              state = (r.stdout + "\n" + r.stderr).lower()
+              if re.search(r"\b(?:error|failed|cancelled|canceled)\b", state):
+                  sys.exit("KAGGLE_RUN_FAILED")
+              if re.search(r"\b(?:complete|completed)\b", state):
+                  output = root / "output"
+                  output.mkdir()
+                  r = cli(["kernels", "output", handle, "-p", str(output)], 90)
+                  if r.returncode:
+                      fail("OUTPUT", r)
+                  files = list(output.rglob("qwen_k01a.json"))
+                  if len(files) != 1:
+                      sys.exit("REPORT_MISSING_OR_AMBIGUOUS")
+                  report = json.loads(files[0].read_text())
+                  if report.get("experiment") != "QWEN-K01A":
+                      sys.exit("REPORT_INVALID")
+                  # The public CI log contains only hardware/model metadata, not credentials.
+                  print("QWEN_K01A_REPORT=" + json.dumps(report, ensure_ascii=True), flush=True)
+                  if not report.get("cuda_ok"):
+                      sys.exit("CUDA_NOT_VERIFIED")
+                  print("QWEN_K01A_CUDA_VERIFIED")
+                  sys.exit(0)
+              print("KAGGLE_STATUS_POLL", attempt + 1, flush=True)
+              time.sleep(20)
+          sys.exit("KAGGLE_PENDING_AT_POLL_LIMIT")
+          PY
