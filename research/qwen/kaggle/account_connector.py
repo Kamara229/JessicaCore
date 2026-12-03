@@ -24,18 +24,32 @@ PROFILE = Path.home() / ".kaggle-account-audit-browser"
 REPORT = Path.home() / "kaggle-account-audit-status.json"
 
 def classify(text):
-    text = " ".join(text.lower().split())
-    negative = bool(re.search(r"\b(?:not verified|unverified|verification required|verify your phone(?: number)?|verify phone(?: number)?)\b", text))
-    positive = bool(re.search(r"\b(?:phone(?: number)? (?:is )?verified|successfully verified|verified)\b", re.sub(r"\bnot verified\b", "", text)))
-    if negative and not positive:
-        return "not_verified"
-    if positive and not negative:
-        return "verified"
-    return "unknown"
+    lines = [" ".join(x.lower().split()) for x in text.splitlines() if x.strip()]
+    value = " ".join(lines)
+    if not re.search(r"\bphone verification\b", value):
+        return "unknown"
+    # Accept only explicit phone statements or isolated status labels.
+    # An unrelated "email verified" must never be treated as phone verified.
+    stripped = re.sub(r"^phone verification\s*[:\-]?\s*", "", value)
+    negative = bool(
+        re.search(r"\b(?:your )?phone(?: number)? (?:is )?(?:not verified|unverified)\b", value)
+        or re.search(r"\bverify (?:your )?phone(?: number)?\b", value)
+        or stripped in {"not verified", "unverified", "verification required"}
+        or any(x in {"not verified", "unverified", "verification required"} for x in lines)
+    )
+    positive = bool(
+        re.search(r"\b(?:your )?phone(?: number)? (?:is |has been )?(?:successfully )?verified\b", value)
+        or stripped in {"verified", "successfully verified"}
+        or any(x in {"verified", "successfully verified"} for x in lines)
+        or bool(re.match(r"^verified\s*[;,.]", stripped))
+    )
+    if negative == positive:
+        return "unknown"
+    return "verified" if positive else "not_verified"
 
 def scan(page):
     u = urlsplit(page.url)
-    if u.scheme != "https" or u.hostname != "www.kaggle.com" or not u.path.startswith("/settings"):
+    if u.scheme != "https" or u.hostname != "www.kaggle.com" or u.path.rstrip("/") != "/settings":
         return "unknown", False
     # Limit classification to the nearest visible phone verification region.
     labels = page.get_by_text(re.compile(r"^\s*Phone Verification\s*$", re.I))
@@ -100,6 +114,10 @@ if __name__ == "__main__":
         assert classify("Phone Verification Not verified") == "not_verified"
         assert classify("Phone Verification Verified") == "verified"
         assert classify("Phone Verification") == "unknown"
+        assert classify("Phone Verification\nYour email is verified") == "unknown"
+        assert classify("Phone Verification\nYour phone number is verified") == "verified"
+        assert classify("Phone Verification\nYour phone number is not verified") == "not_verified"
+        assert classify("Email verified") == "unknown"
         assert classify("Phone Verification Verified; verify your phone number") == "unknown"
         print("STATUS_CLASSIFIER_SELF_TEST_OK")
     else:
