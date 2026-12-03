@@ -1,4 +1,4 @@
-name: QWEN K01P full model automatic GPU memory fit
+name: QWEN K01Q conflict-free automatic fit and bounded manual fallback
 on:
   push:
     branches:
@@ -14,7 +14,7 @@ jobs:
   allocate_once:
     if: github.repository == 'Kamara229/JessicaCore' && github.ref == 'refs/heads/research/qwen-kaggle' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 65
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -42,7 +42,7 @@ jobs:
           if q.returncode: sys.exit("QUOTA_API_FAILED")
           line=next((x for x in q.stdout.splitlines() if re.match(r"\s*GPU\s+",x)),"")
           fields=line.split()
-          if len(fields)<4 or not fields[2].endswith("h") or float(fields[2][:-1])<.5:
+          if len(fields)<4 or not fields[2].endswith("h") or float(fields[2][:-1])<1.25:
               sys.exit("QUOTA_GUARD")
           print("GPU_QUOTA",line.strip(),flush=True)
           c=cli("config","view")
@@ -50,7 +50,7 @@ jobs:
           if c.returncode or not m: sys.exit("ACCOUNT_UNRESOLVED")
           owner=m.group(1)
           print("::add-mask::"+owner)
-          slug="runtime-qwen-autofit-"+os.environ["GITHUB_RUN_ID"]
+          slug="runtime-qwen-fit-fix-"+os.environ["GITHUB_RUN_ID"]
           handle=owner+"/"+slug
           print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
           api=KaggleApi()
@@ -330,56 +330,98 @@ jobs:
                           r["inference"]["downloaded_bytes"]=r["inference"].get("downloaded_bytes",0)+fp.stat().st_size
                       r["inference"]["download_seconds"]=round(time.monotonic()-start,2)
                       r["inference"]["stage"]="load"
-                      # mmap permits file-backed CPU pages to be reclaimed under RAM pressure.
-                      # Keep the large PLE embedding tensor on CPU. Fit the remaining layers
-                      # to the two devices, leaving 2 GiB margin on each. Do not set tensor-split: it prevents auto-fit.
+                      # In b12966 common/fit.cpp rejects user-supplied tensor_split,
+                      # tensor_buft_overrides and non-default n_gpu_layers.
+                      # Keep auto-fit and manual placement as mutually exclusive modes.
                       if server.name!="llama-server": raise RuntimeError("server unavailable")
-                      logpath=root/"server.log"
-                      command=[str(server),"-m",str(modeldir/first),"--load-mode","mmap","--override-tensor","per_layer_token_embd.*=CPU","--gpu-layers","auto","--fit","on","--fit-target","2048,2048","--ctx-size","256","--parallel","1","--batch-size","64","--ubatch-size","32","--threads","2","--no-warmup","--host","127.0.0.1","--port","18089"]
+                      common=[str(server),"-m",str(modeldir/first),"--load-mode","mmap","--ctx-size","256","--parallel","1","--batch-size","64","--ubatch-size","32","--threads","2","--no-warmup","--host","127.0.0.1","--port","18089"]
+                      profiles=[
+                          ("pure_autofit",["--fit","on","--fit-target","2048,2048"]),
+                          ("manual_12_gpu_layers",["--fit","off","--gpu-layers","12","--override-tensor","per_layer_token_embd.*=CPU"])
+                      ]
                       r["inference"]["load_mode"]="mmap"
-                      r["inference"]["fit_target_mib_per_gpu"]=2048
-                      r["inference"]["manual_tensor_split"]=False
-                      proc=None
-                      try:
-                          with logpath.open("wb") as log:
-                              proc=subprocess.Popen(command,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
-                              begin=time.monotonic()
-                              while time.monotonic()-begin<360:
-                                  if proc.poll() is not None: break
-                                  try:
-                                      with urllib.request.urlopen("http://127.0.0.1:18089/health",timeout=3) as response:
-                                          if response.status==200:
-                                              r["inference"]["server_ready"]=True
-                                              break
-                                  except Exception: pass
-                                  time.sleep(3)
-                              r["inference"]["load_seconds"]=round(time.monotonic()-begin,2)
-                              if r["inference"].get("server_ready"):
-                                  r["inference"]["stage"]="generate"
-                                  payload={"prompt":"Question: What is the capital of France?\nAnswer:","n_predict":12,"temperature":0,"cache_prompt":False,"stream":False}
-                                  req=urllib.request.Request("http://127.0.0.1:18089/completion",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"})
-                                  with urllib.request.urlopen(req,timeout=240) as response:
-                                      generated=json.load(response)
-                                  r["inference"]["generated_text"]=str(generated.get("content",""))[:300]
-                                  timings=generated.get("timings",{})
-                                  r["inference"]["timings"]={k:v for k,v in timings.items() if isinstance(v,(int,float))}
-                                  r["inference"]["tokens_predicted"]=generated.get("tokens_predicted",timings.get("predicted_n",0))
-                                  r["inference"]["generation_ok"]=bool(r["inference"]["generated_text"].strip()) and bool(r["inference"]["tokens_predicted"])
-                                  r["inference"]["stage"]="complete"
-                              r["inference"]["server_exit_before_cleanup"]=proc.poll()
-                      finally:
-                          if proc and proc.poll() is None:
-                              import signal
-                              os.killpg(proc.pid,signal.SIGTERM)
-                              try: proc.wait(timeout=10)
-                              except subprocess.TimeoutExpired:
-                                  os.killpg(proc.pid,signal.SIGKILL)
-                                  proc.wait(timeout=10)
-                          if logpath.is_file():
-                              # Only keep bounded, known memory/offload/error diagnostic lines.
-                              tail=logpath.read_text(errors="replace").splitlines()
-                              r["inference"]["diagnostic_tail"]=[line[:300] for line in tail if any(x in line.lower() for x in ("buffer size","offload","error","failed","out of memory","alloc","model size","mmap","per_layer_token_embd","fit_params","projected","free memory","available","tensor_split","gpu layers","layers on","assigned"))][-50:]
-                              r["inference"]["memory_current_bytes"]=int(Path("/sys/fs/cgroup/memory.current").read_text()) if Path("/sys/fs/cgroup/memory.current").is_file() else None
+                      r["inference"]["attempts"]=[]
+                      def memory_snapshot():
+                          snapshot={}
+                          for name in ("memory.current","memory.peak","memory.events"):
+                              fp=Path("/sys/fs/cgroup")/name
+                              if fp.is_file():
+                                  val=fp.read_text().strip()
+                                  snapshot[name]=int(val) if val.isdigit() else val
+                          try:
+                              snapshot["gpu_free_bytes"]=[torch.cuda.mem_get_info(i)[0] for i in range(r["gpu_count"])]
+                          except Exception:
+                              pass
+                          return snapshot
+                      for profile,flags in profiles:
+                          # Do not re-download weights. The second profile is only
+                          # a bounded fallback when the first cannot load the model.
+                          attempt={"profile":profile,"flags":flags,"stage":"load","memory_before":memory_snapshot()}
+                          r["inference"]["attempts"].append(attempt)
+                          logpath=root/(profile+".log")
+                          proc=None
+                          try:
+                              with logpath.open("wb") as log:
+                                  proc=subprocess.Popen(common+flags,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+                                  begin=time.monotonic()
+                                  while time.monotonic()-begin<360:
+                                      if proc.poll() is not None: break
+                                      try:
+                                          with urllib.request.urlopen("http://127.0.0.1:18089/health",timeout=3) as response:
+                                              if response.status==200:
+                                                  attempt["server_ready"]=True
+                                                  break
+                                      except Exception:
+                                          pass
+                                      time.sleep(3)
+                                  attempt["load_seconds"]=round(time.monotonic()-begin,2)
+                                  attempt["memory_at_load_end"]=memory_snapshot()
+                                  if attempt.get("server_ready"):
+                                      attempt["stage"]="generate"
+                                      payload={"prompt":"Question: What is the capital of France?\nAnswer:","n_predict":12,"temperature":0,"cache_prompt":False,"stream":False}
+                                      req=urllib.request.Request("http://127.0.0.1:18089/completion",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"})
+                                      with urllib.request.urlopen(req,timeout=240) as response:
+                                          generated=json.load(response)
+                                      attempt["generated_text"]=str(generated.get("content",""))[:300]
+                                      timings=generated.get("timings",{})
+                                      attempt["timings"]={k:v for k,v in timings.items() if isinstance(v,(int,float))}
+                                      attempt["tokens_predicted"]=generated.get("tokens_predicted",timings.get("predicted_n",0))
+                                      attempt["generation_ok"]=bool(attempt["generated_text"].strip()) and bool(attempt["tokens_predicted"])
+                                      attempt["stage"]="complete"
+                                  attempt["server_exit_before_cleanup"]=proc.poll()
+                          except Exception as e:
+                              attempt["error_type"]=type(e).__name__
+                          finally:
+                              if proc and proc.poll() is None:
+                                  import signal
+                                  os.killpg(proc.pid,signal.SIGTERM)
+                                  try: proc.wait(timeout=10)
+                                  except subprocess.TimeoutExpired:
+                                      os.killpg(proc.pid,signal.SIGKILL)
+                                      proc.wait(timeout=10)
+                              if logpath.is_file():
+                                  with logpath.open("rb") as fp:
+                                      fp.seek(max(0,logpath.stat().st_size-1024*1024))
+                                      lines=fp.read().decode("utf-8",errors="replace").splitlines()
+                                  attempt["diagnostic_tail"]=[line[:300] for line in lines if any(x in line.lower() for x in ("buffer size","offload","error","failed","out of memory","alloc","model size","mmap","per_layer_token_embd","fit_params","projected","free memory","available","tensor_split","gpu layers","layers on","assigned","model loaded","memory"))][-60:]
+                              attempt["memory_after_cleanup"]=memory_snapshot()
+                          if attempt.get("generation_ok"):
+                              r["inference"]["generation_ok"]=True
+                              r["inference"]["successful_profile"]=profile
+                              r["inference"]["generated_text"]=attempt["generated_text"]
+                              r["inference"]["tokens_predicted"]=attempt["tokens_predicted"]
+                              r["inference"]["timings"]=attempt["timings"]
+                              r["inference"]["stage"]="complete"
+                              break
+                          if attempt.get("server_ready"):
+                              # A generation failure is different from a placement
+                              # failure. Preserve evidence rather than retry blindly.
+                              r["inference"]["stage"]="generation_unverified"
+                              break
+                          r["inference"]["stage"]="load_unverified"
+                          if time.monotonic()-start>2650:
+                              r["inference"]["fallback_skipped"]="time_budget"
+                              break
               except Exception as e:
                   r["runtime"]["error_type"]=type(e).__name__
           r["nonce"]=__PROBE_NONCE_VALUE__
@@ -387,7 +429,7 @@ jobs:
                   import ast
                   code=code.replace("__PROBE_NONCE_VALUE__",repr(nonce))
                   compile(code,"gpu_runtime_probe","exec")
-                  value=execute(code,"json.dumps(r)",3000)
+                  value=execute(code,"json.dumps(r)",3500)
                   if value is None: return "REMOTE_PROBE_NO_REPLY"
                   report=json.loads(ast.literal_eval(value))
                   if report.pop("nonce",None)!=nonce: return "PROBE_NONCE_MISMATCH"
