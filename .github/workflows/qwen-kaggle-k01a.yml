@@ -1,4 +1,4 @@
-name: QWEN K01C Kaggle L4 and network probe
+name: QWEN K01D explicit SDK SaveAndRunAll
 on:
   push:
     branches:
@@ -61,14 +61,14 @@ jobs:
               sys.exit("KAGGLE_USERNAME_NOT_RESOLVED")
           owner = m.group(1)
           print("::add-mask::" + owner)
-          slug = "qwen-k01c-resources-" + os.environ["GITHUB_RUN_ID"]
+          slug = "qwen-k01d-resources-" + os.environ["GITHUB_RUN_ID"]
           handle = owner + "/" + slug
-          title = "Qwen K01C Resources " + os.environ["GITHUB_RUN_ID"]
+          title = "Qwen K01D Resources " + os.environ["GITHUB_RUN_ID"]
           root = Path(tempfile.mkdtemp())
           probe = r'''
           import json, os, shutil, subprocess
           from pathlib import Path
-          report = {"experiment": "QWEN-K01C", "cuda_ok": False}
+          report = {"experiment": "QWEN-K01D", "cuda_ok": False}
           def memory_file(path):
               try:
                   value = Path(path).read_text().strip()
@@ -135,6 +135,7 @@ jobs:
                   reason = getattr(e, "reason", None)
                   check["reason_type"] = type(reason).__name__ if reason is not None else None
               report["network"][host] = check
+          report["model_target"] = "Qwen/Qwen3.8-Flash-Next"
           report["gpu_device_nodes"] = sorted(p.name for p in Path("/dev").glob("nvidia*"))
           try:
               from huggingface_hub import HfApi
@@ -145,7 +146,7 @@ jobs:
               report["iq1_s_bytes"] = sum(x["bytes"] for x in files) if files and all(isinstance(x["bytes"],int) for x in files) else None
           except Exception as e:
               report["hf_error_type"] = type(e).__name__
-          out = Path("/kaggle/working/qwen_k01c.json")
+          out = Path("/kaggle/working/qwen_k01d.json")
           out.write_text(json.dumps(report, indent=2))
           print(json.dumps(report))
           '''
@@ -153,13 +154,44 @@ jobs:
           (root / "probe.ipynb").write_text(json.dumps(notebook))
           meta = {"id": handle, "title": title, "code_file": "probe.ipynb",
                   "language": "python", "kernel_type": "notebook", "is_private": True,
-                  "enable_gpu": True, "enable_internet": True, "machine_shape": "NvidiaL4", "docker_image_pinning_type": "latest",
+                  "enable_gpu": True, "enable_internet": True, "machine_shape": "NvidiaTeslaT4", "docker_image_pinning_type": "latest",
                   "dataset_sources": [], "competition_sources": [], "kernel_sources": [], "model_sources": []}
           (root / "kernel-metadata.json").write_text(json.dumps(meta))
-          r = cli(["kernels", "push", "-p", str(root), "--accelerator", "NvidiaL4", "--timeout", "600"], 120)
-          if r.returncode:
-              fail("PUSH", r)
-          print("KAGGLE_PUSH_ACCEPTED", flush=True)
+          # Use the official SDK request rather than the CLI save wrapper.
+          from kaggle.api.kaggle_api_extended import KaggleApi
+          from kagglesdk.kernels.types.kernels_api_service import ApiSaveKernelRequest
+          from kagglesdk.kernels.types.kernels_enums import KernelExecutionType
+          api = KaggleApi()
+          api.authenticate()
+          request = ApiSaveKernelRequest()
+          request.slug = handle
+          request.new_title = title
+          notebook["cells"][0]["source"] = probe
+          notebook["metadata"].pop("kaggle", None)
+          request.text = json.dumps(notebook)
+          request.language = "python"
+          request.kernel_type = "notebook"
+          request.is_private = True
+          request.enable_gpu = True
+          request.enable_tpu = False
+          request.enable_internet = True
+          request.machine_shape = "NvidiaTeslaT4"
+          request.kernel_execution_type = KernelExecutionType.SAVE_AND_RUN_ALL
+          request.session_timeout_seconds = 600
+          print("SDK_REQUEST_SETTINGS", json.dumps({"machine_shape": request.machine_shape, "gpu": request.enable_gpu, "internet": request.enable_internet, "execution_type": request.kernel_execution_type.name}), flush=True)
+          try:
+              with api.build_kaggle_client() as client:
+                  response = client.kernels.kernels_api_client.save_kernel(request)
+          except Exception as e:
+              print("SDK_EXCEPTION", type(e).__name__)
+              sys.exit(1)
+          if response.error:
+              print("SDK_RESPONSE_ERROR", True)
+              sys.exit(1)
+          version = response.version_number
+          if not version:
+              sys.exit("SDK_NO_VERSION")
+          print("KAGGLE_PUSH_ACCEPTED", "version", version, flush=True)
           pulled = root / "pulled"
           pulled.mkdir()
           rmeta = cli(["kernels", "pull", handle, "-p", str(pulled), "-m"], 60)
@@ -181,17 +213,17 @@ jobs:
                   r = cli(["kernels", "output", handle, "-p", str(output)], 90)
                   if r.returncode:
                       fail("OUTPUT", r)
-                  files = list(output.rglob("qwen_k01c.json"))
+                  files = list(output.rglob("qwen_k01d.json"))
                   if len(files) != 1:
                       sys.exit("REPORT_MISSING_OR_AMBIGUOUS")
                   report = json.loads(files[0].read_text())
-                  if report.get("experiment") != "QWEN-K01C":
+                  if report.get("experiment") != "QWEN-K01D":
                       sys.exit("REPORT_INVALID")
                   # The public CI log contains only hardware/model metadata, not credentials.
-                  print("QWEN_K01C_REPORT=" + json.dumps(report, ensure_ascii=True), flush=True)
+                  print("QWEN_K01D_REPORT=" + json.dumps(report, ensure_ascii=True), flush=True)
                   if not report.get("cuda_ok"):
                       sys.exit("CUDA_NOT_VERIFIED")
-                  print("QWEN_K01C_CUDA_VERIFIED")
+                  print("QWEN_K01D_CUDA_VERIFIED")
                   sys.exit(0)
               print("KAGGLE_STATUS_POLL", attempt + 1, flush=True)
               time.sleep(20)
