@@ -1,4 +1,4 @@
-name: QWEN K01A Kaggle GPU resource probe
+name: QWEN K01B Kaggle GPU notebook probe
 on:
   push:
     branches:
@@ -49,6 +49,10 @@ jobs:
           if quota.returncode:
               fail("QUOTA", quota)
           print("QUOTA_AUTH_OK", flush=True)
+          print("CLI_VERSION", cli(["--version"]).stdout.strip())
+          for line in quota.stdout.splitlines():
+              if re.search(r"(?i)gpu|t4|accelerator|hours", line) and not re.search(r"(?i)token|key|user|email|@", line):
+                  print("QUOTA_INFO", line[:180])
           config = cli(["config", "view"])
           if config.returncode:
               fail("CONFIG", config)
@@ -57,9 +61,9 @@ jobs:
               sys.exit("KAGGLE_USERNAME_NOT_RESOLVED")
           owner = m.group(1)
           print("::add-mask::" + owner)
-          slug = "qwen-k01a-resources-" + os.environ["GITHUB_RUN_ID"]
+          slug = "qwen-k01b-resources-" + os.environ["GITHUB_RUN_ID"]
           handle = owner + "/" + slug
-          title = "Qwen K01A Resources " + os.environ["GITHUB_RUN_ID"]
+          title = "Qwen K01B Resources " + os.environ["GITHUB_RUN_ID"]
           root = Path(tempfile.mkdtemp())
           probe = r'''
           import json, os, shutil, subprocess
@@ -74,6 +78,11 @@ jobs:
           report["ram_total_bytes"] = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
           report["cgroup_memory_limit_bytes"] = memory_file("/sys/fs/cgroup/memory.max") or memory_file("/sys/fs/cgroup/memory/memory.limit_in_bytes")
           report["storage"] = {}
+          report["mounts"] = []
+          for line in Path("/proc/self/mountinfo").read_text().splitlines():
+              fields = line.split()
+              if len(fields) > 5 and fields[4] in ("/", "/tmp", "/kaggle/working", "/kaggle/input"):
+                  report["mounts"].append({"path": fields[4], "device": fields[2], "options": fields[5]})
           for p in ("/kaggle/working", "/tmp", "/kaggle/input"):
               if Path(p).exists():
                   d = shutil.disk_usage(p)
@@ -99,6 +108,15 @@ jobs:
           except Exception as e:
               report["cuda_error_type"] = type(e).__name__
           try:
+              import tempfile
+              with tempfile.TemporaryFile(dir="/tmp") as tmp:
+                  tmp.write(b"0" * (1024*1024))
+                  tmp.flush()
+                  os.fsync(tmp.fileno())
+              report["tmp_write_ok"] = True
+          except Exception as e:
+              report["tmp_write_error_type"] = type(e).__name__
+          try:
               from huggingface_hub import HfApi
               info = HfApi().model_info("unsloth/Qwen3.8-Flash-Next-GGUF", files_metadata=True, timeout=30)
               files = [{"file": x.rfilename, "bytes": x.size} for x in info.siblings if "UD-IQ1_S" in x.rfilename and x.rfilename.endswith(".gguf")]
@@ -111,16 +129,25 @@ jobs:
           out.write_text(json.dumps(report, indent=2))
           print(json.dumps(report))
           '''
-          (root / "probe.py").write_text(probe)
-          meta = {"id": handle, "title": title, "code_file": "probe.py",
-                  "language": "python", "kernel_type": "script", "is_private": "true",
-                  "enable_gpu": "true", "enable_internet": "true", "machine_shape": "NvidiaTeslaT4",
+          notebook = {"nbformat": 4, "nbformat_minor": 5, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}, "kaggle": {"accelerator": "gpu", "isGpuEnabled": True, "isInternetEnabled": True, "language": "python", "sourceType": "notebook"}}, "cells": [{"id": "probe", "cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": probe.splitlines(keepends=True)}]}
+          (root / "probe.ipynb").write_text(json.dumps(notebook))
+          meta = {"id": handle, "title": title, "code_file": "probe.ipynb",
+                  "language": "python", "kernel_type": "notebook", "is_private": True,
+                  "enable_gpu": True, "enable_internet": True, "machine_shape": "NvidiaTeslaT4", "accelerator": "NvidiaTeslaT4",
                   "dataset_sources": [], "competition_sources": [], "kernel_sources": [], "model_sources": []}
           (root / "kernel-metadata.json").write_text(json.dumps(meta))
           r = cli(["kernels", "push", "-p", str(root), "--accelerator", "NvidiaTeslaT4", "--timeout", "600"], 120)
           if r.returncode:
               fail("PUSH", r)
           print("KAGGLE_PUSH_ACCEPTED", flush=True)
+          pulled = root / "pulled"
+          pulled.mkdir()
+          rmeta = cli(["kernels", "pull", handle, "-p", str(pulled), "-m"], 60)
+          if rmeta.returncode == 0 and (pulled / "kernel-metadata.json").exists():
+              persisted = json.loads((pulled / "kernel-metadata.json").read_text())
+              print("KAGGLE_PERSISTED_SETTINGS=" + json.dumps({k: persisted.get(k) for k in ("enable_gpu", "enable_internet", "machine_shape", "accelerator", "accelerators", "kernel_type", "is_private")}))
+          else:
+              print("KAGGLE_METADATA_PULL_UNAVAILABLE", rmeta.returncode)
           for attempt in range(32):
               r = cli(["kernels", "status", handle], 30)
               if r.returncode:
