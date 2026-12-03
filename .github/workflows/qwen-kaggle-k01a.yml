@@ -1,4 +1,4 @@
-name: Kaggle S59 configuration replay - isolated control
+name: QWEN K01F interactive session allocation control
 on:
   push:
     branches:
@@ -11,8 +11,8 @@ concurrency:
   group: qwen-kaggle-k01a
   cancel-in-progress: false
 jobs:
-  replay:
-    if: github.repository == 'Kamara229/JessicaCore' && github.ref == 'refs/heads/research/qwen-kaggle'
+  allocate_once:
+    if: github.repository == 'Kamara229/JessicaCore' && github.ref == 'refs/heads/research/qwen-kaggle' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -20,68 +20,128 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install --quiet 'kaggle==2.2.5' six
-      - name: Replay S59 offline script using a new private notebook
+      - name: Test interactive allocation and immediately release owned session
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
         shell: bash
         run: |
           python - <<'PY'
-          import json, os, re, subprocess, tempfile, time
-          from pathlib import Path
+          import json, os, re, subprocess, time, sys
+          from kaggle.api.kaggle_api_extended import KaggleApi
+          from kagglesdk.kernels.types.kernels_api_service import (
+              ApiSaveKernelRequest, ApiCreateKernelSessionRequest, ApiCancelKernelSessionRequest)
+          from kagglesdk.kernels.types.kernels_enums import KernelExecutionType
+          def safe_error(e):
+              msg=str(e).lower()
+              resp=getattr(e,"response",None)
+              return {"type":type(e).__name__,"http":getattr(resp,"status_code",None),
+                      "signals":[k for k in ("forbidden","unauthorized","permission","phone","verification","quota","accelerator","internet","not found","unsupported","invalid","not allowed") if k in msg]}
           def cli(*args):
-              return subprocess.run(["kaggle", *args], capture_output=True, text=True, timeout=90)
-          def verify(r, stage):
-              if r.returncode:
-                  print(stage, "EXIT", r.returncode)
-                  print("HTTP_CODES", sorted(set(re.findall(r"(?<!\d)(?:400|401|403|404|409|422|429|500|503)(?!\d)", r.stderr + r.stdout))))
-                  raise SystemExit(1)
-          quota = cli("quota")
-          verify(quota, "QUOTA")
-          line = next((v for v in quota.stdout.splitlines() if re.match(r"\s*GPU\s+", v)), "")
-          fields = line.split()
-          if len(fields) < 4 or not fields[2].endswith("h") or float(fields[2][:-1]) < .5:
-              raise SystemExit("QUOTA_GUARD")
-          print("GPU_QUOTA", line.strip(), flush=True)
-          config = cli("config", "view")
-          verify(config, "CONFIG")
-          match = re.search(r"(?im)^\s*(?:-\s*)?username\s*:\s*([a-z0-9][a-z0-9_-]*)\s*$", config.stdout)
-          if not match:
-              raise SystemExit("ACCOUNT_UNRESOLVED")
-          owner = match.group(1)
-          print("::add-mask::" + owner)
-          run = os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
-          title = "GPU S59 Replay " + run.replace("-", " ")
-          handle = owner + "/gpu-s59-replay-" + run
-          root = Path(tempfile.mkdtemp())
-          code = "\"\"\"S59 bounded GPU availability/numerical preflight; CPU-portable, NOT quality proof.\n\nNo model weights or secrets are read or submitted. Equivalent CPU/GPU\nFP32 matrix operations are compared with an explicit numerical tolerance.\nDesigned to complete fast on Kaggle's free quota, or run on CPU elsewhere.\n\"\"\"\nfrom __future__ import annotations\nimport json, os, platform, time\nfrom pathlib import Path\nimport torch\n\ntorch.set_num_threads(2)\ntorch.manual_seed(59059)\ncuda=bool(torch.cuda.is_available())\ndevice=torch.device(\"cuda:0\" if cuda else \"cpu\")\nsize=192\nleft=torch.randn(size,size,dtype=torch.float32)\nright=torch.randn(size,size,dtype=torch.float32)\nref=left @ right\nstart=time.perf_counter()\nif cuda:\n    gpuinfo=torch.cuda.get_device_properties(0)\n    cap={\"name\":gpuinfo.name,\"memory_bytes\":gpuinfo.total_memory,\n         \"cuda_device_count\":torch.cuda.device_count()}\nelse:\n    cap={\"name\":\"CPU_ONLY\",\"memory_bytes\":0,\"cuda_device_count\":0}\na=left.to(device)\nb=right.to(device)\ngot=a @ b\nif cuda: torch.cuda.synchronize()\nrelative=((got.detach().cpu()-ref).abs() / ref.abs().clamp_min(.01)).max().item()\nabsolute=(got.detach().cpu()-ref).abs().max().item()\nrecord={\n    \"stage\":\"CALIBRI_S59_GPU_CAPABILITY_PREFLIGHT\",\n    \"torch_version\":torch.__version__,\n    \"device\":str(device),\n    \"accelerator\":cap,\n    \"float32_192matmul_max_abs_difference\":absolute,\n    \"float32_192matmul_max_relative_difference\":relative,\n    \"tolerance_abs\":.0005,\n    \"numerical_probe_pass\":absolute < .0005,\n    \"cpu_portable\":True,\n    \"model_quality_testing_performed\":False,\n    \"no_train_no_model_changes\":True,\n    \"duration_seconds\":time.perf_counter()-start,\n    \"quota_fallback_contract\":\"Same PyTorch test runs on CPU; GPU optional.\"\n}\nPath(\"/kaggle/working\" if Path(\"/kaggle/working\").is_dir() else \".\").joinpath(\n   \"calibri_s59_gpu_preflight.json\").write_text(json.dumps(record,indent=2))\nprint(\"CALIBRI_S59_PUBLIC_PREFLIGHT=\"+json.dumps(record),flush=True)\nif not record[\"numerical_probe_pass\"]: raise SystemExit(\"numerical probe failed\")\n"
-          compile(code, "s59_preflight", "exec")
-          (root / "preflight.py").write_text(code)
-          metadata = {"id":handle,"title":title,"code_file":"preflight.py","language":"python","kernel_type":"script","is_private":True,"enable_gpu":True,"enable_internet":False,"machine_shape":"NvidiaTeslaT4","dataset_sources":[],"competition_sources":[],"kernel_sources":[],"model_sources":[]}
-          (root/"kernel-metadata.json").write_text(json.dumps(metadata))
-          r=cli("kernels","push","-p",str(root),"--accelerator","NvidiaTeslaT4","--timeout","300")
-          verify(r,"PUSH")
-          print("S59_REPLAY_SUBMITTED",flush=True)
-          for i in range(24):
-              r=cli("kernels","status",handle)
-              verify(r,"STATUS")
-              state=(r.stdout+"\n"+r.stderr).lower()
-              if re.search(r"\b(?:error|failed|cancelled|canceled)\b",state):
-                  raise SystemExit("KAGGLE_RUN_FAILED")
-              if re.search(r"\b(?:complete|completed)\b",state):
-                  out=root/"output"
-                  out.mkdir()
-                  r=cli("kernels","output",handle,"-p",str(out))
-                  verify(r,"OUTPUT")
-                  p=out/"calibri_s59_gpu_preflight.json"
-                  if not p.is_file():
-                      raise SystemExit("MISSING_REPORT")
-                  report=json.loads(p.read_text())
-                  print("S59_REPLAY_REPORT="+json.dumps(report),flush=True)
-                  if report.get("device")!="cuda:0" or not report.get("numerical_probe_pass"):
-                      raise SystemExit("CUDA_NOT_VERIFIED")
-                  print("CUDA_VERIFIED",flush=True)
-                  raise SystemExit(0)
-              print("POLL",i+1,flush=True)
-              time.sleep(15)
-          raise SystemExit("PENDING_AT_LIMIT")
+              return subprocess.run(["kaggle",*args],capture_output=True,text=True,timeout=60)
+          q=cli("quota")
+          if q.returncode: sys.exit("QUOTA_API_FAILED")
+          line=next((x for x in q.stdout.splitlines() if re.match(r"\s*GPU\s+",x)),"")
+          fields=line.split()
+          if len(fields)<4 or not fields[2].endswith("h") or float(fields[2][:-1])<.5:
+              sys.exit("QUOTA_GUARD")
+          print("GPU_QUOTA",line.strip(),flush=True)
+          c=cli("config","view")
+          m=re.search(r"(?im)^\s*(?:-\s*)?username\s*:\s*([a-z0-9][a-z0-9_-]*)\s*$",c.stdout)
+          if c.returncode or not m: sys.exit("ACCOUNT_UNRESOLVED")
+          owner=m.group(1)
+          print("::add-mask::"+owner)
+          slug="runtime-interactive-control-"+os.environ["GITHUB_RUN_ID"]
+          handle=owner+"/"+slug
+          print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
+          api=KaggleApi()
+          api.authenticate()
+          request=ApiSaveKernelRequest()
+          request.slug=handle
+          request.new_title=slug.replace("-"," ")
+          request.language="python"
+          request.kernel_type="notebook"
+          request.is_private=True
+          request.enable_gpu=True
+          request.enable_internet=True
+          request.machine_shape="NvidiaTeslaT4"
+          request.kernel_execution_type=KernelExecutionType.QUICK_SAVE
+          request.text=json.dumps({"nbformat":4,"nbformat_minor":5,"metadata":{"kernelspec":{"display_name":"Python 3","language":"python","name":"python3"}},"cells":[{"id":"probe","cell_type":"code","execution_count":None,"metadata":{},"outputs":[],"source":"import torch\nprint(torch.cuda.is_available())"}]})
+          try:
+              with api.build_kaggle_client() as client:
+                  saved=client.kernels.kernels_api_client.save_kernel(request)
+          except Exception as e:
+              print("SAVE_ERROR",safe_error(e),flush=True)
+              sys.exit(1)
+          if saved.error:
+              print("SAVE_REJECTED",safe_error(ValueError(saved.error)),flush=True)
+              sys.exit(1)
+          print("QUICK_SAVE_OK",saved.version_number,flush=True)
+          req=ApiCreateKernelSessionRequest()
+          req.slug=handle
+          req.language="python"
+          req.kernel_type="notebook"
+          req.machine_shape="NvidiaTeslaT4"
+          req.enable_internet=True
+          def session_ids(v):
+              if isinstance(v,dict):
+                  for k,x in v.items():
+                      if k.replace("_","").lower() in ("kernelsessionid","sessionid") and str(x).isdigit() and int(x)>0:
+                          yield int(x)
+                      elif isinstance(x,(dict,list)):
+                          yield from session_ids(x)
+              elif isinstance(v,list):
+                  for x in v: yield from session_ids(x)
+          def safe_fields(v):
+              # Never print operation payloads, endpoints or connection credentials.
+              if not isinstance(v,dict): return {}
+              allowed={"machineshape","accelerator","status","state","enableinternet","enablegpu"}
+              return {k:x for k,x in v.items() if k.replace("_","").lower() in allowed and (isinstance(x,bool) or (isinstance(x,str) and re.fullmatch(r"[a-zA-Z0-9_ -]{1,60}",x)))}
+          ids=set()
+          op=None
+          cancelled=False
+          result="UNCONFIRMED"
+          try:
+              with api.build_kaggle_client() as client:
+                  op=client.kernels.kernels_api_client.create_kernel_session(req)
+                  for i in range(24):
+                      ids.update(session_ids(op.metadata))
+                      ids.update(session_ids(op.response))
+                      print("INTERACTIVE_OPERATION",{"poll":i,"done":op.done,"session_id_present":bool(ids),"metadata":safe_fields(op.metadata),"response":safe_fields(op.response)},flush=True)
+                      if op.error:
+                          print("INTERACTIVE_REJECTED",{"code":op.error.code,"detail":safe_error(ValueError(op.error.message))},flush=True)
+                          result="REJECTED"
+                          break
+                      if op.done:
+                          result="ALLOCATION_API_COMPLETED" if op.response else "DONE_WITHOUT_RESPONSE"
+                          break
+                      if not op.name:
+                          result="NO_OPERATION_NAME"
+                          break
+                      time.sleep(8)
+                      op=client.common.operations_client.get_operation(name=op.name)
+                  else:
+                      result="OPERATION_POLL_LIMIT"
+          except Exception as e:
+              print("INTERACTIVE_API_ERROR",safe_error(e),flush=True)
+              result="API_ERROR"
+          finally:
+              for sid in ids:
+                  try:
+                      cancel=ApiCancelKernelSessionRequest()
+                      cancel.kernel_session_id=sid
+                      with api.build_kaggle_client() as client:
+                          response=client.kernels.kernels_api_client.cancel_kernel_session(cancel)
+                      if response.error_message:
+                          print("CANCEL_REJECTED",safe_error(ValueError(response.error_message)),flush=True)
+                      else:
+                          cancelled=True
+                          print("SESSION_CANCEL_ACCEPTED",flush=True)
+                  except Exception as e:
+                      print("CANCEL_ERROR",safe_error(e),flush=True)
+              if op is not None and not cancelled and result not in ("REJECTED",):
+                  print("CLEANUP_UNCONFIRMED_CHECK_PRIVATE_NOTEBOOK",slug,flush=True)
+          print("INTERACTIVE_RESULT",result,"cleanup_accepted",cancelled,flush=True)
+          print("CUDA_EXECUTION_NOT_TESTED",flush=True)
+          if result!="ALLOCATION_API_COMPLETED" or not cancelled:
+              sys.exit(1)
           PY
