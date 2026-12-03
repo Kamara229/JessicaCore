@@ -1,4 +1,4 @@
-name: QWEN K01M model manifest and resource feasibility
+name: QWEN K01N pinned llama.cpp CUDA runtime and first GGUF shard
 on:
   push:
     branches:
@@ -50,7 +50,7 @@ jobs:
           if c.returncode or not m: sys.exit("ACCOUNT_UNRESOLVED")
           owner=m.group(1)
           print("::add-mask::"+owner)
-          slug="runtime-model-feasibility-"+os.environ["GITHUB_RUN_ID"]
+          slug="runtime-llama-validation-"+os.environ["GITHUB_RUN_ID"]
           handle=owner+"/"+slug
           print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
           api=KaggleApi()
@@ -251,12 +251,72 @@ jobs:
               r["model"]={"base_exists":True,"quant_revision":quant.sha,"base_revision":base.sha,"iq1_files":files,"iq1_total_bytes":sum(x["bytes"] for x in files) if files and all(isinstance(x["bytes"],int) for x in files) else None}
           except Exception as e:
               r["model"]={"error_type":type(e).__name__}
+          import hashlib, tarfile, tempfile, time
+          r["runtime"]={}
+          if r["cuda_ok"] and r.get("model",{}).get("iq1_total_bytes")==66379180698:
+              try:
+                  from huggingface_hub import hf_hub_download
+                  # Install the official pinned CUDA 12.8 build (compatible with newer drivers).
+                  # Only this small engine and the first, metadata-sized GGUF shard are fetched.
+                  assets=[
+                      ("llama-b12966-bin-ubuntu-cuda-12.8-x64.tar.gz",229748556,"480bbb3c57b99d35feca72060e76621efd404a62d3d2751cf4a2527256f1ef05"),
+                      ("cudart-llama-b12966-bin-ubuntu-cuda-12.8-x64.tar.gz",594379777,"6f2954c1a9ccf16410cc05de20f1b5c7fd17abe482105be5df819b1d6ebe114f")
+                  ]
+                  with tempfile.TemporaryDirectory(prefix="qwen-k01n-",dir="/tmp") as tmp:
+                      root=Path(tmp)
+                      dest=root/"engine"
+                      dest.mkdir()
+                      for name,size,digest in assets:
+                          p=root/name
+                          h=hashlib.sha256()
+                          n=0
+                          start=time.monotonic()
+                          with urllib.request.urlopen("https://github.com/ggml-org/llama.cpp/releases/download/b12966/"+name,timeout=30) as resp,p.open("wb") as out:
+                              while True:
+                                  data=resp.read(1024*1024)
+                                  if not data: break
+                                  n+=len(data)
+                                  if n>size or time.monotonic()-start>120: raise RuntimeError("asset size or deadline")
+                                  h.update(data)
+                                  out.write(data)
+                          if n!=size or h.hexdigest()!=digest: raise RuntimeError("release digest mismatch")
+                          with tarfile.open(p,"r:gz") as tf:
+                              tf.extractall(dest,filter="data")
+                          p.unlink()
+                      r["runtime"]["asset_digests_ok"]=True
+                      bins=list(dest.rglob("llama-cli"))
+                      if not bins: bins=list(dest.rglob("llama"))
+                      if not bins: raise FileNotFoundError("llama executable")
+                      binary=bins[0]
+                      server=next(iter(dest.rglob("llama-server")),binary)
+                      libs=sorted({str(p.parent) for p in dest.rglob("*.so*") if p.is_file()})
+                      env=os.environ.copy()
+                      env["LD_LIBRARY_PATH"]=":".join(libs+[env.get("LD_LIBRARY_PATH","")])
+                      args=[str(binary)] if binary.name=="llama-cli" else [str(binary),"cli"]
+                      def run(args):
+                          p=subprocess.run(args,env=env,capture_output=True,text=True,timeout=30)
+                          return p.returncode,(p.stdout+"\n"+p.stderr)
+                      rc,info=run(args+["--list-devices"])
+                      r["runtime"]["list_devices_exit"]=rc
+                      r["runtime"]["t4_mentions"]=info.count("Tesla T4")
+                      r["runtime"]["cuda_devices_detected"]=rc==0 and info.count("Tesla T4")>=2
+                      rc,helptext=run([str(server),"--help"] if server.name=="llama-server" else args+["--help"])
+                      r["runtime"]["help_exit"]=rc
+                      r["runtime"]["memory_flags"]={x:x in helptext for x in ("--mmap","--no-mmap","--load-mode","--ngram-on-disk","--ple","--override-tensor","--cpu-moe","--n-cpu-moe","--tensor-split","--fit")}
+                      first="UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf"
+                      p=Path(hf_hub_download("unsloth/Qwen3.8-Flash-Next-GGUF",first,revision="f5d175de2cf7f720d45d6064019a81fcf056e986",local_dir=str(root/"model")))
+                      with p.open("rb") as fp: magic=fp.read(4)
+                      r["runtime"]["first_shard_bytes"]=p.stat().st_size
+                      r["runtime"]["first_shard_verified"]=magic==b"GGUF" and p.stat().st_size==10946618
+                      r["runtime"]["first_shard_sha256"]=hashlib.sha256(p.read_bytes()).hexdigest()
+              except Exception as e:
+                  r["runtime"]["error_type"]=type(e).__name__
           r["nonce"]=__PROBE_NONCE_VALUE__
           '''
                   import ast
                   code=code.replace("__PROBE_NONCE_VALUE__",repr(nonce))
                   compile(code,"gpu_runtime_probe","exec")
-                  value=execute(code,"json.dumps(r)",120)
+                  value=execute(code,"json.dumps(r)",420)
                   if value is None: return "REMOTE_PROBE_NO_REPLY"
                   report=json.loads(ast.literal_eval(value))
                   if report.pop("nonce",None)!=nonce: return "PROBE_NONCE_MISMATCH"
@@ -264,7 +324,8 @@ jobs:
                   if not report.get("cuda_ok"): return "CUDA_NOT_VERIFIED"
                   if not all(report.get("network",{}).get(h,{}).get("http") for h in ("huggingface.co","github.com","pypi.org")): return "NETWORK_NOT_VERIFIED"
                   if not report.get("model",{}).get("iq1_total_bytes"): return "MODEL_MANIFEST_UNVERIFIED"
-                  return "MODEL_FEASIBILITY_REPORTED"
+                  if not report.get("runtime",{}).get("cuda_devices_detected") or not report.get("runtime",{}).get("first_shard_verified"): return "RUNTIME_OR_SHARD_NOT_VERIFIED"
+                  return "LLAMA_RUNTIME_AND_FIRST_SHARD_VERIFIED"
               except Exception as e:
                   print("JUPYTER_ERROR_TYPE",type(e).__name__,flush=True)
                   return "JUPYTER_CONNECTION_OR_EXECUTION_FAILED"
@@ -327,6 +388,6 @@ jobs:
               if op is not None and not cancelled and result not in ("REJECTED",):
                   print("CLEANUP_UNCONFIRMED_CHECK_PRIVATE_NOTEBOOK",slug,flush=True)
           print("INTERACTIVE_RESULT",result,"cleanup_accepted",cancelled,flush=True)
-          if result!="MODEL_FEASIBILITY_REPORTED" or not cancelled:
+          if result!="LLAMA_RUNTIME_AND_FIRST_SHARD_VERIFIED" or not cancelled:
               sys.exit(1)
           PY
