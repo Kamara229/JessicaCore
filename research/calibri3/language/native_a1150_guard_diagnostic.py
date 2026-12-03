@@ -219,8 +219,16 @@ def main():
         i,slot,y,weight=legacy[j]
         z=scores(mod,[legacy[j]],slot)[0]
         other=z.detach().clone();other[y]=-torch.inf
-        rival=int(other.argmax());g=torch.autograd.grad(z[y]-z[rival],tuple(mod.parameters()))
-        return g,rival
+        rival=int(other.argmax())
+        # A slot-specific graph deliberately has no dependency on the other
+        # slot's parameters. Materialize only structurally inactive gradients.
+        params=tuple(mod.named_parameters())
+        g=torch.autograd.grad(z[y]-z[rival],tuple(p for _,p in params),allow_unused=True)
+        for (name,p),v in zip(params,g):
+            assert name.startswith(('heads.0.','heads.1.')),name
+            assert (v is None)==(not name.startswith(f'heads.{slot}.')),name
+            if v is not None:assert torch.isfinite(v).all(),name
+        return tuple(torch.zeros_like(p) if v is None else v for (_,p),v in zip(params,g)),rival
     def vec(gg):
         return torch.cat([x.detach().reshape(-1).double() for x in gg])
     save()
@@ -245,6 +253,18 @@ def main():
         nce=float(np.average(nc,weights=w))
         nlost=anchored&(nm<=0);nf=anchored&(nm<reserve)
         sc,sm=metrics(cand,posall);school_ce=float(np.average(sc,weights=pw))
+        # Persist native measurements BEFORE optional gradient diagnostics.
+        report['diagnoses'][arm]=dict(status='native_checked_gradient_pending',
+            reproduces_archived_screen=replay_match,head_sha=sha(path),
+            cached_lost=int(cached_lost.sum()),cached_extra_fail=int(cached_fail.sum()),
+            cached_unbuffered_fail=int(no_buffer_fail.sum()),native_lost=int(nlost.sum()),
+            native_reserve_fail=int(nf.sum()),native_correct=int((nm>0).sum()),
+            native_legacy_ce=nce,native_guard_pass=bool(not nlost.any() and not nf.any() and nce<=legacy_ce+1e-8),
+            school_cached_ce_before=best['A'],school_cached_ce_after=school_ce,
+            blockers=[dict(describe(j),native_candidate_margin=float(nm[j]),cached_candidate_margin=float(cm[j]))
+                for j in np.flatnonzero(cached_fail|nf|nlost)])
+        report['training_performed']=True
+        save()
         # Capture blockers and physical update direction. School gradient
         # is evaluated on one fixed, deterministic TRAIN-only probe batch.
         selected=np.flatnonzero(cached_fail|nf|nlost)
@@ -256,7 +276,14 @@ def main():
             z=scores(model,part,slot);y=torch.tensor([x[2] for x in part])
             ww=torch.tensor([x[3] for x in part])
             school_terms.append((F.cross_entropy(z,y,reduction='none')*ww).sum())
-        school_grad=torch.autograd.grad(sum(school_terms)/sum(x[3] for x in probe),tuple(model.parameters()))
+        names=tuple(model.named_parameters())
+        probe_slots={x[1] for x in probe}
+        raw_grad=torch.autograd.grad(sum(school_terms)/sum(x[3] for x in probe),tuple(p for _,p in names),allow_unused=True)
+        for (name,p),v in zip(names,raw_grad):
+            assert name.startswith(('heads.0.','heads.1.')),name
+            assert (v is None)==(int(name.split('.')[1]) not in probe_slots),name
+            if v is not None:assert torch.isfinite(v).all(),name
+        school_grad=tuple(torch.zeros_like(p) if v is None else v for (_,p),v in zip(names,raw_grad))
         delta=[b.detach()-a.detach() for a,b in zip(model.parameters(),cand.parameters())]
         dv=vec(delta);sg=vec(school_grad)
         details=[]
