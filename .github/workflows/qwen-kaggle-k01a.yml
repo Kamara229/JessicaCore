@@ -1,4 +1,4 @@
-name: QWEN K01S repair chat result validation and verify natural Russian answers
+name: QWEN K01T cold versus warm generation and IO profiling
 on:
   push:
     branches:
@@ -50,7 +50,7 @@ jobs:
           if c.returncode or not m: sys.exit("ACCOUNT_UNRESOLVED")
           owner=m.group(1)
           print("::add-mask::"+owner)
-          slug="runtime-qwen-chat-validation-"+os.environ["GITHUB_RUN_ID"]
+          slug="runtime-qwen-performance-"+os.environ["GITHUB_RUN_ID"]
           handle=owner+"/"+slug
           print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
           api=KaggleApi()
@@ -403,38 +403,78 @@ jobs:
                                   attempt["memory_at_load_end"]=memory_snapshot()
                                   if attempt.get("server_ready"):
                                       attempt["stage"]="generate"
-                                      # Use native GGUF chat template, not a raw completion prompt.
-                                      # No artificial reasoning or answer token budget. The session
-                                      # retains physical context and wall-clock safety limits.
-                                      questions=[
-                                          "Реши задачу на русском языке: у меня 17 яблок. Я отдал 5, затем купил ещё 9. Сколько яблок у меня стало? Объясни вычисление и дай окончательный ответ.",
-                                          "А если теперь отдать треть получившихся яблок, сколько останется? Объясни и дай ответ на русском языке."
-                                      ]
-                                      history=[]
+                                      # Same deterministic task and model, first cold,
+                                      # then warm without requested KV reuse, then with reuse.
+                                      # No reasoning/output token limit.
+                                      question="Реши задачу на русском языке: у меня 17 яблок. Я отдал 5, затем купил ещё 9. Сколько яблок у меня стало? Объясни вычисление и дай окончательный ответ."
+                                      def process_counters(pid):
+                                          out={}
+                                          try:
+                                              stat=(Path("/proc")/str(pid)/"stat").read_text().rsplit(")",1)[1].split()
+                                              for key,index in (("minor_faults",7),("major_faults",9),("user_ticks",11),("system_ticks",12)):
+                                                  out[key]=int(stat[index])
+                                              for line in (Path("/proc")/str(pid)/"io").read_text().splitlines():
+                                                  k,_,v=line.partition(":")
+                                                  if k in ("read_bytes","rchar","syscr"): out[k]=int(v)
+                                          except (OSError,ValueError,IndexError):
+                                              pass
+                                          return out
+                                      import threading, statistics
+                                      def sample_gpu(stop, samples):
+                                          while not stop.is_set():
+                                              try:
+                                                  p=subprocess.run(["nvidia-smi","--query-gpu=index,utilization.gpu,utilization.memory,memory.used","--format=csv,noheader,nounits"],capture_output=True,text=True,timeout=5)
+                                                  if p.returncode==0:
+                                                      row=[]
+                                                      for line in p.stdout.splitlines():
+                                                          values=[float(x.strip()) for x in line.split(",")]
+                                                          if len(values)==4: row.append(values)
+                                                      if row: samples.append(row)
+                                              except (ValueError,OSError,subprocess.TimeoutExpired):
+                                                  pass
+                                              stop.wait(3)
                                       attempt["turns"]=[]
-                                      for question in questions:
-                                          history.append({"role":"user","content":question})
-                                          payload={"messages":history,"max_tokens":-1,"chat_template_kwargs":{"enable_thinking":True},"stream":False,"cache_prompt":True}
+                                      attempt["cpu_affinity"]=len(os.sched_getaffinity(0))
+                                      cpu_max=Path("/sys/fs/cgroup/cpu.max")
+                                      attempt["cpu_quota"]=cpu_max.read_text().strip() if cpu_max.is_file() else None
+                                      for label,reuse in (("cold",False),("warm_uncached",False),("warm_cached",True)):
+                                          payload={"messages":[{"role":"user","content":question}],"max_tokens":-1,"chat_template_kwargs":{"enable_thinking":True},"temperature":0,"seed":42,"stream":False,"cache_prompt":reuse}
                                           req=urllib.request.Request("http://127.0.0.1:18089/v1/chat/completions",data=json.dumps(payload,ensure_ascii=False).encode(),headers={"Content-Type":"application/json"})
+                                          before=process_counters(proc.pid)
+                                          samples=[]
+                                          stop=threading.Event()
+                                          worker=threading.Thread(target=sample_gpu,args=(stop,samples),daemon=True)
+                                          worker.start()
                                           turn_start=time.monotonic()
-                                          # Bound each request by elapsed time, not token count.
-                                          with urllib.request.urlopen(req,timeout=1200) as response:
-                                              generated=json.load(response)
+                                          try:
+                                              with urllib.request.urlopen(req,timeout=900) as response:
+                                                  generated=json.load(response)
+                                          finally:
+                                              stop.set()
+                                              worker.join(timeout=6)
+                                          after=process_counters(proc.pid)
                                           turn=parse_chat_result(generated)
+                                          turn["label"]=label
                                           turn["question"]=question
+                                          turn["requested_cache_prompt"]=reuse
                                           turn["elapsed_seconds"]=round(time.monotonic()-turn_start,2)
-                                          turn["expected_number"]=21 if len(attempt["turns"])==0 else 14
-                                          turn["expected_number_present"]=bool(re.search(r"(?<!\d)"+str(turn["expected_number"])+r"(?!\d)",turn["answer"]))
+                                          turn["expected_number"]=21
+                                          turn["expected_number_present"]=bool(re.search(r"(?<!\d)21(?!\d)",turn["answer"]))
+                                          turn["process_counter_delta"]={k:after[k]-v for k,v in before.items() if k in after}
+                                          turn["gpu_samples"]=len(samples)
+                                          turn["gpu_mean_utilization"]={}
+                                          for i in range(r["gpu_count"]):
+                                              rows=[v for sample in samples for v in sample if int(v[0])==i]
+                                              if rows:
+                                                  turn["gpu_mean_utilization"][str(i)]={"compute_pct":round(statistics.mean(v[1] for v in rows),2),"memory_pct":round(statistics.mean(v[2] for v in rows),2),"peak_used_mib":max(v[3] for v in rows)}
+                                          turn["memory_after"]=memory_snapshot()
                                           attempt["turns"].append(turn)
-                                          answer=turn["answer"]
-                                          if not turn["natural_completion"]:
-                                              break
-                                          history.append({"role":"assistant","content":answer})
+                                          if not turn["natural_completion"]: break
                                       attempt["generated_text"]="\n".join(t["answer"] for t in attempt["turns"])
                                       attempt["tokens_predicted"]=sum(t["usage"].get("completion_tokens",0) for t in attempt["turns"])
                                       attempt["timings"]={"turns":len(attempt["turns"]),"total_elapsed_seconds":sum(t["elapsed_seconds"] for t in attempt["turns"])}
-                                      attempt["generation_ok"]=len(attempt["turns"])==2 and all(t["natural_completion"] for t in attempt["turns"])
-                                      attempt["stage"]="complete" if attempt["generation_ok"] else "chat_incomplete"
+                                      attempt["generation_ok"]=len(attempt["turns"])==3 and all(t["natural_completion"] and t["expected_number_present"] for t in attempt["turns"])
+                                      attempt["stage"]="complete" if attempt["generation_ok"] else "profile_incomplete"
                                   attempt["server_exit_before_cleanup"]=proc.poll()
                           except Exception as e:
                               attempt["error_type"]=type(e).__name__
