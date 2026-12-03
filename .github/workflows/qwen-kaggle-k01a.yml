@@ -1,4 +1,4 @@
-name: QWEN K01N pinned llama.cpp CUDA runtime and first GGUF shard
+name: QWEN K01O full exact model bounded inference
 on:
   push:
     branches:
@@ -14,7 +14,7 @@ jobs:
   allocate_once:
     if: github.repository == 'Kamara229/JessicaCore' && github.ref == 'refs/heads/research/qwen-kaggle' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 55
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -50,7 +50,7 @@ jobs:
           if c.returncode or not m: sys.exit("ACCOUNT_UNRESOLVED")
           owner=m.group(1)
           print("::add-mask::"+owner)
-          slug="runtime-llama-validation-"+os.environ["GITHUB_RUN_ID"]
+          slug="runtime-full-qwen-"+os.environ["GITHUB_RUN_ID"]
           handle=owner+"/"+slug
           print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
           api=KaggleApi()
@@ -309,6 +309,75 @@ jobs:
                       r["runtime"]["first_shard_bytes"]=p.stat().st_size
                       r["runtime"]["first_shard_verified"]=magic==b"GGUF" and p.stat().st_size==10946618
                       r["runtime"]["first_shard_sha256"]=hashlib.sha256(p.read_bytes()).hexdigest()
+                      r["inference"]={"stage":"download"}
+                      if not r["runtime"]["cuda_devices_detected"] or not r["runtime"]["first_shard_verified"]: raise RuntimeError("runtime not verified")
+                      if shutil.disk_usage(root).free < 75_000_000_000: raise RuntimeError("insufficient reported disk")
+                      if r["runtime"]["first_shard_sha256"]!="df6ba2c00267aa4853231fdb203ba76b67b7eadcfb372df65842760b9efa1a8d": raise RuntimeError("first shard digest mismatch")
+                      import sys
+                      revision="f5d175de2cf7f720d45d6064019a81fcf056e986"
+                      modeldir=root/"model"
+                      manifest=r["model"]["iq1_files"]
+                      start=time.monotonic()
+                      for entry in manifest:
+                          fp=modeldir/entry["path"]
+                          if not fp.is_file():
+                              download_code="from huggingface_hub import hf_hub_download; import sys; hf_hub_download('unsloth/Qwen3.8-Flash-Next-GGUF',sys.argv[1],revision=sys.argv[2],local_dir=sys.argv[3])"
+                              with (root/"download.log").open("ab") as log:
+                                  subprocess.run([sys.executable,"-c",download_code,entry["path"],revision,str(modeldir)],stdout=log,stderr=log,check=True,timeout=max(1,1800-(time.monotonic()-start)))
+                          if fp.stat().st_size!=entry["bytes"]: raise RuntimeError("shard size mismatch")
+                          with fp.open("rb") as stream:
+                              if stream.read(4)!=b"GGUF": raise RuntimeError("invalid GGUF")
+                          r["inference"]["downloaded_bytes"]=r["inference"].get("downloaded_bytes",0)+fp.stat().st_size
+                      r["inference"]["download_seconds"]=round(time.monotonic()-start,2)
+                      r["inference"]["stage"]="load"
+                      # mmap permits file-backed CPU pages to be reclaimed under RAM pressure.
+                      # Keep the large PLE embedding tensor on CPU. Fit the remaining layers
+                      # to the two devices, leaving 1 GiB margin on each.
+                      if server.name!="llama-server": raise RuntimeError("server unavailable")
+                      logpath=root/"server.log"
+                      command=[str(server),"-m",str(modeldir/first),"--load-mode","mmap","--override-tensor","per_layer_token_embd.*=CPU","--gpu-layers","auto","--fit","on","--fit-target","1024,1024","--tensor-split","1,1","--ctx-size","256","--parallel","1","--batch-size","64","--ubatch-size","32","--threads","2","--no-warmup","--host","127.0.0.1","--port","18089"]
+                      r["inference"]["load_mode"]="mmap"
+                      proc=None
+                      try:
+                          with logpath.open("wb") as log:
+                              proc=subprocess.Popen(command,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+                              begin=time.monotonic()
+                              while time.monotonic()-begin<360:
+                                  if proc.poll() is not None: break
+                                  try:
+                                      with urllib.request.urlopen("http://127.0.0.1:18089/health",timeout=3) as response:
+                                          if response.status==200:
+                                              r["inference"]["server_ready"]=True
+                                              break
+                                  except Exception: pass
+                                  time.sleep(3)
+                              r["inference"]["load_seconds"]=round(time.monotonic()-begin,2)
+                              if r["inference"].get("server_ready"):
+                                  r["inference"]["stage"]="generate"
+                                  payload={"prompt":"Question: What is the capital of France?\nAnswer:","n_predict":12,"temperature":0,"cache_prompt":False,"stream":False}
+                                  req=urllib.request.Request("http://127.0.0.1:18089/completion",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"})
+                                  with urllib.request.urlopen(req,timeout=240) as response:
+                                      generated=json.load(response)
+                                  r["inference"]["generated_text"]=str(generated.get("content",""))[:300]
+                                  timings=generated.get("timings",{})
+                                  r["inference"]["timings"]={k:v for k,v in timings.items() if isinstance(v,(int,float))}
+                                  r["inference"]["tokens_predicted"]=generated.get("tokens_predicted",timings.get("predicted_n",0))
+                                  r["inference"]["generation_ok"]=bool(r["inference"]["generated_text"].strip()) and bool(r["inference"]["tokens_predicted"])
+                                  r["inference"]["stage"]="complete"
+                              r["inference"]["server_exit_before_cleanup"]=proc.poll()
+                      finally:
+                          if proc and proc.poll() is None:
+                              import signal
+                              os.killpg(proc.pid,signal.SIGTERM)
+                              try: proc.wait(timeout=10)
+                              except subprocess.TimeoutExpired:
+                                  os.killpg(proc.pid,signal.SIGKILL)
+                                  proc.wait(timeout=10)
+                          if logpath.is_file():
+                              # Only keep bounded, known memory/offload/error diagnostic lines.
+                              tail=logpath.read_text(errors="replace").splitlines()
+                              r["inference"]["diagnostic_tail"]=[line[:300] for line in tail if any(x in line.lower() for x in ("buffer size","offload","error","failed","out of memory","alloc","model size","mmap","per_layer_token_embd"))][-25:]
+                              r["inference"]["memory_current_bytes"]=int(Path("/sys/fs/cgroup/memory.current").read_text()) if Path("/sys/fs/cgroup/memory.current").is_file() else None
               except Exception as e:
                   r["runtime"]["error_type"]=type(e).__name__
           r["nonce"]=__PROBE_NONCE_VALUE__
@@ -316,7 +385,7 @@ jobs:
                   import ast
                   code=code.replace("__PROBE_NONCE_VALUE__",repr(nonce))
                   compile(code,"gpu_runtime_probe","exec")
-                  value=execute(code,"json.dumps(r)",420)
+                  value=execute(code,"json.dumps(r)",3000)
                   if value is None: return "REMOTE_PROBE_NO_REPLY"
                   report=json.loads(ast.literal_eval(value))
                   if report.pop("nonce",None)!=nonce: return "PROBE_NONCE_MISMATCH"
@@ -325,7 +394,8 @@ jobs:
                   if not all(report.get("network",{}).get(h,{}).get("http") for h in ("huggingface.co","github.com","pypi.org")): return "NETWORK_NOT_VERIFIED"
                   if not report.get("model",{}).get("iq1_total_bytes"): return "MODEL_MANIFEST_UNVERIFIED"
                   if not report.get("runtime",{}).get("cuda_devices_detected") or not report.get("runtime",{}).get("first_shard_verified"): return "RUNTIME_OR_SHARD_NOT_VERIFIED"
-                  return "LLAMA_RUNTIME_AND_FIRST_SHARD_VERIFIED"
+                  if not report.get("inference",{}).get("generation_ok"): return "FULL_MODEL_GENERATION_NOT_VERIFIED"
+                  return "FULL_QWEN_GENERATION_VERIFIED"
               except Exception as e:
                   print("JUPYTER_ERROR_TYPE",type(e).__name__,flush=True)
                   return "JUPYTER_CONNECTION_OR_EXECUTION_FAILED"
@@ -388,6 +458,6 @@ jobs:
               if op is not None and not cancelled and result not in ("REJECTED",):
                   print("CLEANUP_UNCONFIRMED_CHECK_PRIVATE_NOTEBOOK",slug,flush=True)
           print("INTERACTIVE_RESULT",result,"cleanup_accepted",cancelled,flush=True)
-          if result!="LLAMA_RUNTIME_AND_FIRST_SHARD_VERIFIED" or not cancelled:
+          if result!="FULL_QWEN_GENERATION_VERIFIED" or not cancelled:
               sys.exit(1)
           PY
