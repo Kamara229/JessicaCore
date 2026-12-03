@@ -1,4 +1,4 @@
-name: QWEN K01Q conflict-free automatic fit and bounded manual fallback
+name: QWEN K01R full reasoning Russian multi-turn chat
 on:
   push:
     branches:
@@ -14,7 +14,7 @@ jobs:
   allocate_once:
     if: github.repository == 'Kamara229/JessicaCore' && github.ref == 'refs/heads/research/qwen-kaggle' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 95
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -42,7 +42,7 @@ jobs:
           if q.returncode: sys.exit("QUOTA_API_FAILED")
           line=next((x for x in q.stdout.splitlines() if re.match(r"\s*GPU\s+",x)),"")
           fields=line.split()
-          if len(fields)<4 or not fields[2].endswith("h") or float(fields[2][:-1])<1.25:
+          if len(fields)<4 or not fields[2].endswith("h") or float(fields[2][:-1])<2.0:
               sys.exit("QUOTA_GUARD")
           print("GPU_QUOTA",line.strip(),flush=True)
           c=cli("config","view")
@@ -50,7 +50,7 @@ jobs:
           if c.returncode or not m: sys.exit("ACCOUNT_UNRESOLVED")
           owner=m.group(1)
           print("::add-mask::"+owner)
-          slug="runtime-qwen-fit-fix-"+os.environ["GITHUB_RUN_ID"]
+          slug="runtime-qwen-reasoning-"+os.environ["GITHUB_RUN_ID"]
           handle=owner+"/"+slug
           print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
           api=KaggleApi()
@@ -334,7 +334,7 @@ jobs:
                       # tensor_buft_overrides and non-default n_gpu_layers.
                       # Keep auto-fit and manual placement as mutually exclusive modes.
                       if server.name!="llama-server": raise RuntimeError("server unavailable")
-                      common=[str(server),"-m",str(modeldir/first),"--load-mode","mmap","--ctx-size","256","--parallel","1","--batch-size","64","--ubatch-size","32","--threads","2","--no-warmup","--host","127.0.0.1","--port","18089"]
+                      common=[str(server),"-m",str(modeldir/first),"--load-mode","mmap","--ctx-size","4096","--reasoning","on","--reasoning-budget","-1","--parallel","1","--batch-size","64","--ubatch-size","32","--threads","2","--no-warmup","--host","127.0.0.1","--port","18089"]
                       profiles=[
                           ("pure_autofit",["--fit","on","--fit-target","2048,2048"]),
                           ("manual_12_gpu_layers",["--fit","off","--gpu-layers","12","--override-tensor","per_layer_token_embd.*=CPU"])
@@ -364,7 +364,7 @@ jobs:
                               with logpath.open("wb") as log:
                                   proc=subprocess.Popen(common+flags,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
                                   begin=time.monotonic()
-                                  while time.monotonic()-begin<360:
+                                  while time.monotonic()-begin<600:
                                       if proc.poll() is not None: break
                                       try:
                                           with urllib.request.urlopen("http://127.0.0.1:18089/health",timeout=3) as response:
@@ -378,16 +378,48 @@ jobs:
                                   attempt["memory_at_load_end"]=memory_snapshot()
                                   if attempt.get("server_ready"):
                                       attempt["stage"]="generate"
-                                      payload={"prompt":"Question: What is the capital of France?\nAnswer:","n_predict":12,"temperature":0,"cache_prompt":False,"stream":False}
-                                      req=urllib.request.Request("http://127.0.0.1:18089/completion",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"})
-                                      with urllib.request.urlopen(req,timeout=240) as response:
-                                          generated=json.load(response)
-                                      attempt["generated_text"]=str(generated.get("content",""))[:300]
-                                      timings=generated.get("timings",{})
-                                      attempt["timings"]={k:v for k,v in timings.items() if isinstance(v,(int,float))}
-                                      attempt["tokens_predicted"]=generated.get("tokens_predicted",timings.get("predicted_n",0))
-                                      attempt["generation_ok"]=bool(attempt["generated_text"].strip()) and bool(attempt["tokens_predicted"])
-                                      attempt["stage"]="complete"
+                                      # Use native GGUF chat template, not a raw completion prompt.
+                                      # No artificial reasoning or answer token budget. The session
+                                      # retains physical context and wall-clock safety limits.
+                                      questions=[
+                                          "Реши задачу на русском языке: у меня 17 яблок. Я отдал 5, затем купил ещё 9. Сколько яблок у меня стало? Объясни вычисление и дай окончательный ответ.",
+                                          "А если теперь отдать треть получившихся яблок, сколько останется? Объясни и дай ответ на русском языке."
+                                      ]
+                                      history=[]
+                                      attempt["turns"]=[]
+                                      for question in questions:
+                                          history.append({"role":"user","content":question})
+                                          payload={"messages":history,"max_tokens":-1,"chat_template_kwargs":{"enable_thinking":True},"stream":False,"cache_prompt":True}
+                                          req=urllib.request.Request("http://127.0.0.1:18089/v1/chat/completions",data=json.dumps(payload,ensure_ascii=False).encode(),headers={"Content-Type":"application/json"})
+                                          turn_start=time.monotonic()
+                                          # Bound each request by elapsed time, not token count.
+                                          with urllib.request.urlopen(req,timeout=1200) as response:
+                                              generated=json.load(response)
+                                          choice=generated.get("choices",[{}])[0]
+                                          message=choice.get("message",{})
+                                          answer=str(message.get("content") or "").strip()
+                                          reasoning=str(message.get("reasoning_content") or "")
+                                          if "<think>" in answer and "</think>" in answer:
+                                              before,after=answer.split("</think>",1)
+                                              reasoning=reasoning or before.split("<think>",1)[-1]
+                                              answer=after.strip()
+                                          elif "<think>" in answer:
+                                              reasoning=reasoning or answer
+                                              answer=""
+                                          finish=choice.get("finish_reason")
+                                          usage=generated.get("usage",{})
+                                          timings=generated.get("timings",{})
+                                          turn={"question":question,"answer":answer[:8000],"reasoning_chars":len(reasoning),"finish_reason":finish,"usage":usage,"elapsed_seconds":round(time.monotonic()-turn_start,2),"timings":{k:v for k,v in timings.items() if isinstance(v,(int,float))}}
+                                          turn["natural_completion"]=finish=="stop" and bool(answer) and bool(re.search(r"[А-Яа-яЁё]",answer))
+                                          attempt["turns"].append(turn)
+                                          if not turn["natural_completion"]:
+                                              break
+                                          history.append({"role":"assistant","content":answer})
+                                      attempt["generated_text"]="\n".join(t["answer"] for t in attempt["turns"])
+                                      attempt["tokens_predicted"]=sum(t["usage"].get("completion_tokens",0) for t in attempt["turns"])
+                                      attempt["timings"]={"turns":len(attempt["turns"]),"total_elapsed_seconds":sum(t["elapsed_seconds"] for t in attempt["turns"])}
+                                      attempt["generation_ok"]=len(attempt["turns"])==2 and all(t["natural_completion"] for t in attempt["turns"])
+                                      attempt["stage"]="complete" if attempt["generation_ok"] else "chat_incomplete"
                                   attempt["server_exit_before_cleanup"]=proc.poll()
                           except Exception as e:
                               attempt["error_type"]=type(e).__name__
@@ -411,6 +443,7 @@ jobs:
                               r["inference"]["generated_text"]=attempt["generated_text"]
                               r["inference"]["tokens_predicted"]=attempt["tokens_predicted"]
                               r["inference"]["timings"]=attempt["timings"]
+                              r["inference"]["turns"]=attempt["turns"]
                               r["inference"]["stage"]="complete"
                               break
                           if attempt.get("server_ready"):
@@ -419,7 +452,7 @@ jobs:
                               r["inference"]["stage"]="generation_unverified"
                               break
                           r["inference"]["stage"]="load_unverified"
-                          if time.monotonic()-start>2650:
+                          if time.monotonic()-start>3000:
                               r["inference"]["fallback_skipped"]="time_budget"
                               break
               except Exception as e:
@@ -429,7 +462,7 @@ jobs:
                   import ast
                   code=code.replace("__PROBE_NONCE_VALUE__",repr(nonce))
                   compile(code,"gpu_runtime_probe","exec")
-                  value=execute(code,"json.dumps(r)",3500)
+                  value=execute(code,"json.dumps(r)",5400)
                   if value is None: return "REMOTE_PROBE_NO_REPLY"
                   report=json.loads(ast.literal_eval(value))
                   if report.pop("nonce",None)!=nonce: return "PROBE_NONCE_MISMATCH"
