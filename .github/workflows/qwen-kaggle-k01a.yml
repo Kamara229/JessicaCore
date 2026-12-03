@@ -1,4 +1,4 @@
-name: QWEN project - independent Kaggle runtime control
+name: Kaggle S59 configuration replay - isolated control
 on:
   push:
     branches:
@@ -11,220 +11,77 @@ concurrency:
   group: qwen-kaggle-k01a
   cancel-in-progress: false
 jobs:
-  probe:
+  replay:
     if: github.repository == 'Kamara229/JessicaCore' && github.ref == 'refs/heads/research/qwen-kaggle'
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 12
     steps:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install official CLI
-        run: python -m pip install --quiet 'kaggle>=2.2.4,<3' six
-      - name: Submit private diagnostic and retrieve report
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six
+      - name: Replay S59 offline script using a new private notebook
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
         shell: bash
         run: |
           python - <<'PY'
-          import json, os, re, subprocess, sys, tempfile, time
+          import json, os, re, subprocess, tempfile, time
           from pathlib import Path
-          if not os.environ.get("KAGGLE_API_TOKEN"):
-              sys.exit("KAGGLE_SECRET_MISSING")
-          def cli(args, timeout=60):
-              try:
-                  return subprocess.run(["kaggle", *args], text=True,
-                      capture_output=True, timeout=timeout, check=False)
-              except subprocess.TimeoutExpired:
-                  sys.exit("KAGGLE_CLI_TIMEOUT")
-          def fail(stage, r):
-              msg = r.stdout + "\n" + r.stderr
-              codes = sorted(set(re.findall(r"(?<!\d)(?:400|401|403|404|409|422|429|500|503)(?!\d)", msg)))
-              print(stage, "exit=", r.returncode, "http_codes=", ",".join(codes))
-              for label in ("quota", "authentication", "permission", "phone", "accelerator", "not found", "invalid", "forbidden"):
-                  if label in msg.lower():
-                      print("SIGNAL:", label)
-              sys.exit(1)
-          quota = cli(["quota"])
-          if quota.returncode:
-              fail("QUOTA", quota)
-          print("QUOTA_AUTH_OK", flush=True)
-          print("CLI_VERSION", cli(["--version"]).stdout.strip())
-          for line in quota.stdout.splitlines():
-              if re.search(r"(?i)gpu|t4|accelerator|hours", line) and not re.search(r"(?i)token|key|user|email|@", line):
-                  print("QUOTA_INFO", line[:180])
-          config = cli(["config", "view"])
-          if config.returncode:
-              fail("CONFIG", config)
-          m = re.search(r"(?im)^\s*(?:-\s*)?username\s*:\s*([a-z0-9][a-z0-9_-]*)\s*$", config.stdout)
-          if not m:
-              sys.exit("KAGGLE_USERNAME_NOT_RESOLVED")
-          owner = m.group(1)
-          print("::add-mask::" + owner)
-          slug = "gpu-runtime-control-" + os.environ["GITHUB_RUN_ID"]
-          handle = owner + "/" + slug
-          title = "GPU Runtime Control " + os.environ["GITHUB_RUN_ID"]
-          import uuid
-          nonce = uuid.uuid4().hex
-          root = Path(tempfile.mkdtemp())
-          probe = r'''
-          import json, os, shutil, subprocess
-          from pathlib import Path
-          report = {"experiment": "GPU-RUNTIME-CONTROL", "nonce": "__NONCE__", "cuda_ok": False}
-          def memory_file(path):
-              try:
-                  value = Path(path).read_text().strip()
-                  return int(value) if value.isdigit() else None
-              except OSError:
-                  return None
-          report["ram_total_bytes"] = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-          report["cgroup_memory_limit_bytes"] = memory_file("/sys/fs/cgroup/memory.max") or memory_file("/sys/fs/cgroup/memory/memory.limit_in_bytes")
-          report["storage"] = {}
-          report["mounts"] = []
-          for line in Path("/proc/self/mountinfo").read_text().splitlines():
-              fields = line.split()
-              if len(fields) > 5 and fields[4] in ("/", "/tmp", "/kaggle/working", "/kaggle/input"):
-                  report["mounts"].append({"path": fields[4], "device": fields[2], "options": fields[5]})
-          for p in ("/kaggle/working", "/tmp", "/kaggle/input"):
-              if Path(p).exists():
-                  d = shutil.disk_usage(p)
-                  report["storage"][p] = {"total_bytes": d.total, "free_bytes": d.free}
-          try:
-              smi = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,memory.free,driver_version", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=30)
-              report["nvidia_smi"] = smi.stdout.strip().splitlines() if smi.returncode == 0 else []
-          except Exception as e:
-              report["smi_error_type"] = type(e).__name__
-          try:
-              import torch
-              report["torch_version"] = str(torch.__version__)
-              report["cuda_version"] = torch.version.cuda
-              report["gpu_count"] = torch.cuda.device_count()
-              report["gpus"] = []
-              for i in range(report["gpu_count"]):
-                  p = torch.cuda.get_device_properties(i)
-                  x = torch.ones((256,256), device=f"cuda:{i}", dtype=torch.float32)
-                  value = float((x @ x)[0,0].item())
-                  torch.cuda.synchronize(i)
-                  report["gpus"].append({"name": p.name, "vram_bytes": p.total_memory, "compute_capability": [p.major,p.minor], "matmul_ok": value == 256.0})
-              report["cuda_ok"] = bool(report["gpus"]) and all(g["matmul_ok"] for g in report["gpus"])
-          except Exception as e:
-              report["cuda_error_type"] = type(e).__name__
-          try:
-              import tempfile
-              with tempfile.TemporaryFile(dir="/tmp") as tmp:
-                  tmp.write(b"0" * (1024*1024))
-                  tmp.flush()
-                  os.fsync(tmp.fileno())
-              report["tmp_write_ok"] = True
-          except Exception as e:
-              report["tmp_write_error_type"] = type(e).__name__
-          import socket, urllib.request, urllib.error
-          report["network"] = {}
-          for host in ("huggingface.co", "github.com", "pypi.org"):
-              check = {}
-              try:
-                  socket.getaddrinfo(host, 443)
-                  check["dns_ok"] = True
-              except Exception as e:
-                  check["dns_error"] = type(e).__name__
-              try:
-                  with urllib.request.urlopen("https://" + host + "/", timeout=8) as response:
-                      check["https_status"] = response.status
-              except urllib.error.HTTPError as e:
-                  check["https_status"] = e.code
-              except Exception as e:
-                  check["https_error"] = type(e).__name__
-                  reason = getattr(e, "reason", None)
-                  check["reason_type"] = type(reason).__name__ if reason is not None else None
-              report["network"][host] = check
-          report["gpu_device_nodes"] = sorted(p.name for p in Path("/dev").glob("nvidia*"))
-          out = Path("/kaggle/working/runtime_control.json")
-          out.write_text(json.dumps(report, indent=2))
-          print(json.dumps(report))
-          '''
-          probe = probe.replace('__NONCE__', nonce)
-          compile(probe, 'runtime_control', 'exec')
-          notebook = {"nbformat": 4, "nbformat_minor": 5, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}, "kaggle": {"accelerator": "gpu", "isGpuEnabled": True, "isInternetEnabled": True, "language": "python", "sourceType": "notebook"}}, "cells": [{"id": "probe", "cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": probe.splitlines(keepends=True)}]}
-          (root / "probe.ipynb").write_text(json.dumps(notebook))
-          meta = {"id": handle, "title": title, "code_file": "probe.ipynb",
-                  "language": "python", "kernel_type": "notebook", "is_private": True,
-                  "enable_gpu": True, "enable_internet": True, "machine_shape": "NvidiaTeslaT4",
-                  "dataset_sources": [], "competition_sources": [], "kernel_sources": [], "model_sources": []}
-          (root / "kernel-metadata.json").write_text(json.dumps(meta))
-          # Use the official SDK request rather than the CLI save wrapper.
-          from kaggle.api.kaggle_api_extended import KaggleApi
-          from kagglesdk.kernels.types.kernels_api_service import ApiSaveKernelRequest
-          from kagglesdk.kernels.types.kernels_enums import KernelExecutionType
-          api = KaggleApi()
-          api.authenticate()
-          request = ApiSaveKernelRequest()
-          request.slug = handle
-          request.new_title = title
-          notebook["cells"][0]["source"] = probe
-          notebook["metadata"].pop("kaggle", None)
-          request.text = json.dumps(notebook)
-          request.language = "python"
-          request.kernel_type = "notebook"
-          request.is_private = True
-          request.enable_gpu = True
-          request.enable_tpu = False
-          request.enable_internet = True
-          request.machine_shape = "NvidiaTeslaT4"
-          request.kernel_execution_type = KernelExecutionType.SAVE_AND_RUN_ALL
-          request.session_timeout_seconds = 600
-          print("SDK_REQUEST_SETTINGS", json.dumps({"machine_shape": request.machine_shape, "gpu": request.enable_gpu, "internet": request.enable_internet, "execution_type": request.kernel_execution_type.name}), flush=True)
-          try:
-              with api.build_kaggle_client() as client:
-                  response = client.kernels.kernels_api_client.save_kernel(request)
-          except Exception as e:
-              print("SDK_EXCEPTION", type(e).__name__)
-              sys.exit(1)
-          if response.error:
-              msg = response.error.lower()
-              print("SDK_RESPONSE_ERROR", {k: k in msg for k in ("image", "permission", "verification", "phone", "quota", "accelerator", "internet", "not allowed", "invalid")})
-              sys.exit(1)
-          version = response.version_number
-          if not version:
-              sys.exit("SDK_NO_VERSION")
-          print("KAGGLE_PUSH_ACCEPTED", "version", version, flush=True)
-          versioned_handle = handle + "/" + str(version)
-          pulled = root / "pulled"
-          pulled.mkdir()
-          rmeta = cli(["kernels", "pull", handle, "-p", str(pulled), "-m"], 60)
-          if rmeta.returncode == 0 and (pulled / "kernel-metadata.json").exists():
-              persisted = json.loads((pulled / "kernel-metadata.json").read_text())
-              print("KAGGLE_PERSISTED_SETTINGS=" + json.dumps({k: persisted.get(k) for k in ("enable_gpu", "enable_internet", "machine_shape", "docker_image", "kernel_type", "is_private")}))
-          else:
-              print("KAGGLE_METADATA_PULL_UNAVAILABLE", rmeta.returncode)
-          for attempt in range(32):
-              r = cli(["kernels", "status", versioned_handle], 30)
+          def cli(*args):
+              return subprocess.run(["kaggle", *args], capture_output=True, text=True, timeout=90)
+          def verify(r, stage):
               if r.returncode:
-                  fail("STATUS", r)
-              state = (r.stdout + "\n" + r.stderr).lower()
-              if re.search(r"\b(?:error|failed|cancelled|canceled)\b", state):
-                  sys.exit("KAGGLE_RUN_FAILED")
-              if re.search(r"\b(?:complete|completed)\b", state):
-                  output = root / "output"
-                  output.mkdir()
-                  r = cli(["kernels", "output", versioned_handle, "-p", str(output)], 90)
-                  if r.returncode:
-                      fail("OUTPUT", r)
-                  files = list(output.rglob("runtime_control.json"))
-                  if len(files) != 1:
-                      sys.exit("REPORT_MISSING_OR_AMBIGUOUS")
-                  report = json.loads(files[0].read_text())
-                  if report.get("experiment") != "GPU-RUNTIME-CONTROL" or report.get("nonce") != nonce:
-                      sys.exit("REPORT_INVALID")
-                  # The public CI log contains only hardware/model metadata, not credentials.
-                  report.pop("nonce", None)
-                  print("RUNTIME_CONTROL_REPORT=" + json.dumps(report, ensure_ascii=True), flush=True)
-                  if not report.get("cuda_ok"):
-                      sys.exit("CUDA_NOT_VERIFIED")
-                  print("RUNTIME_CONTROL_CUDA_VERIFIED")
-                  if not all(report.get("network", {}).get(host, {}).get("https_status") for host in ("huggingface.co", "github.com", "pypi.org")):
-                      sys.exit("NETWORK_NOT_VERIFIED")
-                  sys.exit(0)
-              print("KAGGLE_STATUS_POLL", attempt + 1, flush=True)
-              time.sleep(20)
-          sys.exit("KAGGLE_PENDING_AT_POLL_LIMIT")
+                  print(stage, "EXIT", r.returncode)
+                  print("HTTP_CODES", sorted(set(re.findall(r"(?<!\d)(?:400|401|403|404|409|422|429|500|503)(?!\d)", r.stderr + r.stdout))))
+                  raise SystemExit(1)
+          quota = cli("quota")
+          verify(quota, "QUOTA")
+          line = next((v for v in quota.stdout.splitlines() if re.match(r"\s*GPU\s+", v)), "")
+          fields = line.split()
+          if len(fields) < 4 or not fields[2].endswith("h") or float(fields[2][:-1]) < .5:
+              raise SystemExit("QUOTA_GUARD")
+          print("GPU_QUOTA", line.strip(), flush=True)
+          config = cli("config", "view")
+          verify(config, "CONFIG")
+          match = re.search(r"(?im)^\s*(?:-\s*)?username\s*:\s*([a-z0-9][a-z0-9_-]*)\s*$", config.stdout)
+          if not match:
+              raise SystemExit("ACCOUNT_UNRESOLVED")
+          owner = match.group(1)
+          print("::add-mask::" + owner)
+          run = os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
+          title = "GPU S59 Replay " + run.replace("-", " ")
+          handle = owner + "/gpu-s59-replay-" + run
+          root = Path(tempfile.mkdtemp())
+          code = "\"\"\"S59 bounded GPU availability/numerical preflight; CPU-portable, NOT quality proof.\n\nNo model weights or secrets are read or submitted. Equivalent CPU/GPU\nFP32 matrix operations are compared with an explicit numerical tolerance.\nDesigned to complete fast on Kaggle's free quota, or run on CPU elsewhere.\n\"\"\"\nfrom __future__ import annotations\nimport json, os, platform, time\nfrom pathlib import Path\nimport torch\n\ntorch.set_num_threads(2)\ntorch.manual_seed(59059)\ncuda=bool(torch.cuda.is_available())\ndevice=torch.device(\"cuda:0\" if cuda else \"cpu\")\nsize=192\nleft=torch.randn(size,size,dtype=torch.float32)\nright=torch.randn(size,size,dtype=torch.float32)\nref=left @ right\nstart=time.perf_counter()\nif cuda:\n    gpuinfo=torch.cuda.get_device_properties(0)\n    cap={\"name\":gpuinfo.name,\"memory_bytes\":gpuinfo.total_memory,\n         \"cuda_device_count\":torch.cuda.device_count()}\nelse:\n    cap={\"name\":\"CPU_ONLY\",\"memory_bytes\":0,\"cuda_device_count\":0}\na=left.to(device)\nb=right.to(device)\ngot=a @ b\nif cuda: torch.cuda.synchronize()\nrelative=((got.detach().cpu()-ref).abs() / ref.abs().clamp_min(.01)).max().item()\nabsolute=(got.detach().cpu()-ref).abs().max().item()\nrecord={\n    \"stage\":\"CALIBRI_S59_GPU_CAPABILITY_PREFLIGHT\",\n    \"torch_version\":torch.__version__,\n    \"device\":str(device),\n    \"accelerator\":cap,\n    \"float32_192matmul_max_abs_difference\":absolute,\n    \"float32_192matmul_max_relative_difference\":relative,\n    \"tolerance_abs\":.0005,\n    \"numerical_probe_pass\":absolute < .0005,\n    \"cpu_portable\":True,\n    \"model_quality_testing_performed\":False,\n    \"no_train_no_model_changes\":True,\n    \"duration_seconds\":time.perf_counter()-start,\n    \"quota_fallback_contract\":\"Same PyTorch test runs on CPU; GPU optional.\"\n}\nPath(\"/kaggle/working\" if Path(\"/kaggle/working\").is_dir() else \".\").joinpath(\n   \"calibri_s59_gpu_preflight.json\").write_text(json.dumps(record,indent=2))\nprint(\"CALIBRI_S59_PUBLIC_PREFLIGHT=\"+json.dumps(record),flush=True)\nif not record[\"numerical_probe_pass\"]: raise SystemExit(\"numerical probe failed\")\n"
+          compile(code, "s59_preflight", "exec")
+          (root / "preflight.py").write_text(code)
+          metadata = {"id":handle,"title":title,"code_file":"preflight.py","language":"python","kernel_type":"script","is_private":True,"enable_gpu":True,"enable_internet":False,"machine_shape":"NvidiaTeslaT4","dataset_sources":[],"competition_sources":[],"kernel_sources":[],"model_sources":[]}
+          (root/"kernel-metadata.json").write_text(json.dumps(metadata))
+          r=cli("kernels","push","-p",str(root),"--accelerator","NvidiaTeslaT4","--timeout","300")
+          verify(r,"PUSH")
+          print("S59_REPLAY_SUBMITTED",flush=True)
+          for i in range(24):
+              r=cli("kernels","status",handle)
+              verify(r,"STATUS")
+              state=(r.stdout+"\n"+r.stderr).lower()
+              if re.search(r"\b(?:error|failed|cancelled|canceled)\b",state):
+                  raise SystemExit("KAGGLE_RUN_FAILED")
+              if re.search(r"\b(?:complete|completed)\b",state):
+                  out=root/"output"
+                  out.mkdir()
+                  r=cli("kernels","output",handle,"-p",str(out))
+                  verify(r,"OUTPUT")
+                  p=out/"calibri_s59_gpu_preflight.json"
+                  if not p.is_file():
+                      raise SystemExit("MISSING_REPORT")
+                  report=json.loads(p.read_text())
+                  print("S59_REPLAY_REPORT="+json.dumps(report),flush=True)
+                  if report.get("device")!="cuda:0" or not report.get("numerical_probe_pass"):
+                      raise SystemExit("CUDA_NOT_VERIFIED")
+                  print("CUDA_VERIFIED",flush=True)
+                  raise SystemExit(0)
+              print("POLL",i+1,flush=True)
+              time.sleep(15)
+          raise SystemExit("PENDING_AT_LIMIT")
           PY
