@@ -1,4 +1,4 @@
-name: QWEN K01G interactive Jupyter CUDA and network verification
+name: QWEN K01H staged Jupyter protocol and CUDA verification
 on:
   push:
     branches:
@@ -50,7 +50,7 @@ jobs:
           if c.returncode or not m: sys.exit("ACCOUNT_UNRESOLVED")
           owner=m.group(1)
           print("::add-mask::"+owner)
-          slug="runtime-jupyter-control-"+os.environ["GITHUB_RUN_ID"]
+          slug="runtime-jupyter-staged-"+os.environ["GITHUB_RUN_ID"]
           handle=owner+"/"+slug
           print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
           api=KaggleApi()
@@ -155,6 +155,58 @@ jobs:
                   session=uuid.uuid4().hex
                   channel="wss://"+p.netloc+p.path.rstrip("/")+"/api/kernels/"+kid+"/channels?session_id="+session
                   ws=websocket.create_connection(channel,header=[k+": "+v for k,v in headers.items()],timeout=15,redirect_limit=0)
+                  print("WEBSOCKET_CONNECTED",flush=True)
+                  import struct
+                  def send(kind,content):
+                      mid=uuid.uuid4().hex
+                      msg={"header":{"msg_id":mid,"username":"runtime","session":session,"date":datetime.datetime.now(datetime.timezone.utc).isoformat(),"msg_type":kind,"version":"5.3"},"parent_header":{},"metadata":{},"content":content,"channel":"shell","buffers":[]}
+                      ws.send(json.dumps(msg))
+                      return mid
+                  def receive(mid, expected, seconds):
+                      until=time.monotonic()+seconds
+                      counts={}
+                      while time.monotonic()<until:
+                          try:
+                              data=ws.recv()
+                          except websocket.WebSocketTimeoutException:
+                              continue
+                          if isinstance(data,bytes):
+                              try:
+                                  n,off=struct.unpack_from("!II",data)
+                                  if not 1<=n<=1000 or not 8<=off<len(data): continue
+                                  end=struct.unpack_from("!I",data,8)[0] if n>1 else len(data)
+                                  data=data[off:end].decode("utf-8")
+                              except (ValueError,UnicodeError,struct.error): continue
+                          try: ev=json.loads(data)
+                          except (ValueError,TypeError): continue
+                          if not isinstance(ev,dict): continue
+                          kind=ev.get("msg_type",ev.get("header",{}).get("msg_type"))
+                          if not isinstance(kind,str) or not re.fullmatch(r"[a-z_]{1,60}",kind): continue
+                          counts[kind]=counts.get(kind,0)+1
+                          if ev.get("parent_header",{}).get("msg_id")!=mid: continue
+                          if kind==expected:
+                              print("JUPYTER_REPLY",kind,"frames",counts,flush=True)
+                              return ev.get("content",{})
+                      print("JUPYTER_REPLY_TIMEOUT",expected,"frames",counts,flush=True)
+                      return None
+                  def execute(code,expr,seconds):
+                      mid=send("execute_request",{"code":code,"silent":False,"store_history":False,"user_expressions":{"answer":expr},"allow_stdin":False,"stop_on_error":True})
+                      result=receive(mid,"execute_reply",seconds)
+                      if result is None: return None
+                      if result.get("status")!="ok":
+                          print("EXECUTE_REPLY_ERROR",str(result.get("ename","unknown"))[:50],flush=True)
+                          return None
+                      ans=result.get("user_expressions",{}).get("answer",{})
+                      return ans.get("data",{}).get("text/plain") if ans.get("status")=="ok" else None
+                  ws.settimeout(4)
+                  ready=False
+                  for _ in range(3):
+                      if receive(send("kernel_info_request",{}),"kernel_info_reply",20) is not None:
+                          ready=True
+                          break
+                  if not ready: return "KERNEL_NOT_READY"
+                  if execute("","2+2",30)!="4": return "ARITHMETIC_NOT_VERIFIED"
+                  print("REMOTE_ARITHMETIC_VERIFIED",flush=True)
                   code=r'''import json, socket, urllib.request, urllib.error, subprocess, shutil, os
           import torch
           r={"cuda_ok":False,"gpu_count":torch.cuda.device_count(),"torch":str(torch.__version__),"cuda_version":torch.version.cuda,"gpus":[]}
@@ -178,46 +230,19 @@ jobs:
               except Exception as e:
                   r["network"][host]={"error_type":type(e).__name__}
           r["storage_free"]={p:shutil.disk_usage(p).free for p in ("/tmp","/kaggle/working") if os.path.isdir(p)}
-          print("PROBE_NONCE_"+NONCE+"="+json.dumps(r),flush=True)
+          r["nonce"]=__PROBE_NONCE_VALUE__
           '''
-                  code=code.replace("NONCE",repr(nonce))
+                  import ast
+                  code=code.replace("__PROBE_NONCE_VALUE__",repr(nonce))
                   compile(code,"gpu_runtime_probe","exec")
-                  msgid=uuid.uuid4().hex
-                  msg={"header":{"msg_id":msgid,"username":"runtime","session":session,"date":datetime.datetime.now(datetime.timezone.utc).isoformat(),"msg_type":"execute_request","version":"5.3"},"parent_header":{},"metadata":{},"content":{"code":code,"silent":False,"store_history":False,"user_expressions":{},"allow_stdin":False,"stop_on_error":True},"channel":"shell","buffers":[]}
-                  ws.send(json.dumps(msg))
-                  deadline=time.monotonic()+120
-                  output=""
-                  while time.monotonic()<deadline:
-                      try:
-                          data=ws.recv()
-                      except websocket.WebSocketTimeoutException:
-                          continue
-                      if not isinstance(data,str):
-                          continue
-                      event=json.loads(data)
-                      if event.get("parent_header",{}).get("msg_id")!=msgid:
-                          continue
-                      kind=event.get("msg_type",event.get("header",{}).get("msg_type"))
-                      content=event.get("content",{})
-                      if kind=="stream":
-                          output=(output+str(content.get("text","")))[-30000:]
-                          marker="PROBE_NONCE_"+nonce+"="
-                          if marker in output:
-                              value=output.split(marker,1)[1].splitlines()[0]
-                              try:
-                                  report=json.loads(value)
-                              except json.JSONDecodeError:
-                                  continue
-                              print("JUPYTER_PROBE_REPORT",json.dumps(report),flush=True)
-                              if not report.get("cuda_ok"):
-                                  return "CUDA_NOT_VERIFIED"
-                              if not all(report.get("network",{}).get(h,{}).get("http") for h in ("huggingface.co","github.com","pypi.org")):
-                                  return "NETWORK_NOT_VERIFIED"
-                              return "CUDA_AND_NETWORK_VERIFIED"
-                      if kind=="error":
-                          print("REMOTE_EXECUTION_ERROR",str(content.get("ename","unknown"))[:50],flush=True)
-                          return "REMOTE_EXECUTION_FAILED"
-                  return "REMOTE_PROBE_TIMEOUT"
+                  value=execute(code,"json.dumps(r)",120)
+                  if value is None: return "REMOTE_PROBE_NO_REPLY"
+                  report=json.loads(ast.literal_eval(value))
+                  if report.pop("nonce",None)!=nonce: return "PROBE_NONCE_MISMATCH"
+                  print("JUPYTER_PROBE_REPORT",json.dumps(report),flush=True)
+                  if not report.get("cuda_ok"): return "CUDA_NOT_VERIFIED"
+                  if not all(report.get("network",{}).get(h,{}).get("http") for h in ("huggingface.co","github.com","pypi.org")): return "NETWORK_NOT_VERIFIED"
+                  return "CUDA_AND_NETWORK_VERIFIED"
               except Exception as e:
                   print("JUPYTER_ERROR_TYPE",type(e).__name__,flush=True)
                   return "JUPYTER_CONNECTION_OR_EXECUTION_FAILED"
