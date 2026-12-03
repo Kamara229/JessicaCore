@@ -1,4 +1,4 @@
-name: QWEN K01D explicit SDK SaveAndRunAll
+name: QWEN K01E explicit official GPU image
 on:
   push:
     branches:
@@ -61,14 +61,14 @@ jobs:
               sys.exit("KAGGLE_USERNAME_NOT_RESOLVED")
           owner = m.group(1)
           print("::add-mask::" + owner)
-          slug = "qwen-k01d-resources-" + os.environ["GITHUB_RUN_ID"]
+          slug = "qwen-k01e-resources-" + os.environ["GITHUB_RUN_ID"]
           handle = owner + "/" + slug
-          title = "Qwen K01D Resources " + os.environ["GITHUB_RUN_ID"]
+          title = "Qwen K01E Resources " + os.environ["GITHUB_RUN_ID"]
           root = Path(tempfile.mkdtemp())
           probe = r'''
           import json, os, shutil, subprocess
           from pathlib import Path
-          report = {"experiment": "QWEN-K01D", "cuda_ok": False}
+          report = {"experiment": "QWEN-K01E", "cuda_ok": False}
           def memory_file(path):
               try:
                   value = Path(path).read_text().strip()
@@ -146,7 +146,7 @@ jobs:
               report["iq1_s_bytes"] = sum(x["bytes"] for x in files) if files and all(isinstance(x["bytes"],int) for x in files) else None
           except Exception as e:
               report["hf_error_type"] = type(e).__name__
-          out = Path("/kaggle/working/qwen_k01d.json")
+          out = Path("/kaggle/working/qwen_k01e.json")
           out.write_text(json.dumps(report, indent=2))
           print(json.dumps(report))
           '''
@@ -163,7 +163,57 @@ jobs:
           from kagglesdk.kernels.types.kernels_enums import KernelExecutionType
           api = KaggleApi()
           api.authenticate()
+          # Resolve a server-known official GPU image from existing GPU notebook metadata.
+          import csv, io
+          from kagglesdk.kernels.types.kernels_api_service import ApiGetKernelRequest
+          def lookup_image(rows, own):
+              for row in rows[:20]:
+                  ref = row.get("ref", "")
+                  if not re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+", ref):
+                      continue
+                  if own and "/qwen-k01" in ref:
+                      continue
+                  owner_slug, kernel_slug = ref.split("/")
+                  req = ApiGetKernelRequest()
+                  req.user_name = owner_slug
+                  req.kernel_slug = kernel_slug
+                  try:
+                      with api.build_kaggle_client() as client:
+                          result = client.kernels.kernels_api_client.get_kernel(req)
+                      m = result.metadata
+                      image = m.docker_image if m else ""
+                      if m and m.enable_gpu and re.fullmatch(r"(?:gcr\.io/kaggle-gpu-images/python|[a-z0-9.-]+-docker\.pkg\.dev/[a-zA-Z0-9_./-]+/python)@sha256:[a-f0-9]{64}", image or ""):
+                          return image
+                  except Exception:
+                      continue
+              return None
+          image = None
+          for flags, label in [
+              (["-m", "--sort-by", "dateRun"], "OWN_HISTORY"),
+              (["-s", "GPU T4", "--sort-by", "dateRun"], "PUBLIC_GPU_METADATA"),
+          ]:
+              listed = cli(["kernels", "list", *flags, "-v", "--page-size", "20"], 45)
+              if listed.returncode == 0:
+                  rows = list(csv.DictReader(io.StringIO(listed.stdout)))
+                  image = lookup_image(rows, label == "OWN_HISTORY")
+                  if image:
+                      print("GPU_IMAGE_SOURCE", label, flush=True)
+                      break
+          if not image:
+              # Official Kaggle GPU image; resolve registry digest without downloading layers.
+              try:
+                  rr = subprocess.run(["docker", "buildx", "imagetools", "inspect", "gcr.io/kaggle-gpu-images/python:latest"], capture_output=True, text=True, timeout=60)
+                  digest = re.search(r"(?m)^Digest:\s+(sha256:[a-f0-9]{64})\s*$", rr.stdout)
+                  if rr.returncode == 0 and digest:
+                      image = "gcr.io/kaggle-gpu-images/python@" + digest.group(1)
+                      print("GPU_IMAGE_SOURCE", "OFFICIAL_REGISTRY", flush=True)
+              except Exception:
+                  pass
+          if not image:
+              sys.exit("OFFICIAL_GPU_IMAGE_NOT_RESOLVED")
+          print("GPU_IMAGE", image, flush=True)
           request = ApiSaveKernelRequest()
+          request.docker_image = image
           request.slug = handle
           request.new_title = title
           notebook["cells"][0]["source"] = probe
@@ -186,7 +236,8 @@ jobs:
               print("SDK_EXCEPTION", type(e).__name__)
               sys.exit(1)
           if response.error:
-              print("SDK_RESPONSE_ERROR", True)
+              msg = response.error.lower()
+              print("SDK_RESPONSE_ERROR", {k: k in msg for k in ("image", "permission", "verification", "phone", "quota", "accelerator", "internet", "not allowed", "invalid")})
               sys.exit(1)
           version = response.version_number
           if not version:
@@ -197,7 +248,7 @@ jobs:
           rmeta = cli(["kernels", "pull", handle, "-p", str(pulled), "-m"], 60)
           if rmeta.returncode == 0 and (pulled / "kernel-metadata.json").exists():
               persisted = json.loads((pulled / "kernel-metadata.json").read_text())
-              print("KAGGLE_PERSISTED_SETTINGS=" + json.dumps({k: persisted.get(k) for k in ("enable_gpu", "enable_internet", "machine_shape", "docker_image_pinning_type", "kernel_type", "is_private")}))
+              print("KAGGLE_PERSISTED_SETTINGS=" + json.dumps({k: persisted.get(k) for k in ("enable_gpu", "enable_internet", "machine_shape", "docker_image", "kernel_type", "is_private")}))
           else:
               print("KAGGLE_METADATA_PULL_UNAVAILABLE", rmeta.returncode)
           for attempt in range(32):
@@ -213,17 +264,19 @@ jobs:
                   r = cli(["kernels", "output", handle, "-p", str(output)], 90)
                   if r.returncode:
                       fail("OUTPUT", r)
-                  files = list(output.rglob("qwen_k01d.json"))
+                  files = list(output.rglob("qwen_k01e.json"))
                   if len(files) != 1:
                       sys.exit("REPORT_MISSING_OR_AMBIGUOUS")
                   report = json.loads(files[0].read_text())
-                  if report.get("experiment") != "QWEN-K01D":
+                  if report.get("experiment") != "QWEN-K01E":
                       sys.exit("REPORT_INVALID")
                   # The public CI log contains only hardware/model metadata, not credentials.
-                  print("QWEN_K01D_REPORT=" + json.dumps(report, ensure_ascii=True), flush=True)
+                  print("QWEN_K01E_REPORT=" + json.dumps(report, ensure_ascii=True), flush=True)
                   if not report.get("cuda_ok"):
                       sys.exit("CUDA_NOT_VERIFIED")
-                  print("QWEN_K01D_CUDA_VERIFIED")
+                  print("QWEN_K01E_CUDA_VERIFIED")
+                  if not report.get("iq1_s_bytes"):
+                      sys.exit("HF_MODEL_METADATA_NOT_REACHABLE")
                   sys.exit(0)
               print("KAGGLE_STATUS_POLL", attempt + 1, flush=True)
               time.sleep(20)
