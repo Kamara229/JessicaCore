@@ -1,4 +1,4 @@
-name: QWEN K01I prepare private browser control without execution
+name: QWEN K01J read-only Kaggle account settings audit
 on:
   push:
     branches:
@@ -8,58 +8,91 @@ on:
 permissions:
   contents: read
 jobs:
-  prepare:
+  account_audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install --quiet 'kaggle==2.2.5' six
-      - name: Save independent UI test without starting a session
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests
+      - name: Audit existing account authorization and saved notebook configuration
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
         run: |
           python - <<'PY'
-          import json, os, re, subprocess, sys
+          import json, os, re, subprocess, tempfile
           from pathlib import Path
-          from kaggle.api.kaggle_api_extended import KaggleApi
-          from kagglesdk.kernels.types.kernels_api_service import ApiSaveKernelRequest
-          from kagglesdk.kernels.types.kernels_enums import KernelExecutionType
-          c=subprocess.run(["kaggle","config","view"],capture_output=True,text=True,timeout=45)
-          m=re.search(r"(?im)^\s*(?:-\s*)?username\s*:\s*([a-z0-9][a-z0-9_-]*)\s*$",c.stdout)
-          if c.returncode or not m: sys.exit("ACCOUNT_UNRESOLVED")
-          owner=m.group(1)
-          print("::add-mask::"+owner)
-          nb=json.loads(Path("research/qwen/kaggle/k01i-ui-control.ipynb").read_text())
-          for cell in nb["cells"]:
-              if cell["cell_type"]=="code": compile(cell["source"],"k01i","exec")
-          slug="qwen-k01i-ui-control-"+os.environ["GITHUB_RUN_ID"]
-          req=ApiSaveKernelRequest()
-          req.slug=owner+"/"+slug
-          req.new_title=slug.replace("-"," ")
-          req.language="python"
-          req.kernel_type="notebook"
-          req.is_private=True
-          req.enable_gpu=True
-          req.enable_internet=True
-          req.machine_shape="NvidiaTeslaT4"
-          req.kernel_execution_type=KernelExecutionType.QUICK_SAVE
-          req.text=json.dumps(nb)
-          api=KaggleApi()
-          api.authenticate()
-          try:
-              with api.build_kaggle_client() as client:
-                  saved=client.kernels.kernels_api_client.save_kernel(req)
-              if saved.error:
-                  sys.exit("SAVE_REJECTED")
-          except Exception as e:
-              print("SAVE_ERROR_TYPE",type(e).__name__)
-              sys.exit(1)
-          print("PRIVATE_UI_NOTEBOOK_SLUG",slug)
-          print("QUICK_SAVE_VERSION",saved.version_number)
-          print("NO_COMPUTE_SESSION_REQUESTED")
+          from urllib.parse import urlsplit
+          import requests
+          def cli(*args):
+              return subprocess.run(["kaggle",*args],capture_output=True,text=True,timeout=60)
+          report={"experiment":"K01J","mode":"read_only","phone_verification":"unknown","compute_started":False}
+          config=cli("config","view")
+          m=re.search(r"(?im)^\s*(?:-\s*)?username\s*:\s*([a-z0-9][a-z0-9_-]*)\s*$",config.stdout)
+          report["api_identity_available"]=bool(not config.returncode and m)
+          owner=m.group(1) if report["api_identity_available"] else None
+          if owner: print("::add-mask::"+owner)
+          quota=cli("quota")
+          report["quota_api_ok"]=quota.returncode==0
+          for line in quota.stdout.splitlines():
+              if re.match(r"\s*GPU\s+",line):
+                  fields=line.split()
+                  if len(fields)>=4 and all(re.fullmatch(r"\d+(?:\.\d+)?h",v) for v in fields[1:4]):
+                      report["gpu_quota_hours"]={"used":float(fields[1][:-1]),"remaining":float(fields[2][:-1]),"total":float(fields[3][:-1])}
+          if owner:
+              with tempfile.TemporaryDirectory() as root:
+                  pulled=cli("kernels","pull",owner+"/qwen-k01i-ui-control-47171478594","-p",root,"-m")
+                  p=Path(root)/"kernel-metadata.json"
+                  report["private_notebook_read_ok"]=not pulled.returncode and p.is_file()
+                  if report["private_notebook_read_ok"]:
+                      md=json.loads(p.read_text())
+                      report["saved_notebook_settings"]={k:md.get(k) for k in ("enable_gpu","enable_internet","machine_shape","is_private","kernel_type")}
+          # The same first-party origin as the documented API. No redirects,
+          # cookies, password guessing, login attempts, or raw HTML in logs.
+          def settings_probe(authenticated):
+              headers={"Accept":"text/html,application/json"}
+              if authenticated: headers["Authorization"]="Bearer "+os.environ["KAGGLE_API_TOKEN"]
+              with requests.Session() as session:
+                  session.trust_env=False
+                  try:
+                      r=session.get("https://www.kaggle.com/settings",headers=headers,timeout=25,allow_redirects=False)
+                      loc=urlsplit(r.headers.get("Location",""))
+                      return {"status":r.status_code,"redirect":bool(r.is_redirect),"login_redirect":bool(r.is_redirect and re.search(r"login|sign.?in|account/auth",loc.path,re.I)),"content_type":r.headers.get("Content-Type","").split(";")[0] if r.headers.get("Content-Type","").split(";")[0] in ("text/html","application/json","text/plain") else "other"},r.content
+                  except requests.RequestException as e:
+                      return {"error_type":type(e).__name__},b""
+          anonymous,public_body=settings_probe(False)
+          authenticated,token_body=settings_probe(True)
+          report["settings_anonymous"]=anonymous
+          report["settings_bearer"]=authenticated
+          report["same_response_body"]=bool(public_body and token_body and public_body==token_body)
+          # A response to an API token is not proof of browser authentication.
+          # Only accept a structured first-party JSON response that explicitly
+          # identifies the current account and its phone verification flag.
+          if owner and authenticated.get("status")==200 and authenticated.get("content_type")=="application/json":
+              try:
+                  doc=json.loads(token_body)
+                  def matches(v):
+                      if isinstance(v,dict):
+                          ident=v.get("username",v.get("userName"))
+                          if isinstance(ident,str) and ident.lower()==owner.lower():
+                              for k in ("isPhoneVerified","phoneVerified","is_phone_verified","phone_verified"):
+                                  if isinstance(v.get(k),bool): yield v[k]
+                          for item in v.values():
+                              if isinstance(item,(dict,list)): yield from matches(item)
+                      elif isinstance(v,list):
+                          for item in v: yield from matches(item)
+                  flags=set(matches(doc))
+                  if len(flags)==1 and token_body!=public_body:
+                      report["phone_verification"]="verified" if flags.pop() else "not_verified"
+              except (ValueError,TypeError):
+                  pass
+          report["account_settings_verified"]=report["phone_verification"]!="unknown"
+          print("ACCOUNT_AUDIT_REPORT="+json.dumps(report,ensure_ascii=True),flush=True)
+          print("NO_COMPUTE_OR_ACCOUNT_MUTATION",flush=True)
+          if not report["quota_api_ok"] or not report.get("private_notebook_read_ok"):
+              raise SystemExit("API_AUDIT_INCOMPLETE")
+          if not report["account_settings_verified"]:
+              raise SystemExit("BROWSER_ACCOUNT_SETTINGS_NOT_EXPOSED_TO_TOKEN")
           PY
