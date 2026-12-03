@@ -1,4 +1,4 @@
-name: QWEN K01R full reasoning Russian multi-turn chat
+name: QWEN K01S repair chat result validation and verify natural Russian answers
 on:
   push:
     branches:
@@ -50,7 +50,7 @@ jobs:
           if c.returncode or not m: sys.exit("ACCOUNT_UNRESOLVED")
           owner=m.group(1)
           print("::add-mask::"+owner)
-          slug="runtime-qwen-reasoning-"+os.environ["GITHUB_RUN_ID"]
+          slug="runtime-qwen-chat-validation-"+os.environ["GITHUB_RUN_ID"]
           handle=owner+"/"+slug
           print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
           api=KaggleApi()
@@ -207,7 +207,7 @@ jobs:
                   if not ready: return "KERNEL_NOT_READY"
                   if execute("","2+2",30)!="4": return "ARITHMETIC_NOT_VERIFIED"
                   print("REMOTE_ARITHMETIC_VERIFIED",flush=True)
-                  code=r'''import json, socket, urllib.request, urllib.error, subprocess, shutil, os
+                  code=r'''import json, socket, urllib.request, urllib.error, subprocess, shutil, os, re
           import torch
           r={"cuda_ok":False,"gpu_count":torch.cuda.device_count(),"torch":str(torch.__version__),"cuda_version":torch.version.cuda,"gpus":[]}
           for i in range(r["gpu_count"]):
@@ -252,6 +252,31 @@ jobs:
           except Exception as e:
               r["model"]={"error_type":type(e).__name__}
           import hashlib, tarfile, tempfile, time
+          def parse_chat_result(generated):
+              choice=generated.get("choices",[{}])[0]
+              message=choice.get("message",{})
+              answer=str(message.get("content") or "").strip()
+              reasoning=str(message.get("reasoning_content") or "")
+              if "<think>" in answer and "</think>" in answer:
+                  before,after=answer.split("</think>",1)
+                  reasoning=reasoning or before.split("<think>",1)[-1]
+                  answer=after.strip()
+              elif "<think>" in answer:
+                  reasoning=reasoning or answer
+                  answer=""
+              finish=choice.get("finish_reason")
+              timings=generated.get("timings",{})
+              return {"answer":answer,"reasoning_chars":len(reasoning),"finish_reason":finish,"usage":generated.get("usage",{}),"timings":{k:v for k,v in timings.items() if isinstance(v,(int,float))},"natural_completion":finish=="stop" and bool(answer) and bool(re.search(r"[А-Яа-яЁё]",answer))}
+          # Validate the actual parser before expensive model downloads.
+          fixtures=[
+              ({"choices":[{"finish_reason":"stop","message":{"content":"Ответ: 21.","reasoning_content":"test"}}]},True),
+              ({"choices":[{"finish_reason":"stop","message":{"content":"<think>test</think>Ответ: 14."}}]},True),
+              ({"choices":[{"finish_reason":"length","message":{"content":"Ответ: 21."}}]},False),
+              ({"choices":[{"finish_reason":"stop","message":{"content":"<think>test"}}]},False)
+          ]
+          for sample,expected in fixtures:
+              assert parse_chat_result(sample)["natural_completion"]==expected
+          r["chat_parser_selftest"]="4/4"
           r["runtime"]={}
           if r["cuda_ok"] and r.get("model",{}).get("iq1_total_bytes")==66379180698:
               try:
@@ -395,23 +420,13 @@ jobs:
                                           # Bound each request by elapsed time, not token count.
                                           with urllib.request.urlopen(req,timeout=1200) as response:
                                               generated=json.load(response)
-                                          choice=generated.get("choices",[{}])[0]
-                                          message=choice.get("message",{})
-                                          answer=str(message.get("content") or "").strip()
-                                          reasoning=str(message.get("reasoning_content") or "")
-                                          if "<think>" in answer and "</think>" in answer:
-                                              before,after=answer.split("</think>",1)
-                                              reasoning=reasoning or before.split("<think>",1)[-1]
-                                              answer=after.strip()
-                                          elif "<think>" in answer:
-                                              reasoning=reasoning or answer
-                                              answer=""
-                                          finish=choice.get("finish_reason")
-                                          usage=generated.get("usage",{})
-                                          timings=generated.get("timings",{})
-                                          turn={"question":question,"answer":answer[:8000],"reasoning_chars":len(reasoning),"finish_reason":finish,"usage":usage,"elapsed_seconds":round(time.monotonic()-turn_start,2),"timings":{k:v for k,v in timings.items() if isinstance(v,(int,float))}}
-                                          turn["natural_completion"]=finish=="stop" and bool(answer) and bool(re.search(r"[А-Яа-яЁё]",answer))
+                                          turn=parse_chat_result(generated)
+                                          turn["question"]=question
+                                          turn["elapsed_seconds"]=round(time.monotonic()-turn_start,2)
+                                          turn["expected_number"]=21 if len(attempt["turns"])==0 else 14
+                                          turn["expected_number_present"]=bool(re.search(r"(?<!\d)"+str(turn["expected_number"])+r"(?!\d)",turn["answer"]))
                                           attempt["turns"].append(turn)
+                                          answer=turn["answer"]
                                           if not turn["natural_completion"]:
                                               break
                                           history.append({"role":"assistant","content":answer})
@@ -423,6 +438,7 @@ jobs:
                                   attempt["server_exit_before_cleanup"]=proc.poll()
                           except Exception as e:
                               attempt["error_type"]=type(e).__name__
+                              if isinstance(e,NameError): attempt["undefined_name"]=e.name
                           finally:
                               if proc and proc.poll() is None:
                                   import signal
@@ -444,6 +460,7 @@ jobs:
                               r["inference"]["tokens_predicted"]=attempt["tokens_predicted"]
                               r["inference"]["timings"]=attempt["timings"]
                               r["inference"]["turns"]=attempt["turns"]
+                              r["inference"]["expected_numbers_present"]=all(t["expected_number_present"] for t in attempt["turns"])
                               r["inference"]["stage"]="complete"
                               break
                           if attempt.get("server_ready"):
