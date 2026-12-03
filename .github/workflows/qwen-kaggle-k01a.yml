@@ -1,4 +1,4 @@
-name: QWEN K01F interactive session allocation control
+name: QWEN K01G interactive Jupyter CUDA and network verification
 on:
   push:
     branches:
@@ -19,8 +19,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install --quiet 'kaggle==2.2.5' six
-      - name: Test interactive allocation and immediately release owned session
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - name: Execute a bounded CUDA and network probe on the authorized Jupyter session
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
         shell: bash
@@ -50,7 +50,7 @@ jobs:
           if c.returncode or not m: sys.exit("ACCOUNT_UNRESOLVED")
           owner=m.group(1)
           print("::add-mask::"+owner)
-          slug="runtime-interactive-control-"+os.environ["GITHUB_RUN_ID"]
+          slug="runtime-jupyter-control-"+os.environ["GITHUB_RUN_ID"]
           handle=owner+"/"+slug
           print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
           api=KaggleApi()
@@ -96,7 +96,144 @@ jobs:
               if not isinstance(v,dict): return {}
               allowed={"machineshape","accelerator","status","state","enableinternet","enablegpu"}
               return {k:x for k,x in v.items() if k.replace("_","").lower() in allowed and (isinstance(x,bool) or (isinstance(x,str) and re.fullmatch(r"[a-zA-Z0-9_ -]{1,60}",x)))}
+          import requests, websocket, uuid, datetime
+          from urllib.parse import urlsplit, urlunsplit, parse_qsl
+          def urls(v):
+              if isinstance(v,dict):
+                  for k,x in v.items():
+                      if k.replace("_","").lower() in ("jupyterurl","tokenizedjupyterurl","vscodecompatibleurl","jupyterserverurl","colabcompatibleurl") and isinstance(x,str):
+                          yield x
+                      elif isinstance(x,(dict,list)):
+                          yield from urls(x)
+              elif isinstance(v,list):
+                  for x in v: yield from urls(x)
+          def allowed_url(raw):
+              p=urlsplit(raw)
+              host=p.hostname or ""
+              if p.scheme!="https" or p.username or p.password or p.port not in (None,443) or p.fragment:
+                  return False
+              if not host.endswith(".jupyter-proxy.kaggle.net"):
+                  return False
+              return bool(re.fullmatch(r"/k/[0-9]+/[A-Za-z0-9_.~-]+/proxy/?",p.path))
+          def execute_probe(candidates):
+              valid=[u for u in candidates if allowed_url(u)]
+              print("JUPYTER_ENDPOINT_AVAILABLE",bool(valid),flush=True)
+              if not valid:
+                  return "JUPYTER_ENDPOINT_UNAVAILABLE"
+              raw=valid[0]
+              p=urlsplit(raw)
+              base=urlunsplit((p.scheme,p.netloc,p.path.rstrip("/"),"",""))
+              params=dict(parse_qsl(p.query,keep_blank_values=True))
+              # Credentials stay in process memory; never print URLs, headers or exceptions.
+              token=params.get("token")
+              if token:
+                  headers={"Authorization":"token "+token}
+              else:
+                  headers={"Authorization":"Bearer "+os.environ["KAGGLE_API_TOKEN"]}
+              http=requests.Session()
+              http.trust_env=False
+              kid=None
+              ws=None
+              nonce=uuid.uuid4().hex
+              try:
+                  rr=http.get(base+"/api/kernelspecs",headers=headers,timeout=20,allow_redirects=False)
+                  print("JUPYTER_KERNELSPECS_HTTP",rr.status_code,flush=True)
+                  if rr.status_code!=200:
+                      return "JUPYTER_AUTH_OR_ENDPOINT_FAILED"
+                  specs=rr.json().get("kernelspecs",{})
+                  name="python3" if "python3" in specs else rr.json().get("default")
+                  if not isinstance(name,str) or name not in specs:
+                      return "NO_PYTHON_KERNEL"
+                  rr=http.post(base+"/api/kernels",headers=headers,json={"name":name},timeout=30,allow_redirects=False)
+                  print("JUPYTER_CREATE_KERNEL_HTTP",rr.status_code,flush=True)
+                  if rr.status_code not in (200,201):
+                      return "JUPYTER_KERNEL_CREATE_FAILED"
+                  kid=rr.json().get("id")
+                  if not isinstance(kid,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",kid):
+                      kid=None
+                      return "KERNEL_ID_INVALID"
+                  session=uuid.uuid4().hex
+                  channel="wss://"+p.netloc+p.path.rstrip("/")+"/api/kernels/"+kid+"/channels?session_id="+session
+                  ws=websocket.create_connection(channel,header=[k+": "+v for k,v in headers.items()],timeout=15,redirect_limit=0)
+                  code=r'''import json, socket, urllib.request, urllib.error, subprocess, shutil, os
+          import torch
+          r={"cuda_ok":False,"gpu_count":torch.cuda.device_count(),"torch":str(torch.__version__),"cuda_version":torch.version.cuda,"gpus":[]}
+          for i in range(r["gpu_count"]):
+              try:
+                  x=torch.ones((128,128),device=f"cuda:{i}")
+                  y=float((x@x)[0,0].item())
+                  torch.cuda.synchronize(i)
+                  r["gpus"].append({"name":torch.cuda.get_device_name(i),"vram_bytes":torch.cuda.get_device_properties(i).total_memory,"matmul_ok":y==128})
+              except Exception as e:
+                  r["gpus"].append({"matmul_ok":False,"error_type":type(e).__name__})
+          r["cuda_ok"]=bool(r["gpus"]) and all(g["matmul_ok"] for g in r["gpus"])
+          r["network"]={}
+          for host in ("huggingface.co","github.com","pypi.org"):
+              try:
+                  socket.getaddrinfo(host,443)
+                  with urllib.request.urlopen("https://"+host+"/",timeout=8) as response:
+                      r["network"][host]={"http":response.status}
+              except urllib.error.HTTPError as e:
+                  r["network"][host]={"http":e.code}
+              except Exception as e:
+                  r["network"][host]={"error_type":type(e).__name__}
+          r["storage_free"]={p:shutil.disk_usage(p).free for p in ("/tmp","/kaggle/working") if os.path.isdir(p)}
+          print("PROBE_NONCE_"+NONCE+"="+json.dumps(r),flush=True)
+          '''
+                  code=code.replace("NONCE",repr(nonce))
+                  compile(code,"gpu_runtime_probe","exec")
+                  msgid=uuid.uuid4().hex
+                  msg={"header":{"msg_id":msgid,"username":"runtime","session":session,"date":datetime.datetime.now(datetime.timezone.utc).isoformat(),"msg_type":"execute_request","version":"5.3"},"parent_header":{},"metadata":{},"content":{"code":code,"silent":False,"store_history":False,"user_expressions":{},"allow_stdin":False,"stop_on_error":True},"channel":"shell","buffers":[]}
+                  ws.send(json.dumps(msg))
+                  deadline=time.monotonic()+120
+                  output=""
+                  while time.monotonic()<deadline:
+                      try:
+                          data=ws.recv()
+                      except websocket.WebSocketTimeoutException:
+                          continue
+                      if not isinstance(data,str):
+                          continue
+                      event=json.loads(data)
+                      if event.get("parent_header",{}).get("msg_id")!=msgid:
+                          continue
+                      kind=event.get("msg_type",event.get("header",{}).get("msg_type"))
+                      content=event.get("content",{})
+                      if kind=="stream":
+                          output=(output+str(content.get("text","")))[-30000:]
+                          marker="PROBE_NONCE_"+nonce+"="
+                          if marker in output:
+                              value=output.split(marker,1)[1].splitlines()[0]
+                              try:
+                                  report=json.loads(value)
+                              except json.JSONDecodeError:
+                                  continue
+                              print("JUPYTER_PROBE_REPORT",json.dumps(report),flush=True)
+                              if not report.get("cuda_ok"):
+                                  return "CUDA_NOT_VERIFIED"
+                              if not all(report.get("network",{}).get(h,{}).get("http") for h in ("huggingface.co","github.com","pypi.org")):
+                                  return "NETWORK_NOT_VERIFIED"
+                              return "CUDA_AND_NETWORK_VERIFIED"
+                      if kind=="error":
+                          print("REMOTE_EXECUTION_ERROR",str(content.get("ename","unknown"))[:50],flush=True)
+                          return "REMOTE_EXECUTION_FAILED"
+                  return "REMOTE_PROBE_TIMEOUT"
+              except Exception as e:
+                  print("JUPYTER_ERROR_TYPE",type(e).__name__,flush=True)
+                  return "JUPYTER_CONNECTION_OR_EXECUTION_FAILED"
+              finally:
+                  if ws:
+                      try: ws.close()
+                      except Exception: pass
+                  if kid:
+                      try:
+                          rr=http.delete(base+"/api/kernels/"+kid,headers=headers,timeout=15,allow_redirects=False)
+                          print("JUPYTER_KERNEL_DELETE_HTTP",rr.status_code,flush=True)
+                      except Exception:
+                          print("JUPYTER_KERNEL_DELETE_UNCONFIRMED",flush=True)
+                  http.close()
           ids=set()
+          endpoints=[]
           op=None
           cancelled=False
           result="UNCONFIRMED"
@@ -106,13 +243,15 @@ jobs:
                   for i in range(24):
                       ids.update(session_ids(op.metadata))
                       ids.update(session_ids(op.response))
+                      endpoints.extend(urls(op.metadata))
+                      endpoints.extend(urls(op.response))
                       print("INTERACTIVE_OPERATION",{"poll":i,"done":op.done,"session_id_present":bool(ids),"metadata":safe_fields(op.metadata),"response":safe_fields(op.response)},flush=True)
                       if op.error:
                           print("INTERACTIVE_REJECTED",{"code":op.error.code,"detail":safe_error(ValueError(op.error.message))},flush=True)
                           result="REJECTED"
                           break
                       if op.done:
-                          result="ALLOCATION_API_COMPLETED" if op.response else "DONE_WITHOUT_RESPONSE"
+                          result=execute_probe(endpoints) if op.response else "DONE_WITHOUT_RESPONSE"
                           break
                       if not op.name:
                           result="NO_OPERATION_NAME"
@@ -141,7 +280,6 @@ jobs:
               if op is not None and not cancelled and result not in ("REJECTED",):
                   print("CLEANUP_UNCONFIRMED_CHECK_PRIVATE_NOTEBOOK",slug,flush=True)
           print("INTERACTIVE_RESULT",result,"cleanup_accepted",cancelled,flush=True)
-          print("CUDA_EXECUTION_NOT_TESTED",flush=True)
-          if result!="ALLOCATION_API_COMPLETED" or not cancelled:
+          if result!="CUDA_AND_NETWORK_VERIFIED" or not cancelled:
               sys.exit(1)
           PY
