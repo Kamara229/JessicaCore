@@ -1,0 +1,197 @@
+name: CALIBRI Kaggle Workspace W01 private pinned A10.15 snapshot
+on:
+  push:
+    branches: [research/qwen-kaggle]
+    paths: [.github/workflows/calibri-kaggle-workspace.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri-kaggle-workspace
+  cancel-in-progress: false
+jobs:
+  publish_private_snapshot:
+    if: github.repository == 'Kamara229/JessicaCore' && github.ref == 'refs/heads/research/qwen-kaggle'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2aa2971ac0e4635933d75645922d8a2f9cfe935e
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install --quiet 'kaggle==2.2.5'
+          sudo apt-get update -qq && sudo apt-get install -y libpcre2-dev zlib1g-dev
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri-fusion-growth-f08-runtime-budget-G0
+          run-id: 45671309936
+          path: inputs/f08
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-legacy-64
+          run-id: 46260077148
+          path: inputs/prior
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-integrated-tokenizer-sweep
+          run-id: 46245763485
+          path: inputs/sweep
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-vocab-4096
+          run-id: 46264426027
+          path: inputs/vocab
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-tokenizer-4096
+          run-id: 46266225127
+          path: inputs/tokenizer
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-extended-full-coverage
+          run-id: 46316372353
+          path: inputs/parent
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-extended-context-residual
+          run-id: 46331990131
+          path: inputs/c3p4
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a62m-combined
+          run-id: 46477286815
+          path: inputs/a62m
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a73-six-layer-joint
+          run-id: 46509263403
+          path: inputs/a73
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a913-pair-margin
+          run-id: 46547581249
+          path: inputs/a913
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a115-cached-chain
+          run-id: 46915812838
+          path: inputs/a115
+          github-token: ${{ github.token }}
+      - name: Verify and package exact physical checkpoint and source
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib,json,pathlib,shutil,subprocess,tarfile,struct,os,sys
+          P=pathlib.Path
+          root=P("workspace").resolve(); root.mkdir()
+          model=root/"model"; model.mkdir()
+          source=root/"source"; source.mkdir()
+          inp=P("inputs")
+          parent=inp/"parent/continued/proposal_19_0"
+          plans=[inp/"a115/A115_BANK.c3pk",inp/"prior/CORE_PLAN.bin",inp/"a73/A73_GT.bin",parent/"ADAPTER_CANDIDATE.bin",inp/"prior/LEGACY_PLAN.bin",inp/"a73/A73_NRA_GRAPH.bin",parent/"NRA_JOINT_CANDIDATE.bin",parent/"NRA_BALANCE_CANDIDATE.bin"]
+          extras=[inp/"a62m/A62M_HEAD.bin",inp/"a913/A913_ROLE.bin",inp/"c3p4/CONTEXT.bin",inp/"vocab/VOCAB_RECIPE.bin",inp/"tokenizer/TOKENIZER_expanded.c3tk"]
+          def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+          ref=json.loads((inp/"a115/A115_REPORT.json").read_text())
+          assert ref["stage"]=="A10.15" and ref["research_checkpoint_eligible"] and not ref["candidate_accepted"]
+          assert [sha(p) for p in plans]==ref["plan_shas"]
+          expected=[ref["head_sha"],ref["role_sha"],"999034e244a3b543457c971481773dba8083f03b602e22663db8a273525ebdb2","cf1a626891996fe4376c6eedeca45769e7d8b9619910e8f8057573366b8c6783","8b5e08afc25b01567e31ae74bd8708d8e51d4cf7e4e2f5e38d33e2bdc6da1e49"]
+          assert [sha(p) for p in extras]==expected
+          assert sha(plans[0])=="aa9934ea12f89517f05dd06b750acdf0a2c309a637c1674303dab44e25a0f77d"
+          manifest={"schema":1,"checkpoint":"A10.15","source_commit":"2aa2971ac0e4635933d75645922d8a2f9cfe935e","checkpoint_run":46915812838,"research_only":True,"production_accepted":False,"plan_order":[p.name for p in plans],"files":{},"denominator":json.loads((inp/"vocab/VOCAB_REPORT.json").read_text())["fixed_denominator"],"notes":"A11.49/A11.51b diagnostics not promoted. Model source includes historical research dependencies; no credentials or other application data."}
+          for p in plans+extras:
+              dst=model/p.name; shutil.copy2(p,dst)
+              manifest["files"][str(dst.relative_to(root))]={"sha256":sha(dst),"bytes":dst.stat().st_size,"origin":str(p)}
+          # Include only CALIBRI source and declared historical code dependencies.
+          allowed=("research/calibri3/","research/calibri2/fusion_growth/","research/calibri_nra3/","research/calibri/","calibri2/","v176/")
+          files=subprocess.check_output(["git","ls-files","-z"]).decode().split("\0")
+          for item in files:
+              p=P(item)
+              if not item or not (item.startswith(allowed) or item in ("research/__init__.py",)): continue
+              if not p.is_file() or p.is_symlink() or p.suffix not in (".py",".c",".h",".md",".toml"): continue
+              dst=source/p;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(p,dst)
+          tokdir=root/"tokenizer";tokdir.mkdir()
+          for p in (inp/"f08/tokenizer").iterdir():
+              if p.is_file() and p.suffix in (".json",".txt",".model",".jinja"):
+                  shutil.copy2(p,tokdir/p.name)
+          shutil.copy2(inp/"sweep/4096/candidate_tokenizer.json",tokdir/"candidate_tokenizer.json")
+          # Independent native C compilation from the pinned source; no training.
+          sys.path.insert(0,str(source/"research/calibri3/language"))
+          from native_route_source import stage_sources,SOURCES
+          scratch=root/"_build";stage_sources(scratch)
+          shutil.copy2(source/"research/calibri3/language/native_a910_independent_roles.c",scratch/"native_a910_independent_roles.c")
+          exe=root/"_native_smoke"
+          subprocess.run(["cc","-O3","-march=native","-ffp-contract=off","-fopenmp","-DC3_BATCH","-DC3_PREFIX_CACHE","-DC3_FULL_CACHE","-DC3_CONTEXT=256","-DCALIBRI_A910_INDEPENDENT_ROLES","-I",str(scratch),*[str(scratch/n) for n in SOURCES+("native_a910_independent_roles.c",)],"-lm","-lpcre2-8","-lz","-o",str(exe)],check=True)
+          request=root/"_req.bin";response=root/"_res.bin"
+          q="Составь предложение: мама, читает, книгу.".encode()
+          request.write_bytes(struct.pack("<IIII",1,len(q),16,0)+q)
+          args=[str(exe),*[str(model/p.name) for p in plans],str(model/extras[4].name),str(model/extras[3].name),str(model/extras[0].name),"text",str(request),str(response),str(model/extras[2].name)]
+          env={**os.environ,"C3_A910_ROLE_PLAN":str(model/extras[1].name),"OMP_NUM_THREADS":"2","OMP_DYNAMIC":"FALSE"}
+          result=subprocess.run(args,env=env,check=True,capture_output=True,text=True,timeout=120)
+          data=response.read_bytes();assert struct.unpack_from("<I",data)[0]==1
+          prefix=struct.unpack_from("<I",data,4)[0];offset=8+4*prefix
+          n,calls,nbytes=struct.unpack_from("<III",data,offset)
+          assert 1<=n<=16 and calls==n and len(data)==offset+12+4*n+nbytes
+          answer=data[offset+12+4*n:].decode("utf8")
+          manifest["smoke"]={"native_execution":True,"answer":answer,"tokens":n,"quality_certified":False}
+          manifest["physical_bytes"]=sum(x["bytes"] for x in manifest["files"].values())
+          manifest["runner_binary_bytes"]=exe.stat().st_size
+          manifest["runner_bpp"]=8*(manifest["physical_bytes"]+exe.stat().st_size)/manifest["denominator"]
+          assert manifest["runner_bpp"]<=0.7
+          for p in (request,response,exe):p.unlink()
+          shutil.rmtree(scratch)
+          manifest["source_file_count"]=sum(p.is_file() for p in source.rglob("*"))
+          manifest["files"].update({str(p.relative_to(root)):{"sha256":sha(p),"bytes":p.stat().st_size} for p in root.rglob("*") if p.is_file() and str(p.relative_to(root)) not in manifest["files"] and "__pycache__" not in p.parts})
+          for p in source.rglob("__pycache__"):shutil.rmtree(p)
+          (root/"MANIFEST.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2))
+          (root/"README.txt").write_text("Immutable A10.15 research snapshot. Extract into a writable Kaggle working directory; keep the base read-only and use separate candidate files. Do not execute arbitrary model-generated commands or disclose credentials. Preserve all physical plans and verify hashes; compile native code on the target machine. Save changes explicitly as private versioned datasets or notebook outputs. No production promotion. New runtime and training require independent verification.\n")
+          upload=P("kaggle_upload");upload.mkdir()
+          archive=upload/"calibri3_workspace.tar.gz"
+          with tarfile.open(archive,"w:gz") as t:t.add(root,arcname="calibri3")
+          shutil.copy2(root/"MANIFEST.json",upload/"MANIFEST.json")
+          print("WORKSPACE_VERIFIED",json.dumps({k:manifest[k] for k in ("checkpoint","source_commit","physical_bytes","runner_bpp","source_file_count","smoke")}),flush=True)
+          print("ARCHIVE_BYTES",archive.stat().st_size,"SHA256",sha(archive),flush=True)
+          PY
+      - name: Publish immutable private Kaggle dataset
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import re,subprocess,json,pathlib,sys
+          def cli(*args):
+              return subprocess.run(["kaggle",*args],capture_output=True,text=True,timeout=900)
+          r=cli("config","view")
+          m=re.search(r"(?im)^\s*(?:-\s*)?username\s*:\s*([a-z0-9][a-z0-9_-]*)\s*$",r.stdout)
+          if r.returncode or not m:sys.exit("KAGGLE_ACCOUNT_UNRESOLVED")
+          owner=m.group(1)
+          print("::add-mask::"+owner,flush=True)
+          slug="calibri3-a1015-workspace-2aa2971"
+          handle=owner+"/"+slug
+          p=pathlib.Path("kaggle_upload")
+          (p/"dataset-metadata.json").write_text(json.dumps({"title":"CALIBRI 3.0 A10.15 private research workspace","id":handle,"licenses":[{"name":"other"}]}))
+          # Kaggle datasets create is private by default; never supply --public.
+          r=cli("datasets","create","-p",str(p))
+          if r.returncode:
+              print("PRIVATE_CREATE_FAILED",r.returncode, "signals",[x for x in ("already exists","forbidden","unauthorized","invalid","quota","license") if x in (r.stdout+r.stderr).lower()],flush=True)
+              sys.exit(1)
+          print("PRIVATE_DATASET_CREATE_ACCEPTED",slug,flush=True)
+          r=cli("datasets","status",handle)
+          if r.returncode:
+              print("DATASET_STATUS_UNCONFIRMED",flush=True)
+          else:
+              print("DATASET_STATUS",re.sub(r"[^a-zA-Z0-9 _.-]"," ",r.stdout.replace(handle,"<private>").replace(owner,"<owner>"))[:300],flush=True)
+          PY
