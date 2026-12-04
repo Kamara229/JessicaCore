@@ -1,0 +1,171 @@
+{
+  "schema": "calibri-qwen-evidence/v1",
+  "stage_id": "W14",
+  "parent_checkpoint": "A10.15",
+  "parent_manifest_sha256": "605a316271c403e1cbfc1fe04935b3754a3778640239adf342502cd57c5cf03c",
+  "candidate_manifest_sha256": "634998c806626fb6d8e7cfa322831d51b9469d1a00cca17cba39de4d43e88f81",
+  "source_revision": "2aa2971ac0e4635933d75645922d8a2f9cfe935e",
+  "candidate_dataset": "calibri3-trained-w13a-47416280051",
+  "restore_run_id": "47419212232",
+  "training_run_id": "47416280051",
+  "training": {
+    "success": true,
+    "experiment": "W13A",
+    "checkpoint": "A10.15",
+    "promotion": false,
+    "quality_certified": false,
+    "qwen_requested": false,
+    "training_performed": true,
+    "restore": {
+      "success": true,
+      "stage": "fresh_session_restore_verified",
+      "experiment": "W09B",
+      "checkpoint": "A10.15",
+      "source_dataset": "calibri3-candidate-w08-47376259588",
+      "manifest_sha256": "605a316271c403e1cbfc1fe04935b3754a3778640239adf342502cd57c5cf03c",
+      "manifest_files": 2057,
+      "physical_bytes": 10814171,
+      "persisted_edit_verified": true,
+      "persistent_candidate_export_verified": true,
+      "restored_native": {
+        "rows": [
+          {
+            "prompt": "Составь предложение: мама, читает, книгу.",
+            "answer": "м",
+            "tokens": [
+              17868,
+              2
+            ],
+            "calls": 2
+          },
+          {
+            "prompt": "Кто читает книгу: мама или папа?",
+            "answer": "а",
+            "tokens": [
+              6511,
+              2
+            ],
+            "calls": 2
+          }
+        ],
+        "output_sha256": "24ed485b6d81280ec48000515155ae516067121aa4640f67755ffcb7e850356d",
+        "bpp": 0.6550376719951557
+      },
+      "weights_unchanged": true,
+      "mount": {
+        "archives": 0,
+        "manifests": 1,
+        "mode": "extracted_dataset",
+        "metadata_dictionary_differences": 14,
+        "physical_file_differences": 1,
+        "expected_edit_only": true
+      },
+      "training_performed": false,
+      "quality_certified": false,
+      "qwen_tool_call_tested": false
+    },
+    "dependency_strategy": "exact_hash_verified_ast_definitions_no_unrelated_imports",
+    "dependencies": {
+      "torch": "2.11.0+cpu",
+      "numpy": "2.1.3"
+    },
+    "train_rows": 8,
+    "train_prefixes": 58,
+    "train_samples": 84,
+    "train_ids": [
+      "L1-TRAIN-0",
+      "L1-TRAIN-1",
+      "L1-TRAIN-2",
+      "L1-TRAIN-3",
+      "L2-TRAIN-0-4-0-0",
+      "L2-TRAIN-0-4-0-1",
+      "L2-TRAIN-0-4-1-0",
+      "L2-TRAIN-0-4-1-1"
+    ],
+    "dev_used": false,
+    "exam_used": false,
+    "cache_bytes": 30111236,
+    "cache_native_ce_error": 0.000047608869724768965,
+    "cache_native_margin_error": 0.000049591064453125,
+    "optimizer_steps": 1,
+    "gradient_norm": 7.203044414520264,
+    "loss": 8.136719673871994,
+    "base_head_sha256": "d696ea825230601882937a9fbc89a2d43ff9ce86fa623b391a02255697eaea46",
+    "trial_head_sha256": "e429dc168d9f276d722455cb7fe89eabcfb0a9296607a7d39eb38a7815d2c1f8",
+    "stage": "physical_training_verified",
+    "train_ce_before": 8.136720779811181,
+    "train_ce_after": 7.682514368575984,
+    "train_correct_before": 37,
+    "train_correct_after": 37,
+    "train_lost": 1,
+    "bpp": 0.6551166539417975,
+    "parent_unchanged": true,
+    "full_legacy_guard_performed": false,
+    "checkpoint_persisted": false,
+    "disposition": "diagnostic_only_no_promotion"
+  },
+  "restoration": {
+    "success": true,
+    "stage": "fresh_session_restore_verified",
+    "experiment": "W13B",
+    "checkpoint": "A10.15",
+    "source_dataset": "calibri3-trained-w13a-47416280051",
+    "manifest_sha256": "634998c806626fb6d8e7cfa322831d51b9469d1a00cca17cba39de4d43e88f81",
+    "manifest_files": 2057,
+    "physical_bytes": 10815491,
+    "persisted_edit_verified": true,
+    "persistent_candidate_export_verified": true,
+    "restored_native": {
+      "rows": [
+        {
+          "prompt": "Составь предложение: мама, читает, книгу.",
+          "answer": "м",
+          "tokens": [
+            17868,
+            2
+          ],
+          "calls": 2
+        },
+        {
+          "prompt": "Кто читает книгу: мама или папа?",
+          "answer": "а",
+          "tokens": [
+            6511,
+            2
+          ],
+          "calls": 2
+        }
+      ],
+      "output_sha256": "24ed485b6d81280ec48000515155ae516067121aa4640f67755ffcb7e850356d",
+      "bpp": 0.6551166539417975
+    },
+    "restored_trained_head_sha256": "e429dc168d9f276d722455cb7fe89eabcfb0a9296607a7d39eb38a7815d2c1f8",
+    "trained_checkpoint_restored": true,
+    "weights_unchanged_during_restore": true,
+    "diagnostic_only": true,
+    "promotion": false,
+    "mount": {
+      "archives": 0,
+      "manifests": 1,
+      "mode": "extracted_dataset",
+      "metadata_dictionary_differences": 14,
+      "physical_file_differences": 2,
+      "expected_changes_only": true
+    },
+    "training_performed": false,
+    "quality_certified": false,
+    "qwen_tool_call_tested": false
+  },
+  "changed_from_parent": [
+    "model/A62M_HEAD.bin"
+  ],
+  "head_file": {
+    "sha256": "e429dc168d9f276d722455cb7fe89eabcfb0a9296607a7d39eb38a7815d2c1f8",
+    "bytes": 126020,
+    "origin": "W13A diagnostic single-step TRAIN-only candidate"
+  },
+  "bpp_limit": 0.7,
+  "promotion_allowed": false,
+  "new_training_authorized": false,
+  "new_architecture_authorized": false
+}
