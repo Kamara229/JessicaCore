@@ -1,4 +1,4 @@
-name: CALIBRI Kaggle Workspace W01 private pinned A10.15 snapshot
+name: CALIBRI Kaggle Workspace W02 authenticated private snapshot
 on:
   push:
     branches: [research/qwen-kaggle]
@@ -171,27 +171,45 @@ jobs:
         shell: bash
         run: |
           python - <<'PY'
-          import re,subprocess,json,pathlib,sys
-          def cli(*args):
-              return subprocess.run(["kaggle",*args],capture_output=True,text=True,timeout=900)
-          r=cli("config","view")
-          m=re.search(r"(?im)^\s*(?:-\s*)?username\s*:\s*([a-z0-9][a-z0-9_-]*)\s*$",r.stdout)
-          if r.returncode or not m:sys.exit("KAGGLE_ACCOUNT_UNRESOLVED")
-          owner=m.group(1)
-          print("::add-mask::"+owner,flush=True)
-          slug="calibri3-a1015-workspace-2aa2971"
-          handle=owner+"/"+slug
-          p=pathlib.Path("kaggle_upload")
-          (p/"dataset-metadata.json").write_text(json.dumps({"title":"CALIBRI 3.0 A10.15 private research workspace","id":handle,"licenses":[{"name":"other"}]}))
-          # Kaggle datasets create is private by default; never supply --public.
-          r=cli("datasets","create","-p",str(p))
-          if r.returncode:
-              print("PRIVATE_CREATE_FAILED",r.returncode, "signals",[x for x in ("already exists","forbidden","unauthorized","invalid","quota","license") if x in (r.stdout+r.stderr).lower()],flush=True)
+          import re,json,pathlib,sys,time,hashlib,contextlib,io
+          from kaggle.api.kaggle_api_extended import KaggleApi
+          def safe(e):
+              return {"type":type(e).__name__,"http":getattr(getattr(e,"response",None),"status_code",None),"signals":[x for x in ("forbidden","unauthorized","invalid","quota","license","already","not found","slug") if x in str(e).lower()]}
+          try:
+              api=KaggleApi()
+              api.authenticate()
+              owner=api.get_config_value(api.CONFIG_NAME_USER)
+              if not isinstance(owner,str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*",owner):sys.exit("KAGGLE_ACCOUNT_UNRESOLVED")
+              print("::add-mask::"+owner,flush=True)
+              print("ACCOUNT_AUTHENTICATED",flush=True)
+              slug="calibri3-a1015-workspace-2aa2971"
+              handle=owner+"/"+slug
+              p=pathlib.Path("kaggle_upload")
+              (p/"dataset-metadata.json").write_text(json.dumps({"title":"CALIBRI 3.0 A10.15 private research workspace","id":handle,"licenses":[{"name":"other"}]}))
+              # Suppress SDK progress or signed URL details; check structured response.
+              with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
+                  result=api.dataset_create_new(str(p),public=False,quiet=True,convert_to_csv=False)
+              if result.error:
+                  print("PRIVATE_CREATE_REJECTED",safe(ValueError(result.error)),flush=True)
+                  sys.exit(1)
+              print("PRIVATE_DATASET_CREATE_ACCEPTED",slug,flush=True)
+              for i in range(24):
+                  state=api.dataset_status(handle)
+                  print("DATASET_STATE",i,str(state) if re.fullmatch(r"[a-z_]+",str(state)) else "unknown",flush=True)
+                  if str(state).lower()=="ready":break
+                  if str(state).lower() in ("error","failed"):sys.exit("DATASET_PROCESSING_FAILED")
+                  time.sleep(10)
+              else:sys.exit("DATASET_NOT_READY")
+              # Round-trip verify uploaded archive rather than trusting a successful request.
+              dest=pathlib.Path("kaggle_verify");dest.mkdir()
+              with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
+                  api.dataset_download_file(handle,"calibri3_workspace.tar.gz",path=str(dest),force=True,quiet=True)
+              archive=dest/"calibri3_workspace.tar.gz"
+              if not archive.is_file():sys.exit("ROUNDTRIP_ARCHIVE_MISSING")
+              sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+              assert sha(archive)==sha(p/"calibri3_workspace.tar.gz")
+              print("PRIVATE_WORKSPACE_ROUNDTRIP_VERIFIED",slug,"SHA256",sha(archive),flush=True)
+          except Exception as e:
+              print("KAGGLE_PUBLISH_ERROR",safe(e),flush=True)
               sys.exit(1)
-          print("PRIVATE_DATASET_CREATE_ACCEPTED",slug,flush=True)
-          r=cli("datasets","status",handle)
-          if r.returncode:
-              print("DATASET_STATUS_UNCONFIRMED",flush=True)
-          else:
-              print("DATASET_STATUS",re.sub(r"[^a-zA-Z0-9 _.-]"," ",r.stdout.replace(handle,"<private>").replace(owner,"<owner>"))[:300],flush=True)
           PY
