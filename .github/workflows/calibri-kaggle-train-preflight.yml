@@ -1,0 +1,303 @@
+name: CALIBRI Kaggle W12A local physical head training preflight
+on:
+  push:
+    branches:
+      - research/qwen-kaggle
+    paths:
+      - .github/workflows/calibri-kaggle-train-preflight.yml
+permissions:
+  contents: read
+concurrency:
+  group: calibri-kaggle-persistence
+  cancel-in-progress: false
+jobs:
+  allocate_once:
+    if: github.repository == 'Kamara229/JessicaCore' && github.ref == 'refs/heads/research/qwen-kaggle' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - name: Mount private CALIBRI dataset and verify writable local lab
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, re, subprocess, time, sys
+          from kaggle.api.kaggle_api_extended import KaggleApi
+          from kagglesdk.kernels.types.kernels_api_service import (
+              ApiSaveKernelRequest, ApiCreateKernelSessionRequest, ApiCancelKernelSessionRequest)
+          from kagglesdk.kernels.types.kernels_enums import KernelExecutionType
+          def safe_error(e):
+              msg=str(e).lower()
+              resp=getattr(e,"response",None)
+              return {"type":type(e).__name__,"http":getattr(resp,"status_code",None),
+                      "signals":[k for k in ("forbidden","unauthorized","permission","phone","verification","quota","accelerator","internet","not found","unsupported","invalid","not allowed") if k in msg]}
+          api=KaggleApi()
+          api.authenticate()
+          owner=api.get_config_value(api.CONFIG_NAME_USER)
+          if not isinstance(owner,str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*",owner):sys.exit("ACCOUNT_UNRESOLVED")
+          print("::add-mask::"+owner,flush=True)
+          dataset=owner+"/calibri3-candidate-w08-47376259588"
+          import contextlib,io,tempfile,pathlib
+          # Verify only this owned dataset, never enumerate or print unrelated account data.
+          for label,check in [
+              ("DATASET_STATUS",lambda:api.dataset_status(dataset)),
+              ("DATASET_FILES",lambda:api.dataset_list_files(dataset)),
+              ("DATASET_OWNER_LIST",lambda:api.dataset_list(mine=True,search="calibri3-candidate-w08-47376259588"))]:
+              try:
+                  with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
+                      v=check()
+                  if label=="DATASET_STATUS":
+                      print(label,str(v) if re.fullmatch(r"[a-z_]+",str(v)) else "unknown",flush=True)
+                  elif label=="DATASET_FILES":
+                      files=getattr(v,"files",[]) or []
+                      names=[getattr(x,"name",None) for x in files]
+                      print(label,{"count":len(files),"archive_present":"calibri3_w08_candidate.tar.gz" in names,"manifest_present":"MANIFEST.json" in names},flush=True)
+                  else:
+                      found=any(getattr(x,"ref",None)==dataset or getattr(x,"title",None)=="CALIBRI 3.0 W08 isolated candidate" for x in (v or []))
+                      print(label,{"target_found":found},flush=True)
+              except Exception as e:
+                  print(label+"_ERROR",safe_error(e),flush=True)
+          slug="calibri3-training-w12a-"+os.environ["GITHUB_RUN_ID"]
+          handle=owner+"/"+slug
+          print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
+          bootstrap="import hashlib,json,os,pathlib,re,shutil,struct,subprocess,sys,tarfile\nP=pathlib.Path\ndef sha(p):return hashlib.sha256(P(p).read_bytes()).hexdigest()\ndef require(ok,msg):\n    if not ok:raise RuntimeError(msg)\ndef check_snapshot(root,manifest):\n    for rel,meta in manifest[\"files\"].items():\n        p=root/rel\n        require(p.resolve().is_relative_to(root.resolve()) and p.is_file() and not p.is_symlink(),\"snapshot_file_missing\")\n        require(p.stat().st_size==meta[\"bytes\"] and sha(p)==meta[\"sha256\"],\"snapshot_digest_mismatch\")\ndef build_and_run(root,tag,results,manifest):\n    src=root/\"source/research/calibri3/language\"\n    sys.path.insert(0,str(src))\n    # Load a distinct module per tree to prevent using the other tree's sources.\n    import importlib.util\n    spec=importlib.util.spec_from_file_location(\"route_source_\"+tag,src/\"native_route_source.py\")\n    route=importlib.util.module_from_spec(spec);spec.loader.exec_module(route)\n    scratch=results/(tag+\"_build\");route.stage_sources(scratch)\n    shutil.copy2(src/\"native_a910_independent_roles.c\",scratch/\"native_a910_independent_roles.c\")\n    exe=results/(tag+\"_native\")\n    subprocess.run([\"cc\",\"-O3\",\"-march=native\",\"-ffp-contract=off\",\"-fopenmp\",\"-DC3_BATCH\",\"-DC3_PREFIX_CACHE\",\"-DC3_FULL_CACHE\",\"-DC3_CONTEXT=256\",\"-DCALIBRI_A910_INDEPENDENT_ROLES\",\"-I\",str(scratch),*[str(scratch/n) for n in route.SOURCES+(\"native_a910_independent_roles.c\",)],\"-lm\",\"-lpcre2-8\",\"-lz\",\"-o\",str(exe)],check=True,capture_output=True,timeout=180)\n    m=root/\"model\"\n    prompts=[\"Составь предложение: мама, читает, книгу.\",\"Кто читает книгу: мама или папа?\"]\n    request=results/(tag+\"_req.bin\");response=results/(tag+\"_res.bin\")\n    request.write_bytes(struct.pack(\"<I\",len(prompts))+b\"\".join(struct.pack(\"<III\",len(q.encode()),16,0)+q.encode() for q in prompts))\n    args=[str(exe),*[str(m/name) for name in manifest[\"plan_order\"]],str(m/\"TOKENIZER_expanded.c3tk\"),str(m/\"VOCAB_RECIPE.bin\"),str(m/\"A62M_HEAD.bin\"),\"text\",str(request),str(response),str(m/\"CONTEXT.bin\")]\n    env={\"PATH\":os.environ[\"PATH\"],\"HOME\":\"/tmp\",\"LANG\":\"C.UTF-8\",\"C3_A910_ROLE_PLAN\":str(m/\"A913_ROLE.bin\"),\"OMP_NUM_THREADS\":\"2\",\"OMP_DYNAMIC\":\"FALSE\"}\n    proc=subprocess.run(args,env=env,check=True,capture_output=True,text=True,timeout=180)\n    data=response.read_bytes()\n    require(struct.unpack_from(\"<I\",data)[0]==len(prompts),\"native_row_count\")\n    off=4;rows=[]\n    for q in prompts:\n        p=struct.unpack_from(\"<I\",data,off)[0];off+=4+4*p\n        n,calls,nbytes=struct.unpack_from(\"<III\",data,off);off+=12\n        require(1<=n<=16 and calls==n,\"native_generation_invariant\")\n        tokens=list(struct.unpack_from(\"<\"+\"I\"*n,data,off));off+=4*n\n        answer=data[off:off+nbytes].decode(\"utf8\");off+=nbytes\n        rows.append({\"prompt\":q,\"answer\":answer,\"tokens\":tokens,\"calls\":calls})\n    require(off==len(data),\"native_response_length\")\n    bpp=8*(manifest[\"physical_bytes\"]+exe.stat().st_size)/manifest[\"denominator\"]\n    require(bpp<=.7,\"native_bpp_exceeded\")\n    return {\"rows\":rows,\"output_sha256\":sha(response),\"bpp\":bpp}\n\nEXPECTED_MANIFEST=\"605a316271c403e1cbfc1fe04935b3754a3778640239adf342502cd57c5cf03c\"\nEXPECTED_ARCHIVE=\"84efd287698b87b27ec15834ba9e53558d3bb00f5682888320094c873ea0bd54\"\nEXPECTED_OUTPUT=\"24ed485b6d81280ec48000515155ae516067121aa4640f67755ffcb7e850356d\"\nEDIT=\"source/research/calibri3/language/native_tunnel.c\"\ndef run_restore():\n    stage=\"find_persisted_candidate\"\n    diag={}\n    try:\n        root=P(\"/kaggle/input\")\n        lab=P(\"/kaggle/working/calibri3-restore-w09b\")\n        require(not lab.exists(),\"fresh_workspace_required\")\n        lab.mkdir(mode=0o700)\n        archives=list(root.rglob(\"calibri3_w08_candidate.tar.gz\"))\n        manifests=list(root.rglob(\"CANDIDATE_MANIFEST.json\"))\n        diag.update({\"archives\":len(archives),\"manifests\":len(manifests)})\n        archive=next((x for x in archives if x.stat().st_size==13032306 and sha(x)==EXPECTED_ARCHIVE),None)\n        if archive is not None:\n            with tarfile.open(archive,\"r:gz\") as t:\n                members=t.getmembers()\n                require(len(members)<10000 and sum(x.size for x in members)<256*1024*1024,\"unsafe_archive_size\")\n                for x in members:\n                    p=pathlib.PurePosixPath(x.name)\n                    require(p.parts and p.parts[0]==\"candidate\" and \"..\" not in p.parts and not p.is_absolute() and (x.isfile() or x.isdir()),\"unsafe_member\")\n                t.extractall(lab,filter=\"data\")\n            source=lab/\"candidate\"\n            diag[\"mode\"]=\"original_archive\"\n        else:\n            verified=[p for p in manifests if sha(p)==EXPECTED_MANIFEST and (p.parent/\"MANIFEST.json\").is_file() and (p.parent/\"model/A115_BANK.c3pk\").is_file()]\n            require(len(verified)==1,\"persisted_manifest_not_unique\")\n            source=verified[0].parent\n            diag[\"mode\"]=\"extracted_dataset\"\n        stage=\"verify_manifest\"\n        require(sha(source/\"CANDIDATE_MANIFEST.json\")==EXPECTED_MANIFEST,\"candidate_manifest_hash_mismatch\")\n        m=json.loads((source/\"CANDIDATE_MANIFEST.json\").read_text())\n        require(m[\"experiment\"]==\"KAGGLE-W08\" and m[\"checkpoint\"]==\"A10.15\" and m[\"base_commit\"]==\"2aa2971ac0e4635933d75645922d8a2f9cfe935e\",\"wrong_candidate_identity\")\n        require(m[\"research_only\"] and not m[\"production_accepted\"],\"wrong_scope\")\n        require(sha(source/\"MANIFEST.json\")==m[\"base_manifest_sha256\"],\"base_manifest_hash_mismatch\")\n        base=json.loads((source/\"MANIFEST.json\").read_text())\n        require(m[\"files\"].keys()==base[\"files\"].keys() and len(m[\"files\"])==2057,\"file_set_mismatch\")\n        require(m[\"plan_order\"]==base[\"plan_order\"] and m[\"denominator\"]==base[\"denominator\"] and m[\"physical_bytes\"]==base[\"physical_bytes\"]==10814171,\"runtime_metadata_mismatch\")\n        # The baseline manifest may carry provenance fields absent from the candidate manifest.\n        # Compare actual file identity (digest and length), not entire metadata dictionaries.\n        differing=[k for k,v in m[\"files\"].items() if (v[\"sha256\"],v[\"bytes\"])!=(base[\"files\"][k][\"sha256\"],base[\"files\"][k][\"bytes\"])]\n        diag[\"metadata_dictionary_differences\"]=sum(v!=base[\"files\"][k] for k,v in m[\"files\"].items())\n        diag[\"physical_file_differences\"]=len(differing)\n        diag[\"expected_edit_only\"]=differing==[EDIT]\n        require(m[\"changed_files\"]==[EDIT] and differing==[EDIT],\"unexpected_physical_changes\")\n        require(sum(x[\"bytes\"] for x in m[\"files\"].values())<256*1024*1024,\"snapshot_size_limit\")\n        check_snapshot(source,m)\n        require(sha(source/\"model/A115_BANK.c3pk\")==\"aa9934ea12f89517f05dd06b750acdf0a2c309a637c1674303dab44e25a0f77d\",\"wrong_bank_digest\")\n        require(\"KAGGLE W08 comment-only edit smoke; no semantic change.\" in (source/EDIT).read_text(),\"persisted_edit_absent\")\n        stage=\"restore_writable_copy\"\n        trial=lab/\"restored\"\n        trial.mkdir()\n        for rel in m[\"files\"]:\n            p=pathlib.PurePosixPath(rel)\n            require(not p.is_absolute() and \"..\" not in p.parts,\"unsafe_manifest_path\")\n            dest=trial/rel;dest.parent.mkdir(parents=True,exist_ok=True)\n            shutil.copyfile(source/rel,dest)\n        for name in (\"MANIFEST.json\",\"CANDIDATE_MANIFEST.json\"):\n            shutil.copyfile(source/name,trial/name)\n        check_snapshot(trial,m)\n        stage=\"native_rebuild\"\n        out=lab/\"results\";out.mkdir()\n        result=build_and_run(trial,\"restored\",out,m)\n        require(result[\"output_sha256\"]==EXPECTED_OUTPUT,\"restored_output_mismatch\")\n        check_snapshot(trial,m)\n        check_snapshot(source,m)\n        r={\"success\":True,\"stage\":\"fresh_session_restore_verified\",\"experiment\":\"W09B\",\"checkpoint\":\"A10.15\",\"source_dataset\":\"calibri3-candidate-w08-47376259588\",\"manifest_sha256\":EXPECTED_MANIFEST,\"manifest_files\":len(m[\"files\"]),\"physical_bytes\":m[\"physical_bytes\"],\"persisted_edit_verified\":True,\"persistent_candidate_export_verified\":True,\"restored_native\":result,\"weights_unchanged\":True,\"mount\":diag,\"training_performed\":False,\"quality_certified\":False,\"qwen_tool_call_tested\":False}\n        (out/\"W09B_REPORT.json\").write_text(json.dumps(r,ensure_ascii=False,indent=2))\n        return r\n    except Exception as e:\n        return {\"success\":False,\"stage\":stage,\"mount\":diag,\"error_type\":type(e).__name__,\"code\":str(e) if isinstance(e,RuntimeError) and re.fullmatch(r\"[a-z_]{1,80}\",str(e)) else \"diagnostic_required\"}\nr=run_restore()\n\n# Small infrastructure-only training proof; do not promote a candidate.\nrestoration=r\ndef train_preflight():\n    stage=\"restore\"\n    report={\"success\":False,\"experiment\":\"W12A\",\"checkpoint\":\"A10.15\",\"promotion\":False,\"quality_certified\":False,\"qwen_requested\":False,\"training_performed\":False,\"restore\":restoration}\n    try:\n        require(restoration[\"success\"],\"restore_failed\")\n        lab=P(\"/kaggle/working/calibri3-restore-w09b\")\n        parent=lab/\"restored\";m=json.loads((parent/\"CANDIDATE_MANIFEST.json\").read_text())\n        stage=\"local_dependencies\"\n        sys.path.insert(0,str(parent/\"source\"))\n        import numpy as np\n        import torch\n        from torch.nn import functional as F\n        from tokenizers import Tokenizer\n        from transformers import AutoTokenizer\n        from research.calibri3.language.native_a1149_school_course import school\n        from research.calibri3.language.native_arch_language_train import Heads\n        from research.calibri3.language.native_c3p4_readout import C3P4Readout\n        from research.calibri3.language.native_text_bridge import TextRuntime\n        from research.calibri3.language.native_route_learning import train_values\n        report[\"dependencies\"]={\"torch\":str(torch.__version__),\"numpy\":np.__version__}\n        torch.set_num_threads(2);torch.manual_seed(20261204)\n        stage=\"tokenizer_and_train_rows\"\n        hf=AutoTokenizer.from_pretrained(parent/\"tokenizer\",local_files_only=True)\n        backend=Tokenizer.from_file(str(parent/\"tokenizer/candidate_tokenizer.json\"))\n        data=school()\n        rows=[x for x in data[\"TRAIN\"] if x[\"level\"]==1][:4]+[x for x in data[\"TRAIN\"] if x[\"level\"]==2][:4]\n        require(len(rows)==8 and all(x[\"split\"]==\"TRAIN\" for x in rows),\"train_subset_invalid\")\n        prefixes=[];lookup={};samples=[]\n        def ix(p):\n            p=tuple(p)\n            if p not in lookup:lookup[p]=len(prefixes);prefixes.append(p)\n            return lookup[p]\n        for row in rows:\n            chat=hf.apply_chat_template([dict(role=\"user\",content=row[\"q\"])],tokenize=False,add_generation_prompt=True)\n            p=backend.encode(chat,add_special_tokens=False).ids\n            f=backend.encode(chat+row[\"answer\"],add_special_tokens=False).ids\n            require(f[:len(p)]==p,\"tokenizer_prefix_mismatch\")\n            g=tuple(f[len(p):])+(2,)\n            for k,y in enumerate(g):\n                i=ix(tuple(p)+g[:k]);samples.append((i,0,y,1.))\n                if k%2==0 and k+1<len(g):samples.append((i,1,g[k+1],.5))\n        require(0<len(prefixes)<=256,\"prefix_budget\")\n        report.update(train_rows=len(rows),train_prefixes=len(prefixes),train_samples=len(samples),train_ids=[x[\"id\"] for x in rows],dev_used=False,exam_used=False)\n        stage=\"physical_head_roundtrip\"\n        out=lab/\"training_w12a\";out.mkdir()\n        model_dir=parent/\"model\"\n        original=model_dir/\"A62M_HEAD.bin\"\n        raw=original.read_bytes()\n        magic,v,n=struct.unpack_from(\"<4sII\",raw)\n        require((magic,v,n)==(b\"C3L2\",53248,162),\"unexpected_head_format\")\n        off=12;slots=[]\n        for slot in range(2):\n            down=raw[off:off+40960];off+=40960;rs={}\n            for _ in range(n):\n                key,=struct.unpack_from(\"<H\",raw,off);rs[key]=raw[off+2:off+132];off+=132\n            slots.append((down,rs))\n        require(off==len(raw),\"head_length_mismatch\")\n        active=sorted(set(slots[0][1])|set(slots[1][1])|{x[2] for x in samples})\n        model=Heads(active)\n        with torch.no_grad():\n            for h,(down,rs) in zip(model.heads,slots):\n                h.down.weight.copy_(torch.from_numpy(np.frombuffer(down,dtype=\"<f2\").astype(\"f4\").reshape(64,320)))\n                a=np.stack([np.frombuffer(rs.get(k,bytes(130)),dtype=\"<f2\").astype(\"f4\") for k in active])\n                h.up.weight.copy_(torch.from_numpy(a[:,:64]));h.up.bias.copy_(torch.from_numpy(a[:,64]))\n        expanded=out/\"BASE_HEAD.bin\"\n        model.save(expanded)\n        expected=struct.pack(\"<4sII\",b\"C3L2\",v,len(active))+b\"\".join(d+b\"\".join(struct.pack(\"<H\",k)+rs.get(k,bytes(130)) for k in active) for d,rs in slots)\n        require(expanded.read_bytes()==expected,\"head_roundtrip_mismatch\")\n        plans=[model_dir/x for x in m[\"plan_order\"]]\n        tok=model_dir/\"TOKENIZER_expanded.c3tk\";recipe=model_dir/\"VOCAB_RECIPE.bin\";cp=model_dir/\"CONTEXT.bin\";role=model_dir/\"A913_ROLE.bin\"\n        exe=lab/\"results/restored_native\"\n        rt=TextRuntime(exe,plans,out,{\"C3_A910_ROLE_PLAN\":str(role),\"OMP_NUM_THREADS\":\"2\",\"OMP_DYNAMIC\":\"FALSE\"})\n        stage=\"native_reference\"\n        old_ce,old_m=train_values(rt,\"w12_original\",prefixes,samples,tok,recipe,original,cp)\n        exp_ce,exp_m=train_values(rt,\"w12_expanded\",prefixes,samples,tok,recipe,expanded,cp)\n        require(float(np.max(np.abs(old_ce-exp_ce)))<.002 and float(np.max(np.abs(old_m-exp_m)))<.002,\"expanded_head_parity_failed\")\n        stage=\"native_train_cache\"\n        base,contexts,cachepath,stats=rt.context_features(prefixes,tok,recipe,53248)\n        readout=C3P4Readout(cp.read_bytes())\n        def scores(part,slot):\n            ii=[int(t[0]) for t in part];lengths=[len(prefixes[i]) for i in ii];t=max(lengths)\n            h=torch.from_numpy(np.stack([base[i][320*slot:320*(slot+1)] for i in ii]))\n            z=torch.from_numpy(np.stack([base[i][640+slot*53248:640+(slot+1)*53248] for i in ii]))\n            ctx=torch.zeros(len(ii),t,320);ids=torch.zeros(len(ii),t,dtype=torch.long)\n            for j,i in enumerate(ii):\n                ctx[j,:lengths[j]]=torch.from_numpy(np.array(contexts[i],copy=True));ids[j,:lengths[j]]=torch.tensor(prefixes[i])\n            valid=torch.arange(t)[None,:]<torch.tensor(lengths)[:,None]\n            return readout(z.index_add(1,model.ids,model.heads[slot](h)),h,ctx,ids,valid,slot)\n        stage=\"differentiable_parity\"\n        with torch.no_grad():\n            c=np.empty(len(samples));ma=np.empty(len(samples))\n            for slot in (0,1):\n                jj=[j for j,x in enumerate(samples) if x[1]==slot]\n                for k in range(0,len(jj),16):\n                    ids=jj[k:k+16];part=[samples[j] for j in ids];z=scores(part,slot);y=torch.tensor([x[2] for x in part])\n                    gold=z.gather(1,y[:,None])[:,0]\n                    c[ids]=(z.double().logsumexp(1)-gold.double()).numpy()\n                    ma[ids]=(gold-z.scatter(1,y[:,None],-torch.inf).amax(1)).numpy()\n        ce_error=float(np.max(np.abs(c-exp_ce)));margin_error=float(np.max(np.abs(ma-exp_m)))\n        report.update(cache_bytes=cachepath.stat().st_size,cache_native_ce_error=ce_error,cache_native_margin_error=margin_error)\n        require(ce_error<.002 and margin_error<.002,\"differentiable_native_parity_failed\")\n        stage=\"one_optimizer_step\"\n        opt=torch.optim.AdamW(model.parameters(),lr=.001,weight_decay=0)\n        opt.zero_grad(set_to_none=True);norm=sum(x[3] for x in samples);loss_value=0.\n        for slot in (0,1):\n            aa=[x for x in samples if x[1]==slot]\n            for k in range(0,len(aa),16):\n                part=aa[k:k+16];z=scores(part,slot);y=torch.tensor([x[2] for x in part]);w=torch.tensor([x[3] for x in part])\n                loss=(F.cross_entropy(z,y,reduction=\"none\")*w).sum()/norm\n                require(bool(torch.isfinite(loss)),\"nonfinite_loss\")\n                loss.backward();loss_value+=float(loss.detach())\n        grad=float(torch.nn.utils.clip_grad_norm_(model.parameters(),5.,error_if_nonfinite=True))\n        require(grad>0,\"zero_gradient\")\n        opt.step();model.round_physical()\n        trained=out/\"W12A_TRIAL_HEAD.bin\";model.save(trained)\n        require(sha(trained)!=sha(expanded),\"no_physical_weight_update\")\n        report.update(training_performed=True,optimizer_steps=1,gradient_norm=grad,loss=loss_value,base_head_sha256=sha(expanded),trial_head_sha256=sha(trained))\n        stage=\"native_candidate_evaluation\"\n        ce,ma=train_values(rt,\"w12_trial\",prefixes,samples,tok,recipe,trained,cp)\n        weights=np.array([x[3] for x in samples])\n        before=float(np.average(exp_ce,weights=weights));after=float(np.average(ce,weights=weights))\n        physical=m[\"physical_bytes\"]-original.stat().st_size+trained.stat().st_size\n        bpp=8*(physical+exe.stat().st_size)/m[\"denominator\"]\n        require(bpp<=.7,\"candidate_bpp_exceeded\")\n        check_snapshot(parent,m)\n        report.update(success=True,stage=\"physical_training_verified\",train_ce_before=before,train_ce_after=after,train_correct_before=int((exp_m>0).sum()),train_correct_after=int((ma>0).sum()),train_lost=int(((exp_m>0)&(ma<=0)).sum()),bpp=bpp,parent_unchanged=True,full_legacy_guard_performed=False,checkpoint_persisted=False,disposition=\"diagnostic_only_no_promotion\")\n        (out/\"W12A_REPORT.json\").write_text(json.dumps(report,ensure_ascii=False,indent=2))\n        return report\n    except Exception as e:\n        report.update(stage=stage,error_type=type(e).__name__,code=str(e) if isinstance(e,RuntimeError) and re.fullmatch(r\"[a-z_]{1,80}\",str(e)) else \"diagnostic_required\")\n        if isinstance(e,ModuleNotFoundError):report[\"missing_module\"]=e.name\n        return report\nr=train_preflight()\n"
+          request=ApiSaveKernelRequest()
+          request.slug=handle
+          request.new_title=slug.replace("-"," ")
+          request.language="python"
+          request.kernel_type="notebook"
+          request.is_private=True
+          request.enable_gpu=False
+          request.dataset_data_sources=[dataset]
+          request.enable_internet=False
+          request.kernel_execution_type=KernelExecutionType.QUICK_SAVE
+          request.text=json.dumps({"nbformat":4,"nbformat_minor":5,"metadata":{"kernelspec":{"display_name":"Python 3","language":"python","name":"python3"}},"cells":[{"id":"local-lab","cell_type":"code","execution_count":None,"metadata":{},"outputs":[],"source":bootstrap+"\nprint(json.dumps(r,ensure_ascii=False))"}]})
+          try:
+              with api.build_kaggle_client() as client:
+                  saved=client.kernels.kernels_api_client.save_kernel(request)
+          except Exception as e:
+              print("SAVE_ERROR",safe_error(e),flush=True)
+              sys.exit(1)
+          if saved.error:
+              print("SAVE_REJECTED",safe_error(ValueError(saved.error)),flush=True)
+              sys.exit(1)
+          print("QUICK_SAVE_OK",saved.version_number,flush=True)
+          # Confirm persisted attachment using official notebook metadata.
+          try:
+              with tempfile.TemporaryDirectory() as d:
+                  with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
+                      api.kernels_pull(handle,d,metadata=True,quiet=True)
+                  meta=json.loads((pathlib.Path(d)/"kernel-metadata.json").read_text())
+                  sources=meta.get("dataset_sources",[])
+                  attached=any(isinstance(x,str) and (x==dataset or x.startswith(dataset+"/")) for x in sources)
+                  print("SAVED_NOTEBOOK_ATTACHMENT",{"attached":attached,"source_count":len(sources)},flush=True)
+                  if not attached:sys.exit("DATASET_ATTACHMENT_NOT_PERSISTED")
+          except Exception as e:
+              print("NOTEBOOK_ATTACHMENT_CHECK_ERROR",safe_error(e),flush=True)
+          req=ApiCreateKernelSessionRequest()
+          req.slug=handle
+          req.language="python"
+          req.kernel_type="notebook"
+          req.enable_internet=False
+          def session_ids(v):
+              if isinstance(v,dict):
+                  for k,x in v.items():
+                      if k.replace("_","").lower() in ("kernelsessionid","sessionid") and str(x).isdigit() and int(x)>0:
+                          yield int(x)
+                      elif isinstance(x,(dict,list)):
+                          yield from session_ids(x)
+              elif isinstance(v,list):
+                  for x in v: yield from session_ids(x)
+          def safe_fields(v):
+              # Never print operation payloads, endpoints or connection credentials.
+              if not isinstance(v,dict): return {}
+              allowed={"machineshape","accelerator","status","state","enableinternet","enablegpu"}
+              return {k:x for k,x in v.items() if k.replace("_","").lower() in allowed and (isinstance(x,bool) or (isinstance(x,str) and re.fullmatch(r"[a-zA-Z0-9_ -]{1,60}",x)))}
+          import requests, websocket, uuid, datetime
+          from urllib.parse import urlsplit, urlunsplit, parse_qsl
+          def urls(v):
+              if isinstance(v,dict):
+                  for k,x in v.items():
+                      if k.replace("_","").lower() in ("jupyterurl","tokenizedjupyterurl","vscodecompatibleurl","jupyterserverurl","colabcompatibleurl") and isinstance(x,str):
+                          yield x
+                      elif isinstance(x,(dict,list)):
+                          yield from urls(x)
+              elif isinstance(v,list):
+                  for x in v: yield from urls(x)
+          def allowed_url(raw):
+              p=urlsplit(raw)
+              host=p.hostname or ""
+              if p.scheme!="https" or p.username or p.password or p.port not in (None,443) or p.fragment:
+                  return False
+              if not host.endswith(".jupyter-proxy.kaggle.net"):
+                  return False
+              return bool(re.fullmatch(r"/k/[0-9]+/[A-Za-z0-9_.~-]+/proxy/?",p.path))
+          def execute_probe(candidates):
+              valid=[u for u in candidates if allowed_url(u)]
+              print("JUPYTER_ENDPOINT_AVAILABLE",bool(valid),flush=True)
+              if not valid:
+                  return "JUPYTER_ENDPOINT_UNAVAILABLE"
+              raw=valid[0]
+              p=urlsplit(raw)
+              base=urlunsplit((p.scheme,p.netloc,p.path.rstrip("/"),"",""))
+              params=dict(parse_qsl(p.query,keep_blank_values=True))
+              # Credentials stay in process memory; never print URLs, headers or exceptions.
+              token=params.get("token")
+              if token:
+                  headers={"Authorization":"token "+token}
+              else:
+                  headers={"Authorization":"Bearer "+os.environ["KAGGLE_API_TOKEN"]}
+              http=requests.Session()
+              http.trust_env=False
+              kid=None
+              ws=None
+              nonce=uuid.uuid4().hex
+              try:
+                  rr=http.get(base+"/api/kernelspecs",headers=headers,timeout=20,allow_redirects=False)
+                  print("JUPYTER_KERNELSPECS_HTTP",rr.status_code,flush=True)
+                  if rr.status_code!=200:
+                      return "JUPYTER_AUTH_OR_ENDPOINT_FAILED"
+                  specs=rr.json().get("kernelspecs",{})
+                  name="python3" if "python3" in specs else rr.json().get("default")
+                  if not isinstance(name,str) or name not in specs:
+                      return "NO_PYTHON_KERNEL"
+                  rr=http.post(base+"/api/kernels",headers=headers,json={"name":name},timeout=30,allow_redirects=False)
+                  print("JUPYTER_CREATE_KERNEL_HTTP",rr.status_code,flush=True)
+                  if rr.status_code not in (200,201):
+                      return "JUPYTER_KERNEL_CREATE_FAILED"
+                  kid=rr.json().get("id")
+                  if not isinstance(kid,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",kid):
+                      kid=None
+                      return "KERNEL_ID_INVALID"
+                  session=uuid.uuid4().hex
+                  channel="wss://"+p.netloc+p.path.rstrip("/")+"/api/kernels/"+kid+"/channels?session_id="+session
+                  ws=websocket.create_connection(channel,header=[k+": "+v for k,v in headers.items()],timeout=15,redirect_limit=0)
+                  print("WEBSOCKET_CONNECTED",flush=True)
+                  import struct
+                  def send(kind,content):
+                      mid=uuid.uuid4().hex
+                      msg={"header":{"msg_id":mid,"username":"runtime","session":session,"date":datetime.datetime.now(datetime.timezone.utc).isoformat(),"msg_type":kind,"version":"5.3"},"parent_header":{},"metadata":{},"content":content,"channel":"shell","buffers":[]}
+                      ws.send(json.dumps(msg))
+                      return mid
+                  def receive(mid, expected, seconds):
+                      until=time.monotonic()+seconds
+                      counts={}
+                      while time.monotonic()<until:
+                          try:
+                              data=ws.recv()
+                          except websocket.WebSocketTimeoutException:
+                              continue
+                          if isinstance(data,bytes):
+                              try:
+                                  n,off=struct.unpack_from("!II",data)
+                                  if not 1<=n<=1000 or not 8<=off<len(data): continue
+                                  end=struct.unpack_from("!I",data,8)[0] if n>1 else len(data)
+                                  data=data[off:end].decode("utf-8")
+                              except (ValueError,UnicodeError,struct.error): continue
+                          try: ev=json.loads(data)
+                          except (ValueError,TypeError): continue
+                          if not isinstance(ev,dict): continue
+                          kind=ev.get("msg_type",ev.get("header",{}).get("msg_type"))
+                          if not isinstance(kind,str) or not re.fullmatch(r"[a-z_]{1,60}",kind): continue
+                          counts[kind]=counts.get(kind,0)+1
+                          if ev.get("parent_header",{}).get("msg_id")!=mid: continue
+                          if kind==expected:
+                              print("JUPYTER_REPLY",kind,"frames",counts,flush=True)
+                              return ev.get("content",{})
+                      print("JUPYTER_REPLY_TIMEOUT",expected,"frames",counts,flush=True)
+                      return None
+                  def execute(code,expr,seconds):
+                      mid=send("execute_request",{"code":code,"silent":False,"store_history":False,"user_expressions":{"answer":expr},"allow_stdin":False,"stop_on_error":True})
+                      result=receive(mid,"execute_reply",seconds)
+                      if result is None: return None
+                      if result.get("status")!="ok":
+                          print("EXECUTE_REPLY_ERROR",str(result.get("ename","unknown"))[:50],flush=True)
+                          return None
+                      ans=result.get("user_expressions",{}).get("answer",{})
+                      return ans.get("data",{}).get("text/plain") if ans.get("status")=="ok" else None
+                  ws.settimeout(4)
+                  ready=False
+                  for _ in range(3):
+                      if receive(send("kernel_info_request",{}),"kernel_info_reply",20) is not None:
+                          ready=True
+                          break
+                  if not ready: return "KERNEL_NOT_READY"
+                  if execute("","2+2",30)!="4": return "ARITHMETIC_NOT_VERIFIED"
+                  print("REMOTE_ARITHMETIC_VERIFIED",flush=True)
+                  import ast
+                  compile(bootstrap,"calibri_local_lab","exec")
+                  value=execute(bootstrap,"json.dumps(r)",1800)
+                  if value is None:return "LOCAL_LAB_NO_REPLY"
+                  report=json.loads(ast.literal_eval(value))
+                  print("W12A_TRAIN_REPORT",json.dumps(report,ensure_ascii=False),flush=True)
+                  return "LOCAL_PHYSICAL_TRAINING_VERIFIED" if report.get("success") else "LOCAL_LAB_UNVERIFIED"
+              except Exception as e:
+                  print("JUPYTER_ERROR_TYPE",type(e).__name__,flush=True)
+                  return "JUPYTER_CONNECTION_OR_EXECUTION_FAILED"
+              finally:
+                  if ws:
+                      try: ws.close()
+                      except Exception: pass
+                  if kid:
+                      try:
+                          rr=http.delete(base+"/api/kernels/"+kid,headers=headers,timeout=15,allow_redirects=False)
+                          print("JUPYTER_KERNEL_DELETE_HTTP",rr.status_code,flush=True)
+                      except Exception:
+                          print("JUPYTER_KERNEL_DELETE_UNCONFIRMED",flush=True)
+                  http.close()
+          ids=set()
+          endpoints=[]
+          op=None
+          cancelled=False
+          result="UNCONFIRMED"
+          try:
+              with api.build_kaggle_client() as client:
+                  op=client.kernels.kernels_api_client.create_kernel_session(req)
+                  for i in range(24):
+                      ids.update(session_ids(op.metadata))
+                      ids.update(session_ids(op.response))
+                      endpoints.extend(urls(op.metadata))
+                      endpoints.extend(urls(op.response))
+                      print("INTERACTIVE_OPERATION",{"poll":i,"done":op.done,"session_id_present":bool(ids),"metadata":safe_fields(op.metadata),"response":safe_fields(op.response)},flush=True)
+                      if op.error:
+                          print("INTERACTIVE_REJECTED",{"code":op.error.code,"detail":safe_error(ValueError(op.error.message))},flush=True)
+                          result="REJECTED"
+                          break
+                      if op.done:
+                          result=execute_probe(endpoints) if op.response else "DONE_WITHOUT_RESPONSE"
+                          break
+                      if not op.name:
+                          result="NO_OPERATION_NAME"
+                          break
+                      time.sleep(8)
+                      op=client.common.operations_client.get_operation(name=op.name)
+                  else:
+                      result="OPERATION_POLL_LIMIT"
+          except Exception as e:
+              print("INTERACTIVE_API_ERROR",safe_error(e),flush=True)
+              result="API_ERROR"
+          finally:
+              for sid in ids:
+                  try:
+                      cancel=ApiCancelKernelSessionRequest()
+                      cancel.kernel_session_id=sid
+                      with api.build_kaggle_client() as client:
+                          response=client.kernels.kernels_api_client.cancel_kernel_session(cancel)
+                      if response.error_message:
+                          print("CANCEL_REJECTED",safe_error(ValueError(response.error_message)),flush=True)
+                      else:
+                          cancelled=True
+                          print("SESSION_CANCEL_ACCEPTED",flush=True)
+                  except Exception as e:
+                      print("CANCEL_ERROR",safe_error(e),flush=True)
+              if op is not None and not cancelled and result not in ("REJECTED",):
+                  print("CLEANUP_UNCONFIRMED_CHECK_PRIVATE_NOTEBOOK",slug,flush=True)
+          print("INTERACTIVE_RESULT",result,"cleanup_accepted",cancelled,flush=True)
+          if result!="LOCAL_PHYSICAL_TRAINING_VERIFIED" or not cancelled:
+              sys.exit(1)
+          PY
