@@ -1,0 +1,106 @@
+name: CALIBRI Kaggle W07 durable private notebook checkpoint
+on:
+  push:
+    branches: [research/qwen-kaggle]
+    paths: [.github/workflows/calibri-kaggle-persistence.yml]
+permissions:
+  contents: read
+concurrency:
+  group: calibri-kaggle-persistence
+  cancel-in-progress: false
+jobs:
+  verify_saved_output:
+    if: github.repository == 'Kamara229/JessicaCore' && github.ref == 'refs/heads/research/qwen-kaggle' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - name: Save and run private CPU notebook and verify persisted checkpoint
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json,os,re,sys,time,pathlib,hashlib,tarfile,tempfile,contextlib,io
+          from kaggle.api.kaggle_api_extended import KaggleApi
+          from kagglesdk.kernels.types.kernels_api_service import ApiSaveKernelRequest
+          def safe(e):
+              return {"type":type(e).__name__,"http":getattr(getattr(e,"response",None),"status_code",None),"signals":[x for x in ("forbidden","unauthorized","invalid","quota","not found","permission") if x in str(e).lower()]}
+          api=KaggleApi();api.authenticate()
+          owner=api.get_config_value(api.CONFIG_NAME_USER)
+          if not isinstance(owner,str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*",owner):sys.exit("ACCOUNT_UNRESOLVED")
+          print("::add-mask::"+owner,flush=True)
+          dataset=owner+"/calibri3-a1015-workspace-2aa2971"
+          slug="calibri3-persistent-w07-"+os.environ["GITHUB_RUN_ID"]
+          handle=owner+"/"+slug
+          print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
+          source="import hashlib,json,os,pathlib,re,shutil,struct,subprocess,sys,tarfile\nP=pathlib.Path\ndef sha(p):return hashlib.sha256(P(p).read_bytes()).hexdigest()\ndef require(ok,msg):\n    if not ok:raise RuntimeError(msg)\ndef check_snapshot(root,manifest):\n    for rel,meta in manifest[\"files\"].items():\n        p=root/rel\n        require(p.resolve().is_relative_to(root.resolve()) and p.is_file() and not p.is_symlink(),\"snapshot_file_missing\")\n        require(p.stat().st_size==meta[\"bytes\"] and sha(p)==meta[\"sha256\"],\"snapshot_digest_mismatch\")\ndef initialize():\n    root=P(\"/kaggle/input\")\n    global mount_diagnostic\n    mount_diagnostic={}\n    lab=P(\"/kaggle/working/calibri3-lab\")\n    require(not lab.exists(),\"workspace_exists_no_overwrite\")\n    lab.mkdir(mode=0o700)\n    archives=list(root.rglob(\"calibri3_workspace.tar.gz\"))\n    manifests=list(root.rglob(\"MANIFEST.json\"))\n    mount_diagnostic={\"archives\":len(archives),\"manifests\":len(manifests),\"model_banks\":len(list(root.rglob(\"A115_BANK.c3pk\"))),\"source_tunnels\":len(list(root.rglob(\"native_tunnel.c\")))}\n    archive_digest=\"8361ad64bda3aef1c92a84fdb7d30c6cc37cd5c2421e9fb8a5e3bb71d08519a6\"\n    archive=next((p for p in archives if sha(p)==archive_digest),None)\n    baseline=lab/\"calibri3\"\n    if archive is not None:\n        with tarfile.open(archive,\"r:gz\") as t:\n            members=t.getmembers()\n            require(len(members)<10000,\"archive_member_limit\")\n            require(sum(m.size for m in members)<256*1024*1024,\"archive_size_limit\")\n            for m in members:\n                p=pathlib.PurePosixPath(m.name)\n                require(p.parts and p.parts[0]==\"calibri3\" and \"..\" not in p.parts and not p.is_absolute() and (m.isfile() or m.isdir()),\"unsafe_archive_member\")\n            t.extractall(lab,filter=\"data\")\n        mount_diagnostic[\"mode\"]=\"original_archive\"\n    else:\n        # Kaggle may automatically unpack uploaded tar.gz files.\n        candidates=[]\n        for p in manifests:\n            if not (p.parent/\"model/A115_BANK.c3pk\").is_file():continue\n            if not (p.parent/\"source/research/calibri3/language/native_tunnel.c\").is_file():continue\n            m=json.loads(p.read_text())\n            if m.get(\"checkpoint\")==\"A10.15\" and m.get(\"source_commit\")==\"2aa2971ac0e4635933d75645922d8a2f9cfe935e\":\n                candidates.append(p)\n        mount_diagnostic[\"complete_tree_candidates\"]=len(candidates)\n        require(len(candidates)==1,\"extracted_snapshot_tree_not_unique\")\n        p=candidates[0];m=json.loads(p.read_text())\n        require(any(x!=p and sha(x)==sha(p) for x in manifests),\"duplicate_manifest_mismatch\")\n        require(len(m[\"files\"])<10000 and sum(v[\"bytes\"] for v in m[\"files\"].values())<256*1024*1024,\"manifest_size_limit\")\n        check_snapshot(p.parent,m)\n        baseline.mkdir()\n        for rel,meta in m[\"files\"].items():\n            dst=baseline/rel;dst.parent.mkdir(parents=True,exist_ok=True)\n            shutil.copy2(p.parent/rel,dst)\n        shutil.copy2(p,baseline/\"MANIFEST.json\")\n        if (p.parent/\"README.txt\").is_file():shutil.copy2(p.parent/\"README.txt\",baseline/\"README.txt\")\n        mount_diagnostic[\"mode\"]=\"kaggle_extracted_tree\"\n    manifest=json.loads((baseline/\"MANIFEST.json\").read_text())\n    require(manifest[\"checkpoint\"]==\"A10.15\" and manifest[\"source_commit\"]==\"2aa2971ac0e4635933d75645922d8a2f9cfe935e\",\"wrong_checkpoint\")\n    require(manifest[\"research_only\"] and not manifest[\"production_accepted\"],\"wrong_checkpoint_scope\")\n    require(manifest[\"physical_bytes\"]==10814171,\"wrong_physical_size\")\n    require(sha(baseline/\"model/A115_BANK.c3pk\")==\"aa9934ea12f89517f05dd06b750acdf0a2c309a637c1674303dab44e25a0f77d\",\"wrong_bank_digest\")\n    check_snapshot(baseline,manifest)\n    candidate=lab/\"candidate\";shutil.copytree(baseline,candidate)\n    results=lab/\"results\";results.mkdir()\n    return lab,baseline,candidate,results,manifest\ndef safe_source(root,rel):\n    path=P(rel)\n    require(not path.is_absolute() and \"..\" not in path.parts,\"unsafe_source_path\")\n    require(path.parts[:3]==(\"research\",\"calibri3\",\"language\") and path.suffix in (\".c\",\".h\",\".py\"),\"outside_candidate_scope\")\n    p=root/\"source\"/path\n    require(p.is_file() and not p.is_symlink() and p.resolve().is_relative_to((root/\"source\").resolve()),\"source_missing\")\n    return p\ndef read_source(root,rel):\n    p=safe_source(root,rel)\n    return {\"path\":rel,\"sha256\":sha(p),\"text\":p.read_text()}\ndef replace_source(root,rel,expected_sha,old,new):\n    p=safe_source(root,rel)\n    require(sha(p)==expected_sha,\"stale_candidate_digest\")\n    require(len(old)>0 and len(new)<65536,\"edit_size_limit\")\n    s=p.read_text();require(s.count(old)==1,\"edit_anchor_not_unique\")\n    tmp=p.with_suffix(p.suffix+\".tmp\");tmp.write_text(s.replace(old,new,1));tmp.replace(p)\n    return sha(p)\ndef build_and_run(root,tag,results,manifest):\n    src=root/\"source/research/calibri3/language\"\n    sys.path.insert(0,str(src))\n    # Load a distinct module per tree to prevent using the other tree's sources.\n    import importlib.util\n    spec=importlib.util.spec_from_file_location(\"route_source_\"+tag,src/\"native_route_source.py\")\n    route=importlib.util.module_from_spec(spec);spec.loader.exec_module(route)\n    scratch=results/(tag+\"_build\");route.stage_sources(scratch)\n    shutil.copy2(src/\"native_a910_independent_roles.c\",scratch/\"native_a910_independent_roles.c\")\n    exe=results/(tag+\"_native\")\n    subprocess.run([\"cc\",\"-O3\",\"-march=native\",\"-ffp-contract=off\",\"-fopenmp\",\"-DC3_BATCH\",\"-DC3_PREFIX_CACHE\",\"-DC3_FULL_CACHE\",\"-DC3_CONTEXT=256\",\"-DCALIBRI_A910_INDEPENDENT_ROLES\",\"-I\",str(scratch),*[str(scratch/n) for n in route.SOURCES+(\"native_a910_independent_roles.c\",)],\"-lm\",\"-lpcre2-8\",\"-lz\",\"-o\",str(exe)],check=True,capture_output=True,timeout=180)\n    m=root/\"model\"\n    prompts=[\"Составь предложение: мама, читает, книгу.\",\"Кто читает книгу: мама или папа?\"]\n    request=results/(tag+\"_req.bin\");response=results/(tag+\"_res.bin\")\n    request.write_bytes(struct.pack(\"<I\",len(prompts))+b\"\".join(struct.pack(\"<III\",len(q.encode()),16,0)+q.encode() for q in prompts))\n    args=[str(exe),*[str(m/name) for name in manifest[\"plan_order\"]],str(m/\"TOKENIZER_expanded.c3tk\"),str(m/\"VOCAB_RECIPE.bin\"),str(m/\"A62M_HEAD.bin\"),\"text\",str(request),str(response),str(m/\"CONTEXT.bin\")]\n    env={\"PATH\":os.environ[\"PATH\"],\"HOME\":\"/tmp\",\"LANG\":\"C.UTF-8\",\"C3_A910_ROLE_PLAN\":str(m/\"A913_ROLE.bin\"),\"OMP_NUM_THREADS\":\"2\",\"OMP_DYNAMIC\":\"FALSE\"}\n    proc=subprocess.run(args,env=env,check=True,capture_output=True,text=True,timeout=180)\n    data=response.read_bytes()\n    require(struct.unpack_from(\"<I\",data)[0]==len(prompts),\"native_row_count\")\n    off=4;rows=[]\n    for q in prompts:\n        p=struct.unpack_from(\"<I\",data,off)[0];off+=4+4*p\n        n,calls,nbytes=struct.unpack_from(\"<III\",data,off);off+=12\n        require(1<=n<=16 and calls==n,\"native_generation_invariant\")\n        tokens=list(struct.unpack_from(\"<\"+\"I\"*n,data,off));off+=4*n\n        answer=data[off:off+nbytes].decode(\"utf8\");off+=nbytes\n        rows.append({\"prompt\":q,\"answer\":answer,\"tokens\":tokens,\"calls\":calls})\n    require(off==len(data),\"native_response_length\")\n    bpp=8*(manifest[\"physical_bytes\"]+exe.stat().st_size)/manifest[\"denominator\"]\n    require(bpp<=.7,\"native_bpp_exceeded\")\n    return {\"rows\":rows,\"output_sha256\":sha(response),\"bpp\":bpp}\ndef run_lab():\n    stage=\"mount_verify\"\n    try:\n        lab,base,trial,out,m=initialize()\n        stage=\"baseline_native\"\n        before=build_and_run(base,\"baseline\",out,m)\n        stage=\"candidate_edit\"\n        path=\"research/calibri3/language/native_tunnel.c\"\n        raw=read_source(trial,path)\n        # Reversible comment-only edit: exercise the exact source editing interface.\n        anchor=raw[\"text\"].splitlines()[0]\n        require(bool(anchor),\"empty_source_anchor\")\n        changed=replace_source(trial,path,raw[\"sha256\"],anchor,anchor+\"\\n/* KAGGLE W07 comment-only edit smoke; no semantic change. */\")\n        require(changed!=raw[\"sha256\"],\"candidate_edit_not_applied\")\n        stage=\"candidate_native\"\n        after=build_and_run(trial,\"candidate\",out,m)\n        require(before[\"output_sha256\"]==after[\"output_sha256\"],\"comment_edit_changed_inference\")\n        stage=\"verify_isolation\"\n        check_snapshot(base,m)\n        for rel,meta in m[\"files\"].items():\n            if rel==\"source/\"+path:continue\n            require(sha(trial/rel)==meta[\"sha256\"],\"unexpected_candidate_change\")\n        # Save reproducible experiment records in Kaggle working; interactive files are not durable yet.\n        r={\"success\":True,\"stage\":\"local_workspace_verified\",\"checkpoint\":m[\"checkpoint\"],\"archive_verified\":mount_diagnostic[\"mode\"]==\"original_archive\",\"snapshot_files_verified\":True,\"mount\":mount_diagnostic,\"manifest_files\":len(m[\"files\"]),\"physical_bytes\":m[\"physical_bytes\"],\"baseline\":before,\"candidate\":after,\"baseline_immutable\":True,\"candidate_edit_verified\":True,\"edit_scope\":path,\"quality_certified\":False,\"training_performed\":False,\"qwen_tool_call_tested\":False,\"persistent_candidate_export_verified\":False}\n        (out/\"W07_REPORT.json\").write_text(json.dumps(r,ensure_ascii=False,indent=2))\n        return r\n    except Exception as e:\n        # Never dump raw environment, paths containing credentials, or remote exceptions.\n        return {\"success\":False,\"stage\":stage,\"mount\":globals().get(\"mount_diagnostic\",{}),\"error_type\":type(e).__name__,\"code\":str(e) if isinstance(e,RuntimeError) and re.fullmatch(r\"[a-z_]{1,80}\",str(e)) else \"diagnostic_required\"}\nr=run_lab()\n\n# Saved notebook output is the persistence boundary, not the interactive filesystem.\nif not r.get(\"success\"):\n    print(\"W07_LOCAL_FAILURE\",json.dumps(r,ensure_ascii=False),flush=True)\n    raise RuntimeError(\"local_lab_not_verified\")\nlab=P(\"/kaggle/working/calibri3-lab\")\nbase=lab/\"calibri3\";trial=lab/\"candidate\"\nmanifest=json.loads((base/\"MANIFEST.json\").read_text())\ncheck_snapshot(base,manifest)\nrel=\"source/research/calibri3/language/native_tunnel.c\"\nfiles={}\nfor name,meta in manifest[\"files\"].items():\n    p=trial/name\n    require(p.is_file() and not p.is_symlink(),\"candidate_missing_file\")\n    files[name]={\"sha256\":sha(p),\"bytes\":p.stat().st_size}\nchanged=[name for name,meta in files.items() if meta[\"sha256\"]!=manifest[\"files\"][name][\"sha256\"]]\nrequire(changed==[rel],\"unexpected_changed_files\")\nsaved_manifest={\"schema\":1,\"checkpoint\":\"A10.15\",\"experiment\":\"KAGGLE-W07\",\"base_commit\":manifest[\"source_commit\"],\"base_manifest_sha256\":sha(base/\"MANIFEST.json\"),\"files\":files,\"changed_files\":changed,\"physical_bytes\":manifest[\"physical_bytes\"],\"plan_order\":manifest[\"plan_order\"],\"denominator\":manifest[\"denominator\"],\"research_only\":True,\"production_accepted\":False}\n(trial/\"CANDIDATE_MANIFEST.json\").write_text(json.dumps(saved_manifest,ensure_ascii=False,indent=2))\nworking=P(\"/kaggle/working\")\narchive=working/\"calibri3_w07_candidate.tar.gz\"\nwith tarfile.open(archive,\"w:gz\") as t:\n    for name in sorted(files):\n        t.add(trial/name,arcname=\"candidate/\"+name,recursive=False)\n    for name in (\"MANIFEST.json\",\"CANDIDATE_MANIFEST.json\",\"README.txt\"):\n        if (trial/name).is_file():t.add(trial/name,arcname=\"candidate/\"+name,recursive=False)\nr.update({\"experiment\":\"W07\",\"candidate_manifest_sha256\":sha(trial/\"CANDIDATE_MANIFEST.json\"),\"candidate_archive_sha256\":sha(archive),\"candidate_archive_bytes\":archive.stat().st_size,\"changed_files\":changed,\"candidate_export_created\":True,\"persistent_candidate_export_verified\":False})\n(working/\"W07_REPORT.json\").write_text(json.dumps(r,ensure_ascii=False,indent=2))\n# No duplicate build trees, unneeded binaries or transient files in notebook output.\nshutil.rmtree(lab)\nprint(\"W07_EXPORT_CREATED\",json.dumps(r,ensure_ascii=False),flush=True)\n"
+          compile(source,"calibri_persistence","exec")
+          request=ApiSaveKernelRequest()
+          request.slug=handle
+          request.new_title=slug.replace("-"," ")
+          request.language="python"
+          request.kernel_type="notebook"
+          request.is_private=True
+          request.enable_gpu=False
+          request.enable_internet=False
+          request.dataset_data_sources=[dataset]
+          request.text=json.dumps({"nbformat":4,"nbformat_minor":5,"metadata":{"kernelspec":{"display_name":"Python 3","language":"python","name":"python3"}},"cells":[{"id":"persist","cell_type":"code","execution_count":None,"metadata":{},"outputs":[],"source":source}]})
+          try:
+              with api.build_kaggle_client() as client:
+                  saved=client.kernels.kernels_api_client.save_kernel(request)
+              if saved.error:
+                  print("SAVE_REJECTED",safe(ValueError(saved.error)),flush=True);sys.exit(1)
+              print("SAVE_RUN_ACCEPTED",saved.version_number,flush=True)
+              for i in range(120):
+                  try:
+                      status=api.kernels_status(handle)
+                      raw=getattr(status.status,"name",str(status.status))
+                      state=str(raw).lower().split(".")[-1]
+                      print("NOTEBOOK_STATE",i,state if re.fullmatch(r"[a-z_]+",state) else "unknown",flush=True)
+                      if state in ("complete","completed","success","succeeded"):break
+                      if state in ("error","failed","cancelled","canceled"):
+                          with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
+                              log=api.kernels_logs(handle)
+                          # Emit only our structured diagnostic line, not arbitrary remote logs.
+                          for ln in log.splitlines():
+                              if "W07_LOCAL_FAILURE" in ln:
+                                  match=re.search(r"W07_LOCAL_FAILURE (\{.*\})",ln)
+                                  if match:
+                                      rr=json.loads(match.group(1))
+                                      print("REMOTE_LOCAL_FAILURE",json.dumps(rr),flush=True)
+                          sys.exit("NOTEBOOK_EXECUTION_FAILED")
+                  except Exception as e:
+                      print("STATUS_ERROR",safe(e),flush=True)
+                  time.sleep(10)
+              else:sys.exit("NOTEBOOK_COMPLETION_UNCONFIRMED")
+              with tempfile.TemporaryDirectory() as d:
+                  with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
+                      api.kernels_output(handle,d,file_pattern=r"(?:^|/)(W07_REPORT\.json|calibri3_w07_candidate\.tar\.gz)$",force=True,quiet=True)
+                  p=pathlib.Path(d)
+                  reports=list(p.rglob("W07_REPORT.json"));archives=list(p.rglob("calibri3_w07_candidate.tar.gz"))
+                  assert len(reports)==len(archives)==1
+                  report=json.loads(reports[0].read_text())
+                  archive=archives[0]
+                  assert report["success"] and report["baseline_immutable"] and report["candidate_edit_verified"]
+                  assert report["candidate_export_created"] and report["candidate_archive_bytes"]==archive.stat().st_size
+                  assert hashlib.sha256(archive.read_bytes()).hexdigest()==report["candidate_archive_sha256"]
+                  with tarfile.open(archive,"r:gz") as t:
+                      mm=t.extractfile("candidate/CANDIDATE_MANIFEST.json").read()
+                      assert hashlib.sha256(mm).hexdigest()==report["candidate_manifest_sha256"]
+                      manifest=json.loads(mm)
+                      assert manifest["experiment"]=="KAGGLE-W07" and manifest["research_only"] and not manifest["production_accepted"]
+                      assert manifest["changed_files"]==["source/research/calibri3/language/native_tunnel.c"]
+                      assert len(manifest["files"])==2057
+                      for name,meta in manifest["files"].items():
+                          obj=t.extractfile("candidate/"+name)
+                          data=obj.read()
+                          assert len(data)==meta["bytes"] and hashlib.sha256(data).hexdigest()==meta["sha256"]
+                  report["persistent_candidate_export_verified"]=True
+                  print("W07_PERSISTENCE_VERIFIED",json.dumps(report,ensure_ascii=False),flush=True)
+          except Exception as e:
+              print("PERSISTENCE_ERROR",safe(e),flush=True);sys.exit(1)
+          PY
