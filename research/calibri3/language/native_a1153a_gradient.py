@@ -27,7 +27,39 @@ from .native_c3p4_readout import C3P4Readout
 from .native_adaptive_codes import export
 from torch.nn import functional as F
 
+class RoutedTail(TailLayer):
+    def __init__(self,raw,rec,core,legacy,gt,l,routes,shift):
+        super().__init__(raw,rec,core,legacy,gt,l)
+        self.register_buffer('route',torch.as_tensor(routes,dtype=torch.long))
+        self.shift=shift
+    def tunnel(self,h,carry):
+        enc=F.linear(F.layer_norm(h,(320,)),self.enc).tanh()
+        base=self.mix*carry+(1-self.mix)*enc
+        rotated=self.mix*torch.roll(carry,-1,dims=-1)+(1-self.mix)*enc
+        target=torch.where(self.route==1,enc,
+            torch.where(self.route==2,carry,torch.where(self.route==3,rotated,base)))
+        changed=base+(target-base)*(2.**(-self.shift)) if self.shift else target
+        carry=torch.where(self.route!=0,changed,base)
+        return h+self.gain*F.linear(carry,self.dec),carry
+
+def route_selftest():
+    # Verify all modes, both ABI shifts and the channel wrap independently.
+    old=torch.arange(32,dtype=torch.float64)[None,:]/32
+    enc=1-old;mix=.3;base=mix*old+(1-mix)*enc
+    modes=torch.arange(32)%4
+    for shift in (0,2,6):
+        target=torch.where(modes==1,enc,torch.where(modes==2,old,
+            torch.where(modes==3,mix*torch.roll(old,-1,-1)+(1-mix)*enc,base)))
+        got=torch.where(modes!=0,base+(target-base)*2.**(-shift) if shift else target,base)
+        expected=[]
+        for j in range(32):
+            a=float(base[0,j]);b=[a,float(enc[0,j]),float(old[0,j]),
+                mix*float(old[0,(j+1)%32])+(1-mix)*float(enc[0,j])][j%4]
+            expected.append(a+(b-a)*2.**(-shift) if shift and j%4 else b)
+        assert torch.allclose(got,torch.tensor([expected],dtype=torch.float64),atol=1e-14,rtol=0)
+
 def main():
+    route_selftest()
     out=Path('gradient_results').resolve();out.mkdir(exist_ok=True)
     inputs=Path('inputs').resolve();root=inputs/'parent'/'continued'/'proposal_19_0'
     plans=[inputs/'a115'/'A115_BANK.c3pk',inputs/'prior'/'CORE_PLAN.bin',inputs/'a73'/'A73_GT.bin',root/'ADAPTER_CANDIDATE.bin',inputs/'prior'/'LEGACY_PLAN.bin',inputs/'a73'/'A73_NRA_GRAPH.bin',root/'NRA_JOINT_CANDIDATE.bin',root/'NRA_BALANCE_CANDIDATE.bin']
@@ -135,16 +167,28 @@ def main():
         assert not f.read(1)
     raw=plans[0].read_bytes();rec=records(raw);core=plans[1].read_bytes()
     gt_raw=plans[2].read_bytes()
-    # TailLayer currently implements default GT mixing, not routed GT.
-    # Fail closed if this checkpoint has nonzero route extensions.
+    # Reproduce route_load and route_at ABI including nonzero C3R1/C3R2.
     n_gt=4*(2*32*320+24)
-    assert len(gt_raw)==n_gt or (len(gt_raw)==n_gt+100 and not any(gt_raw[n_gt+12:]))
+    assert len(gt_raw) in (n_gt,n_gt+100)
+    shift=0;routes=np.zeros((11,32),dtype=np.int64)
+    if len(gt_raw)>n_gt:
+        header=gt_raw[n_gt:n_gt+12]
+        assert header[:4] in (b'C3R1',b'C3R2') and header[4]==11
+        shift=header[5]
+        assert header[6:8]==bytes(2) and header[8:]==struct.pack('<I',32)
+        assert (shift==0 if header[:4]==b'C3R1' else 2<=shift<=6)
+        routes=np.array([(gt_raw[n_gt+12+(i>>2)]>>((i&3)*2))&3 for i in range(352)]).reshape(11,32)
     gt=f32(gt_raw[:n_gt]);legacy_raw=f32(plans[4].read_bytes())
-    # LateModel parses a fixed-size GT plan. Only instantiate using original
-    # path if the actual fixed-size ABI matches; no runtime substitution.
-    assert len(gt_raw)==n_gt
-    layers=[TailLayer(raw,rec,core,legacy_raw,gt,l) for l in range(6,12)]
-    late=LateModel(plans,recipe,[],False)
+    layers=[RoutedTail(raw,rec,core,legacy_raw,gt,l,routes[l-1],shift) for l in range(6,12)]
+    # LateModel is used exclusively as frozen readout. Its unused L12
+    # tail is not executed. The prefix of GT serves only its constructor.
+    # All actual tail forwards use RoutedTail with the original routing.
+    gt_base=out/'READOUT_GT_ABI_ONLY.bin';gt_base.write_bytes(gt_raw[:n_gt])
+    late=LateModel([*plans[:2],gt_base,*plans[3:]],recipe,[],False)
+    gt_base.unlink()
+    route_metadata=dict(bytes=len(gt_raw),shift=shift,nonzero=int(np.count_nonzero(routes)),
+        upper_nonzero=[int(np.count_nonzero(routes[l-1])) for l in range(6,12)])
+    print('A1153A3_GT_ABI',json.dumps(route_metadata),flush=True)
     for p in late.parameters():p.requires_grad_(False)
     pointer=C3P4Readout(cp.read_bytes())
     native_rows=dict(zip(pi,rows))
@@ -168,7 +212,7 @@ def main():
         return torch.cat((first,second_score)),q,context
     report=dict(stage='A11.53a.3',checkpoint='A10.15',status='parity_check',
         training_performed=False,candidate_accepted=False,exam_accessed=False,dev_scored=False,
-        sample_counts={f'{a}_{b}':len(v) for (a,b),v in chosen.items()})
+        gt_routes=route_metadata,sample_counts={f'{a}_{b}':len(v) for (a,b),v in chosen.items()})
     def save():
         assert all(sha(p)==h for p,h in immutable.items())
         report['immutable']=True
