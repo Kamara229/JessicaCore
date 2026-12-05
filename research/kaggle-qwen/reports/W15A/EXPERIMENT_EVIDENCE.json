@@ -1,0 +1,2538 @@
+{
+  "success": true,
+  "experiment": "W15A",
+  "checkpoint": "A10.15",
+  "promotion": false,
+  "quality_certified": false,
+  "qwen_requested": false,
+  "training_performed": false,
+  "restore": {
+    "success": true,
+    "stage": "fresh_session_restore_verified",
+    "experiment": "W09B",
+    "checkpoint": "A10.15",
+    "source_dataset": "calibri3-candidate-w08-47376259588",
+    "manifest_sha256": "605a316271c403e1cbfc1fe04935b3754a3778640239adf342502cd57c5cf03c",
+    "manifest_files": 2057,
+    "physical_bytes": 10814171,
+    "persisted_edit_verified": true,
+    "persistent_candidate_export_verified": true,
+    "restored_native": {
+      "rows": [
+        {
+          "prompt": "Составь предложение: мама, читает, книгу.",
+          "answer": "м",
+          "tokens": [
+            17868,
+            2
+          ],
+          "calls": 2
+        },
+        {
+          "prompt": "Кто читает книгу: мама или папа?",
+          "answer": "а",
+          "tokens": [
+            6511,
+            2
+          ],
+          "calls": 2
+        }
+      ],
+      "output_sha256": "24ed485b6d81280ec48000515155ae516067121aa4640f67755ffcb7e850356d",
+      "bpp": 0.6550376719951557
+    },
+    "weights_unchanged": true,
+    "mount": {
+      "archives": 0,
+      "manifests": 2,
+      "mode": "extracted_dataset",
+      "metadata_dictionary_differences": 14,
+      "physical_file_differences": 1,
+      "expected_edit_only": true
+    },
+    "training_performed": false,
+    "quality_certified": false,
+    "qwen_tool_call_tested": false
+  },
+  "dependency_strategy": "exact_hash_verified_ast_definitions_no_unrelated_imports",
+  "dependencies": {
+    "torch": "2.11.0+cu130",
+    "numpy": "2.1.3"
+  },
+  "train_rows": 12,
+  "train_prefixes": 90,
+  "train_samples": 129,
+  "train_ids": [
+    "L1-TRAIN-4",
+    "L1-TRAIN-9",
+    "L1-TRAIN-14",
+    "L1-TRAIN-19",
+    "L2-TRAIN-0-4-2-0",
+    "L2-TRAIN-0-4-2-1",
+    "L2-TRAIN-4-4-1-0",
+    "L2-TRAIN-4-4-1-1",
+    "L2-TRAIN-6-3-0-0",
+    "L2-TRAIN-6-3-0-1",
+    "L2-TRAIN-7-6-3-0",
+    "L2-TRAIN-7-6-3-1"
+  ],
+  "dev_used": false,
+  "exam_used": false,
+  "stage": "read_only_diagnostic_complete",
+  "parent_manifest_sha256": "605a316271c403e1cbfc1fe04935b3754a3778640239adf342502cd57c5cf03c",
+  "candidate_manifest_sha256": "634998c806626fb6d8e7cfa322831d51b9469d1a00cca17cba39de4d43e88f81",
+  "source_revision": "2aa2971ac0e4635933d75645922d8a2f9cfe935e",
+  "parent_bpp": 0.6550376719951557,
+  "candidate_bpp": 0.6551166539417975,
+  "observations": {
+    "parent": {
+      "head_sha256": "dfcdb6544dfec4035a15f06c4f3297b8dafdac7246726573494299a084f6cfd7",
+      "weighted_ce": 8.89512759875806,
+      "positive_margin": 37,
+      "samples": 129,
+      "slot_metrics": {
+        "0": {
+          "samples": 90,
+          "positive_margin": 36,
+          "ce": 8.026396594135242
+        },
+        "1": {
+          "samples": 39,
+          "positive_margin": 1,
+          "ce": 12.904655312401841
+        }
+      },
+      "teacher_forced_slot0_eos_top": 15,
+      "teacher_forced_slot0_wrong_eos_top": 6,
+      "accepted_exact_eos": 0,
+      "generation_rows": [
+        {
+          "id": "L1-TRAIN-4",
+          "level": 1,
+          "query": "Определи категорию слова «Девочка»: человек, предмет или действие. Ответь одним словом.",
+          "canonical": "человек",
+          "accepted": [
+            "человек"
+          ],
+          "prompt_ids_count": 66,
+          "target_ids": [
+            22881,
+            42292,
+            24006,
+            49389,
+            2
+          ],
+          "target_token_text": [
+            "ч",
+            "ел",
+            "ов",
+            "ек",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 22881,
+              "top": 17868,
+              "gold_margin": -48.12069,
+              "eos_margin_to_top": -20.12218
+            },
+            {
+              "gold": 42292,
+              "top": 49273,
+              "gold_margin": -12.46229,
+              "eos_margin_to_top": -3.93583
+            },
+            {
+              "gold": 24006,
+              "top": 28050,
+              "gold_margin": -12.54592,
+              "eos_margin_to_top": -11.48544
+            },
+            {
+              "gold": 49389,
+              "top": 49947,
+              "gold_margin": -8.4034,
+              "eos_margin_to_top": -7.95791
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 8.2821,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L1-TRAIN-9",
+          "level": 1,
+          "query": "Определи категорию слова «сумку»: человек, предмет или действие. Ответь одним словом.",
+          "canonical": "предмет",
+          "accepted": [
+            "предмет"
+          ],
+          "prompt_ids_count": 65,
+          "target_ids": [
+            49406,
+            49635,
+            2
+          ],
+          "target_token_text": [
+            "пред",
+            "мет",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 49406,
+              "top": 17868,
+              "gold_margin": -19.27124,
+              "eos_margin_to_top": -20.29377
+            },
+            {
+              "gold": 49635,
+              "top": 49273,
+              "gold_margin": -10.38358,
+              "eos_margin_to_top": -5.60538
+            },
+            {
+              "gold": 2,
+              "top": 49273,
+              "gold_margin": -8.53798,
+              "eos_margin_to_top": -8.53798
+            }
+          ]
+        },
+        {
+          "id": "L1-TRAIN-14",
+          "level": 1,
+          "query": "Определи категорию слова «игрушку»: человек, предмет или действие. Ответь одним словом.",
+          "canonical": "предмет",
+          "accepted": [
+            "предмет"
+          ],
+          "prompt_ids_count": 66,
+          "target_ids": [
+            49406,
+            49635,
+            2
+          ],
+          "target_token_text": [
+            "пред",
+            "мет",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 49406,
+              "top": 17868,
+              "gold_margin": -17.71468,
+              "eos_margin_to_top": -17.16701
+            },
+            {
+              "gold": 49635,
+              "top": 51789,
+              "gold_margin": -10.06869,
+              "eos_margin_to_top": -6.20416
+            },
+            {
+              "gold": 2,
+              "top": 49273,
+              "gold_margin": -9.28539,
+              "eos_margin_to_top": -9.28539
+            }
+          ]
+        },
+        {
+          "id": "L1-TRAIN-19",
+          "level": 1,
+          "query": "Определи категорию слова «видит»: человек, предмет или действие. Ответь одним словом.",
+          "canonical": "действие",
+          "accepted": [
+            "действие"
+          ],
+          "prompt_ids_count": 65,
+          "target_ids": [
+            19263,
+            51058,
+            2
+          ],
+          "target_token_text": [
+            "д",
+            "ействие",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 19263,
+              "top": 17868,
+              "gold_margin": -40.43776,
+              "eos_margin_to_top": -19.07267
+            },
+            {
+              "gold": 51058,
+              "top": 2,
+              "gold_margin": -5.23129,
+              "eos_margin_to_top": 0
+            },
+            {
+              "gold": 2,
+              "top": 49273,
+              "gold_margin": -5.73419,
+              "eos_margin_to_top": -5.73419
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-0-4-2-0",
+          "level": 2,
+          "query": "Кто: Мама. Действие: держит. Объект: ручку. Напиши одно полное предложение с точкой.",
+          "canonical": "Мама держит ручку.",
+          "accepted": [
+            "Мама держит ручку.",
+            "Ручку держит мама."
+          ],
+          "prompt_ids_count": 68,
+          "target_ids": [
+            49167,
+            50583,
+            52074,
+            36529,
+            49657,
+            22881,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "М",
+            "ама",
+            " держ",
+            "ит",
+            " ру",
+            "ч",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 49167,
+              "top": 17868,
+              "gold_margin": -8.14808,
+              "eos_margin_to_top": -15.14707
+            },
+            {
+              "gold": 50583,
+              "top": 50583,
+              "gold_margin": 0.16796,
+              "eos_margin_to_top": -5.90667
+            },
+            {
+              "gold": 52074,
+              "top": 2,
+              "gold_margin": -10.30453,
+              "eos_margin_to_top": 0
+            },
+            {
+              "gold": 36529,
+              "top": 2,
+              "gold_margin": -9.67323,
+              "eos_margin_to_top": 0
+            },
+            {
+              "gold": 49657,
+              "top": 49273,
+              "gold_margin": -8.83647,
+              "eos_margin_to_top": -0.07098
+            },
+            {
+              "gold": 22881,
+              "top": 49273,
+              "gold_margin": -15.17819,
+              "eos_margin_to_top": -5.80623
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 4.53998,
+              "eos_margin_to_top": -11.14952
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 1.89442,
+              "eos_margin_to_top": -1.89442
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 11.97865,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-0-4-2-1",
+          "level": 2,
+          "query": "Объект: ручку; кто: Мама; действие: держит. Вырази эту мысль одним предложением с точкой.",
+          "canonical": "Мама держит ручку.",
+          "accepted": [
+            "Мама держит ручку.",
+            "Ручку держит мама."
+          ],
+          "prompt_ids_count": 68,
+          "target_ids": [
+            49167,
+            50583,
+            52074,
+            36529,
+            49657,
+            22881,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "М",
+            "ама",
+            " держ",
+            "ит",
+            " ру",
+            "ч",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 49167,
+              "top": 17868,
+              "gold_margin": -20.86025,
+              "eos_margin_to_top": -23.30468
+            },
+            {
+              "gold": 50583,
+              "top": 50583,
+              "gold_margin": 1.17948,
+              "eos_margin_to_top": -9.77846
+            },
+            {
+              "gold": 52074,
+              "top": 28050,
+              "gold_margin": -6.45928,
+              "eos_margin_to_top": -0.99315
+            },
+            {
+              "gold": 36529,
+              "top": 50940,
+              "gold_margin": -9.08711,
+              "eos_margin_to_top": -1.18038
+            },
+            {
+              "gold": 49657,
+              "top": 49273,
+              "gold_margin": -6.17089,
+              "eos_margin_to_top": -0.24
+            },
+            {
+              "gold": 22881,
+              "top": 49273,
+              "gold_margin": -12.27356,
+              "eos_margin_to_top": -5.6252
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 3.89627,
+              "eos_margin_to_top": -6.8467
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 2.22642,
+              "eos_margin_to_top": -2.22642
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 12.94667,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-4-4-1-0",
+          "level": 2,
+          "query": "Кто: Девочка. Действие: несёт. Объект: ручку. Напиши одно полное предложение с точкой.",
+          "canonical": "Девочка несёт ручку.",
+          "accepted": [
+            "Девочка несёт ручку.",
+            "Ручку несёт девочка."
+          ],
+          "prompt_ids_count": 70,
+          "target_ids": [
+            49158,
+            49229,
+            50987,
+            28050,
+            49307,
+            49856,
+            49657,
+            22881,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "Д",
+            "ев",
+            "очка",
+            " н",
+            "ес",
+            "ёт",
+            " ру",
+            "ч",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "Олег несёт ру нес несёт ру нес нес нес нес нес нес несёт чашкуку.",
+          "generated_ids": [
+            49169,
+            49947,
+            28050,
+            49307,
+            49856,
+            49657,
+            28050,
+            49307,
+            28050,
+            49307,
+            49856,
+            49657,
+            28050,
+            49307,
+            28050,
+            49307,
+            28050,
+            49307,
+            28050,
+            49307,
+            28050,
+            49307,
+            28050,
+            49307,
+            28050,
+            49307,
+            49856,
+            50530,
+            37123,
+            49273,
+            49273,
+            30
+          ],
+          "eos": false,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 49158,
+              "top": 49169,
+              "gold_margin": -16.55008,
+              "eos_margin_to_top": -18.30506
+            },
+            {
+              "gold": 49229,
+              "top": 28050,
+              "gold_margin": -6.26821,
+              "eos_margin_to_top": -6.80078
+            },
+            {
+              "gold": 50987,
+              "top": 28050,
+              "gold_margin": -24.68662,
+              "eos_margin_to_top": -7.0654
+            },
+            {
+              "gold": 28050,
+              "top": 49273,
+              "gold_margin": -6.23495,
+              "eos_margin_to_top": -12.48415
+            },
+            {
+              "gold": 49307,
+              "top": 49307,
+              "gold_margin": 5.14929,
+              "eos_margin_to_top": -15.53366
+            },
+            {
+              "gold": 49856,
+              "top": 49856,
+              "gold_margin": 0.80227,
+              "eos_margin_to_top": -10.06118
+            },
+            {
+              "gold": 49657,
+              "top": 49657,
+              "gold_margin": 1.2777,
+              "eos_margin_to_top": -25.98693
+            },
+            {
+              "gold": 22881,
+              "top": 28050,
+              "gold_margin": -14.40439,
+              "eos_margin_to_top": -9.97254
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 7.5022,
+              "eos_margin_to_top": -13.87577
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 7.61983,
+              "eos_margin_to_top": -7.61983
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 9.12925,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-4-4-1-1",
+          "level": 2,
+          "query": "Объект: ручку; кто: Девочка; действие: несёт. Вырази эту мысль одним предложением с точкой.",
+          "canonical": "Девочка несёт ручку.",
+          "accepted": [
+            "Девочка несёт ручку.",
+            "Ручку несёт девочка."
+          ],
+          "prompt_ids_count": 70,
+          "target_ids": [
+            49158,
+            49229,
+            50987,
+            28050,
+            49307,
+            49856,
+            49657,
+            22881,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "Д",
+            "ев",
+            "очка",
+            " н",
+            "ес",
+            "ёт",
+            " ру",
+            "ч",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 49158,
+              "top": 17868,
+              "gold_margin": -25.6168,
+              "eos_margin_to_top": -25.86639
+            },
+            {
+              "gold": 49229,
+              "top": 28050,
+              "gold_margin": -1.63037,
+              "eos_margin_to_top": -6.3219
+            },
+            {
+              "gold": 50987,
+              "top": 28050,
+              "gold_margin": -21.73411,
+              "eos_margin_to_top": -2.80149
+            },
+            {
+              "gold": 28050,
+              "top": 37123,
+              "gold_margin": -10.45761,
+              "eos_margin_to_top": -8.43654
+            },
+            {
+              "gold": 49307,
+              "top": 49307,
+              "gold_margin": 5.96117,
+              "eos_margin_to_top": -13.14066
+            },
+            {
+              "gold": 49856,
+              "top": 28050,
+              "gold_margin": -0.69415,
+              "eos_margin_to_top": -5.65216
+            },
+            {
+              "gold": 49657,
+              "top": 51058,
+              "gold_margin": -10.98156,
+              "eos_margin_to_top": -22.37517
+            },
+            {
+              "gold": 22881,
+              "top": 28050,
+              "gold_margin": -13.85101,
+              "eos_margin_to_top": -8.89114
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 4.17717,
+              "eos_margin_to_top": -9.40677
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 6.2327,
+              "eos_margin_to_top": -6.2327
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 13.42563,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-6-3-0-0",
+          "level": 2,
+          "query": "Кто: Учитель. Действие: берёт. Объект: коробку. Напиши одно полное предложение с точкой.",
+          "canonical": "Учитель берёт коробку.",
+          "accepted": [
+            "Учитель берёт коробку.",
+            "Коробку берёт учитель."
+          ],
+          "prompt_ids_count": 69,
+          "target_ids": [
+            50018,
+            49304,
+            50940,
+            49856,
+            50098,
+            49189,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "Уч",
+            "итель",
+            " бер",
+            "ёт",
+            " кор",
+            "об",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "книгу.",
+          "generated_ids": [
+            50974,
+            49972,
+            30,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 50018,
+              "top": 50974,
+              "gold_margin": -15.87844,
+              "eos_margin_to_top": -13.99614
+            },
+            {
+              "gold": 49304,
+              "top": 49273,
+              "gold_margin": -15.42674,
+              "eos_margin_to_top": -14.98432
+            },
+            {
+              "gold": 50940,
+              "top": 49273,
+              "gold_margin": -4.54263,
+              "eos_margin_to_top": -7.92386
+            },
+            {
+              "gold": 49856,
+              "top": 49856,
+              "gold_margin": 8.123,
+              "eos_margin_to_top": -16.88206
+            },
+            {
+              "gold": 50098,
+              "top": 50098,
+              "gold_margin": 2.88191,
+              "eos_margin_to_top": -26.29085
+            },
+            {
+              "gold": 49189,
+              "top": 49189,
+              "gold_margin": 3.30632,
+              "eos_margin_to_top": -15.55561
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 12.66154,
+              "eos_margin_to_top": -20.57645
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 2.93132,
+              "eos_margin_to_top": -2.93132
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 11.8595,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-6-3-0-1",
+          "level": 2,
+          "query": "Объект: коробку; кто: Учитель; действие: берёт. Вырази эту мысль одним предложением с точкой.",
+          "canonical": "Учитель берёт коробку.",
+          "accepted": [
+            "Учитель берёт коробку.",
+            "Коробку берёт учитель."
+          ],
+          "prompt_ids_count": 69,
+          "target_ids": [
+            50018,
+            49304,
+            50940,
+            49856,
+            50098,
+            49189,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "Уч",
+            "итель",
+            " бер",
+            "ёт",
+            " кор",
+            "об",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 50018,
+              "top": 17868,
+              "gold_margin": -19.47129,
+              "eos_margin_to_top": -18.62183
+            },
+            {
+              "gold": 49304,
+              "top": 37123,
+              "gold_margin": -8.6783,
+              "eos_margin_to_top": -11.06577
+            },
+            {
+              "gold": 50940,
+              "top": 37123,
+              "gold_margin": -5.41099,
+              "eos_margin_to_top": -6.8023
+            },
+            {
+              "gold": 49856,
+              "top": 49856,
+              "gold_margin": 6.02113,
+              "eos_margin_to_top": -13.93916
+            },
+            {
+              "gold": 50098,
+              "top": 31338,
+              "gold_margin": -4.62705,
+              "eos_margin_to_top": -21.47024
+            },
+            {
+              "gold": 49189,
+              "top": 49189,
+              "gold_margin": 4.2007,
+              "eos_margin_to_top": -12.2372
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 7.26986,
+              "eos_margin_to_top": -16.14015
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 0.71005,
+              "eos_margin_to_top": -0.71005
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 13.24414,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-7-6-3-0",
+          "level": 2,
+          "query": "Кто: Врач. Действие: видит. Объект: игрушку. Напиши одно полное предложение с точкой.",
+          "canonical": "Врач видит игрушку.",
+          "accepted": [
+            "Врач видит игрушку.",
+            "Игрушку видит врач."
+          ],
+          "prompt_ids_count": 69,
+          "target_ids": [
+            51124,
+            22881,
+            49783,
+            36529,
+            50077,
+            50072,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "Вра",
+            "ч",
+            " вид",
+            "ит",
+            " иг",
+            "руш",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "книгу.",
+          "generated_ids": [
+            50974,
+            49972,
+            30,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 51124,
+              "top": 50974,
+              "gold_margin": -24.62935,
+              "eos_margin_to_top": -20.65634
+            },
+            {
+              "gold": 22881,
+              "top": 2,
+              "gold_margin": -13.09179,
+              "eos_margin_to_top": 0
+            },
+            {
+              "gold": 49783,
+              "top": 49273,
+              "gold_margin": -15.70271,
+              "eos_margin_to_top": -14.8373
+            },
+            {
+              "gold": 36529,
+              "top": 49273,
+              "gold_margin": -10.7785,
+              "eos_margin_to_top": -15.28233
+            },
+            {
+              "gold": 50077,
+              "top": 2,
+              "gold_margin": -15.93332,
+              "eos_margin_to_top": 0
+            },
+            {
+              "gold": 50072,
+              "top": 49856,
+              "gold_margin": -1.02875,
+              "eos_margin_to_top": -11.01777
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 8.78539,
+              "eos_margin_to_top": -13.00109
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 2.96616,
+              "eos_margin_to_top": -2.96616
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 11.88488,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-7-6-3-1",
+          "level": 2,
+          "query": "Объект: игрушку; кто: Врач; действие: видит. Вырази эту мысль одним предложением с точкой.",
+          "canonical": "Врач видит игрушку.",
+          "accepted": [
+            "Врач видит игрушку.",
+            "Игрушку видит врач."
+          ],
+          "prompt_ids_count": 69,
+          "target_ids": [
+            51124,
+            22881,
+            49783,
+            36529,
+            50077,
+            50072,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "Вра",
+            "ч",
+            " вид",
+            "ит",
+            " иг",
+            "руш",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 51124,
+              "top": 17868,
+              "gold_margin": -22.22678,
+              "eos_margin_to_top": -21.13193
+            },
+            {
+              "gold": 22881,
+              "top": 2,
+              "gold_margin": -11.14641,
+              "eos_margin_to_top": 0
+            },
+            {
+              "gold": 49783,
+              "top": 49273,
+              "gold_margin": -15.22062,
+              "eos_margin_to_top": -8.02517
+            },
+            {
+              "gold": 36529,
+              "top": 49273,
+              "gold_margin": -12.60918,
+              "eos_margin_to_top": -12.26772
+            },
+            {
+              "gold": 50077,
+              "top": 49634,
+              "gold_margin": -15.20511,
+              "eos_margin_to_top": -1.41748
+            },
+            {
+              "gold": 50072,
+              "top": 49856,
+              "gold_margin": -3.56879,
+              "eos_margin_to_top": -7.93516
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 7.19592,
+              "eos_margin_to_top": -9.20703
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 1.81433,
+              "eos_margin_to_top": -1.81433
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 14.09898,
+              "eos_margin_to_top": 0
+            }
+          ]
+        }
+      ],
+      "native_stats": {
+        "rows": 12,
+        "feature_mode": 0,
+        "vocab": 53248,
+        "generated_tokens": 58,
+        "EOS_rows": 11,
+        "core_forwards": 58,
+        "peak_rss_kib": 21276,
+        "model_loads": 1,
+        "tokenizer_loads": 1,
+        "learned_bytes": 124700,
+        "seconds": 13.096018651999998,
+        "prefix_cache": {
+          "reused": 3952,
+          "computed": 569,
+          "resets": 11,
+          "capacity": 128,
+          "resident_bytes": 2572800
+        },
+        "upper_cache": {
+          "reused": 3906,
+          "computed": 615,
+          "capacity": 128,
+          "resident_bytes": 1736704
+        }
+      }
+    },
+    "diagnostic_candidate": {
+      "head_sha256": "e429dc168d9f276d722455cb7fe89eabcfb0a9296607a7d39eb38a7815d2c1f8",
+      "weighted_ce": 8.674678801202733,
+      "positive_margin": 37,
+      "samples": 129,
+      "slot_metrics": {
+        "0": {
+          "samples": 90,
+          "positive_margin": 36,
+          "ce": 7.834027719325804
+        },
+        "1": {
+          "samples": 39,
+          "positive_margin": 1,
+          "ce": 12.554606871403939
+        }
+      },
+      "teacher_forced_slot0_eos_top": 15,
+      "teacher_forced_slot0_wrong_eos_top": 6,
+      "accepted_exact_eos": 0,
+      "generation_rows": [
+        {
+          "id": "L1-TRAIN-4",
+          "level": 1,
+          "query": "Определи категорию слова «Девочка»: человек, предмет или действие. Ответь одним словом.",
+          "canonical": "человек",
+          "accepted": [
+            "человек"
+          ],
+          "prompt_ids_count": 66,
+          "target_ids": [
+            22881,
+            42292,
+            24006,
+            49389,
+            2
+          ],
+          "target_token_text": [
+            "ч",
+            "ел",
+            "ов",
+            "ек",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 22881,
+              "top": 17868,
+              "gold_margin": -46.18044,
+              "eos_margin_to_top": -20.11385
+            },
+            {
+              "gold": 42292,
+              "top": 49273,
+              "gold_margin": -12.46283,
+              "eos_margin_to_top": -3.93637
+            },
+            {
+              "gold": 24006,
+              "top": 28050,
+              "gold_margin": -12.06598,
+              "eos_margin_to_top": -10.83862
+            },
+            {
+              "gold": 49389,
+              "top": 49947,
+              "gold_margin": -8.40331,
+              "eos_margin_to_top": -7.95986
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 9.07695,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L1-TRAIN-9",
+          "level": 1,
+          "query": "Определи категорию слова «сумку»: человек, предмет или действие. Ответь одним словом.",
+          "canonical": "предмет",
+          "accepted": [
+            "предмет"
+          ],
+          "prompt_ids_count": 65,
+          "target_ids": [
+            49406,
+            49635,
+            2
+          ],
+          "target_token_text": [
+            "пред",
+            "мет",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 49406,
+              "top": 17868,
+              "gold_margin": -19.26979,
+              "eos_margin_to_top": -20.16167
+            },
+            {
+              "gold": 49635,
+              "top": 49273,
+              "gold_margin": -10.70008,
+              "eos_margin_to_top": -5.92203
+            },
+            {
+              "gold": 2,
+              "top": 49273,
+              "gold_margin": -8.54114,
+              "eos_margin_to_top": -8.54114
+            }
+          ]
+        },
+        {
+          "id": "L1-TRAIN-14",
+          "level": 1,
+          "query": "Определи категорию слова «игрушку»: человек, предмет или действие. Ответь одним словом.",
+          "canonical": "предмет",
+          "accepted": [
+            "предмет"
+          ],
+          "prompt_ids_count": 66,
+          "target_ids": [
+            49406,
+            49635,
+            2
+          ],
+          "target_token_text": [
+            "пред",
+            "мет",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 49406,
+              "top": 17868,
+              "gold_margin": -17.70534,
+              "eos_margin_to_top": -16.2254
+            },
+            {
+              "gold": 49635,
+              "top": 49273,
+              "gold_margin": -10.55989,
+              "eos_margin_to_top": -6.69547
+            },
+            {
+              "gold": 2,
+              "top": 49273,
+              "gold_margin": -9.31042,
+              "eos_margin_to_top": -9.31042
+            }
+          ]
+        },
+        {
+          "id": "L1-TRAIN-19",
+          "level": 1,
+          "query": "Определи категорию слова «видит»: человек, предмет или действие. Ответь одним словом.",
+          "canonical": "действие",
+          "accepted": [
+            "действие"
+          ],
+          "prompt_ids_count": 65,
+          "target_ids": [
+            19263,
+            51058,
+            2
+          ],
+          "target_token_text": [
+            "д",
+            "ействие",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 19263,
+              "top": 17868,
+              "gold_margin": -38.29657,
+              "eos_margin_to_top": -18.27987
+            },
+            {
+              "gold": 51058,
+              "top": 2,
+              "gold_margin": -5.24292,
+              "eos_margin_to_top": 0
+            },
+            {
+              "gold": 2,
+              "top": 49273,
+              "gold_margin": -6.01846,
+              "eos_margin_to_top": -6.01846
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-0-4-2-0",
+          "level": 2,
+          "query": "Кто: Мама. Действие: держит. Объект: ручку. Напиши одно полное предложение с точкой.",
+          "canonical": "Мама держит ручку.",
+          "accepted": [
+            "Мама держит ручку.",
+            "Ручку держит мама."
+          ],
+          "prompt_ids_count": 68,
+          "target_ids": [
+            49167,
+            50583,
+            52074,
+            36529,
+            49657,
+            22881,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "М",
+            "ама",
+            " держ",
+            "ит",
+            " ру",
+            "ч",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 49167,
+              "top": 17868,
+              "gold_margin": -5.6411,
+              "eos_margin_to_top": -14.35022
+            },
+            {
+              "gold": 50583,
+              "top": 50583,
+              "gold_margin": 1.73476,
+              "eos_margin_to_top": -7.65019
+            },
+            {
+              "gold": 52074,
+              "top": 2,
+              "gold_margin": -10.30589,
+              "eos_margin_to_top": 0
+            },
+            {
+              "gold": 36529,
+              "top": 2,
+              "gold_margin": -9.67314,
+              "eos_margin_to_top": 0
+            },
+            {
+              "gold": 49657,
+              "top": 49273,
+              "gold_margin": -8.87223,
+              "eos_margin_to_top": -0.10674
+            },
+            {
+              "gold": 22881,
+              "top": 49273,
+              "gold_margin": -15.17861,
+              "eos_margin_to_top": -5.80668
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 6.56215,
+              "eos_margin_to_top": -11.15951
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 1.92114,
+              "eos_margin_to_top": -1.92114
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 11.97865,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-0-4-2-1",
+          "level": 2,
+          "query": "Объект: ручку; кто: Мама; действие: держит. Вырази эту мысль одним предложением с точкой.",
+          "canonical": "Мама держит ручку.",
+          "accepted": [
+            "Мама держит ручку.",
+            "Ручку держит мама."
+          ],
+          "prompt_ids_count": 68,
+          "target_ids": [
+            49167,
+            50583,
+            52074,
+            36529,
+            49657,
+            22881,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "М",
+            "ама",
+            " держ",
+            "ит",
+            " ру",
+            "ч",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 49167,
+              "top": 17868,
+              "gold_margin": -18.38081,
+              "eos_margin_to_top": -23.30467
+            },
+            {
+              "gold": 50583,
+              "top": 50583,
+              "gold_margin": 3.25843,
+              "eos_margin_to_top": -11.14939
+            },
+            {
+              "gold": 52074,
+              "top": 28050,
+              "gold_margin": -6.45826,
+              "eos_margin_to_top": -0.98939
+            },
+            {
+              "gold": 36529,
+              "top": 50940,
+              "gold_margin": -9.27645,
+              "eos_margin_to_top": -2.45206
+            },
+            {
+              "gold": 49657,
+              "top": 49273,
+              "gold_margin": -6.31138,
+              "eos_margin_to_top": -0.38049
+            },
+            {
+              "gold": 22881,
+              "top": 49273,
+              "gold_margin": -12.50649,
+              "eos_margin_to_top": -5.85813
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 3.8973,
+              "eos_margin_to_top": -6.84773
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 2.76998,
+              "eos_margin_to_top": -2.76998
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 12.94667,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-4-4-1-0",
+          "level": 2,
+          "query": "Кто: Девочка. Действие: несёт. Объект: ручку. Напиши одно полное предложение с точкой.",
+          "canonical": "Девочка несёт ручку.",
+          "accepted": [
+            "Девочка несёт ручку.",
+            "Ручку несёт девочка."
+          ],
+          "prompt_ids_count": 70,
+          "target_ids": [
+            49158,
+            49229,
+            50987,
+            28050,
+            49307,
+            49856,
+            49657,
+            22881,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "Д",
+            "ев",
+            "очка",
+            " н",
+            "ес",
+            "ёт",
+            " ру",
+            "ч",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "Олег несёт ру нес несёт ру несёт сумку.",
+          "generated_ids": [
+            49169,
+            49947,
+            28050,
+            49307,
+            49856,
+            49657,
+            28050,
+            49307,
+            28050,
+            49307,
+            49856,
+            49657,
+            28050,
+            49307,
+            49856,
+            51789,
+            49273,
+            30,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 49158,
+              "top": 49169,
+              "gold_margin": -16.57647,
+              "eos_margin_to_top": -19.07354
+            },
+            {
+              "gold": 49229,
+              "top": 28050,
+              "gold_margin": -5.85795,
+              "eos_margin_to_top": -6.39051
+            },
+            {
+              "gold": 50987,
+              "top": 28050,
+              "gold_margin": -24.68633,
+              "eos_margin_to_top": -6.76884
+            },
+            {
+              "gold": 28050,
+              "top": 49273,
+              "gold_margin": -7.0172,
+              "eos_margin_to_top": -12.48625
+            },
+            {
+              "gold": 49307,
+              "top": 49307,
+              "gold_margin": 5.14946,
+              "eos_margin_to_top": -15.53383
+            },
+            {
+              "gold": 49856,
+              "top": 49856,
+              "gold_margin": 0.80232,
+              "eos_margin_to_top": -9.88378
+            },
+            {
+              "gold": 49657,
+              "top": 49657,
+              "gold_margin": 1.28642,
+              "eos_margin_to_top": -25.28482
+            },
+            {
+              "gold": 22881,
+              "top": 28050,
+              "gold_margin": -14.40439,
+              "eos_margin_to_top": -9.97254
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 9.43598,
+              "eos_margin_to_top": -13.87626
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 8.62922,
+              "eos_margin_to_top": -8.62922
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 9.12925,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-4-4-1-1",
+          "level": 2,
+          "query": "Объект: ручку; кто: Девочка; действие: несёт. Вырази эту мысль одним предложением с точкой.",
+          "canonical": "Девочка несёт ручку.",
+          "accepted": [
+            "Девочка несёт ручку.",
+            "Ручку несёт девочка."
+          ],
+          "prompt_ids_count": 70,
+          "target_ids": [
+            49158,
+            49229,
+            50987,
+            28050,
+            49307,
+            49856,
+            49657,
+            22881,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "Д",
+            "ев",
+            "очка",
+            " н",
+            "ес",
+            "ёт",
+            " ру",
+            "ч",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 49158,
+              "top": 17868,
+              "gold_margin": -23.41107,
+              "eos_margin_to_top": -25.81162
+            },
+            {
+              "gold": 49229,
+              "top": 28050,
+              "gold_margin": -1.62716,
+              "eos_margin_to_top": -6.31869
+            },
+            {
+              "gold": 50987,
+              "top": 28050,
+              "gold_margin": -21.70533,
+              "eos_margin_to_top": -2.38969
+            },
+            {
+              "gold": 28050,
+              "top": 37123,
+              "gold_margin": -10.45754,
+              "eos_margin_to_top": -8.43609
+            },
+            {
+              "gold": 49307,
+              "top": 49307,
+              "gold_margin": 5.96131,
+              "eos_margin_to_top": -13.1408
+            },
+            {
+              "gold": 49856,
+              "top": 28050,
+              "gold_margin": -0.69415,
+              "eos_margin_to_top": -5.652
+            },
+            {
+              "gold": 49657,
+              "top": 51058,
+              "gold_margin": -10.98156,
+              "eos_margin_to_top": -22.37157
+            },
+            {
+              "gold": 22881,
+              "top": 28050,
+              "gold_margin": -13.85101,
+              "eos_margin_to_top": -8.89114
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 4.18259,
+              "eos_margin_to_top": -9.4122
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 6.28704,
+              "eos_margin_to_top": -6.28704
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 13.42563,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-6-3-0-0",
+          "level": 2,
+          "query": "Кто: Учитель. Действие: берёт. Объект: коробку. Напиши одно полное предложение с точкой.",
+          "canonical": "Учитель берёт коробку.",
+          "accepted": [
+            "Учитель берёт коробку.",
+            "Коробку берёт учитель."
+          ],
+          "prompt_ids_count": 69,
+          "target_ids": [
+            50018,
+            49304,
+            50940,
+            49856,
+            50098,
+            49189,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "Уч",
+            "итель",
+            " бер",
+            "ёт",
+            " кор",
+            "об",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "книгу.",
+          "generated_ids": [
+            50974,
+            49972,
+            30,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 50018,
+              "top": 50974,
+              "gold_margin": -15.0224,
+              "eos_margin_to_top": -13.97699
+            },
+            {
+              "gold": 49304,
+              "top": 49273,
+              "gold_margin": -15.43397,
+              "eos_margin_to_top": -14.99158
+            },
+            {
+              "gold": 50940,
+              "top": 49273,
+              "gold_margin": -4.70606,
+              "eos_margin_to_top": -8.0873
+            },
+            {
+              "gold": 49856,
+              "top": 49856,
+              "gold_margin": 8.123,
+              "eos_margin_to_top": -16.93098
+            },
+            {
+              "gold": 50098,
+              "top": 50098,
+              "gold_margin": 2.88513,
+              "eos_margin_to_top": -26.49783
+            },
+            {
+              "gold": 49189,
+              "top": 49189,
+              "gold_margin": 3.30632,
+              "eos_margin_to_top": -15.55588
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 12.66154,
+              "eos_margin_to_top": -20.57645
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 3.59991,
+              "eos_margin_to_top": -3.59991
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 11.8595,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-6-3-0-1",
+          "level": 2,
+          "query": "Объект: коробку; кто: Учитель; действие: берёт. Вырази эту мысль одним предложением с точкой.",
+          "canonical": "Учитель берёт коробку.",
+          "accepted": [
+            "Учитель берёт коробку.",
+            "Коробку берёт учитель."
+          ],
+          "prompt_ids_count": 69,
+          "target_ids": [
+            50018,
+            49304,
+            50940,
+            49856,
+            50098,
+            49189,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "Уч",
+            "итель",
+            " бер",
+            "ёт",
+            " кор",
+            "об",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 50018,
+              "top": 17868,
+              "gold_margin": -17.55787,
+              "eos_margin_to_top": -17.47111
+            },
+            {
+              "gold": 49304,
+              "top": 37123,
+              "gold_margin": -8.51427,
+              "eos_margin_to_top": -10.90174
+            },
+            {
+              "gold": 50940,
+              "top": 37123,
+              "gold_margin": -5.31831,
+              "eos_margin_to_top": -6.70962
+            },
+            {
+              "gold": 49856,
+              "top": 49856,
+              "gold_margin": 6.02113,
+              "eos_margin_to_top": -13.94014
+            },
+            {
+              "gold": 50098,
+              "top": 31338,
+              "gold_margin": -4.43843,
+              "eos_margin_to_top": -21.77903
+            },
+            {
+              "gold": 49189,
+              "top": 49189,
+              "gold_margin": 4.2007,
+              "eos_margin_to_top": -12.23731
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 7.26986,
+              "eos_margin_to_top": -16.14015
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 1.04336,
+              "eos_margin_to_top": -1.04336
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 13.24414,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-7-6-3-0",
+          "level": 2,
+          "query": "Кто: Врач. Действие: видит. Объект: игрушку. Напиши одно полное предложение с точкой.",
+          "canonical": "Врач видит игрушку.",
+          "accepted": [
+            "Врач видит игрушку.",
+            "Игрушку видит врач."
+          ],
+          "prompt_ids_count": 69,
+          "target_ids": [
+            51124,
+            22881,
+            49783,
+            36529,
+            50077,
+            50072,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "Вра",
+            "ч",
+            " вид",
+            "ит",
+            " иг",
+            "руш",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "книгу.",
+          "generated_ids": [
+            50974,
+            49972,
+            30,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 51124,
+              "top": 50974,
+              "gold_margin": -23.70725,
+              "eos_margin_to_top": -20.58299
+            },
+            {
+              "gold": 22881,
+              "top": 2,
+              "gold_margin": -13.09172,
+              "eos_margin_to_top": 0
+            },
+            {
+              "gold": 49783,
+              "top": 49273,
+              "gold_margin": -15.70272,
+              "eos_margin_to_top": -14.83731
+            },
+            {
+              "gold": 36529,
+              "top": 49273,
+              "gold_margin": -10.7787,
+              "eos_margin_to_top": -15.28253
+            },
+            {
+              "gold": 50077,
+              "top": 2,
+              "gold_margin": -15.9334,
+              "eos_margin_to_top": 0
+            },
+            {
+              "gold": 50072,
+              "top": 49856,
+              "gold_margin": -1.02875,
+              "eos_margin_to_top": -11.02043
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 8.78539,
+              "eos_margin_to_top": -13.00109
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 3.81031,
+              "eos_margin_to_top": -3.81031
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 11.88488,
+              "eos_margin_to_top": 0
+            }
+          ]
+        },
+        {
+          "id": "L2-TRAIN-7-6-3-1",
+          "level": 2,
+          "query": "Объект: игрушку; кто: Врач; действие: видит. Вырази эту мысль одним предложением с точкой.",
+          "canonical": "Врач видит игрушку.",
+          "accepted": [
+            "Врач видит игрушку.",
+            "Игрушку видит врач."
+          ],
+          "prompt_ids_count": 69,
+          "target_ids": [
+            51124,
+            22881,
+            49783,
+            36529,
+            50077,
+            50072,
+            49273,
+            30,
+            2
+          ],
+          "target_token_text": [
+            "Вра",
+            "ч",
+            " вид",
+            "ит",
+            " иг",
+            "руш",
+            "ку",
+            ".",
+            "<|im_end|>"
+          ],
+          "generated": "м",
+          "generated_ids": [
+            17868,
+            2
+          ],
+          "eos": true,
+          "accepted_exact_eos": false,
+          "teacher_forced_slot0": [
+            {
+              "gold": 51124,
+              "top": 17868,
+              "gold_margin": -20.11465,
+              "eos_margin_to_top": -19.78557
+            },
+            {
+              "gold": 22881,
+              "top": 2,
+              "gold_margin": -11.14641,
+              "eos_margin_to_top": 0
+            },
+            {
+              "gold": 49783,
+              "top": 49273,
+              "gold_margin": -15.29832,
+              "eos_margin_to_top": -8.10286
+            },
+            {
+              "gold": 36529,
+              "top": 49273,
+              "gold_margin": -12.61026,
+              "eos_margin_to_top": -12.2688
+            },
+            {
+              "gold": 50077,
+              "top": 49634,
+              "gold_margin": -15.18801,
+              "eos_margin_to_top": -1.40038
+            },
+            {
+              "gold": 50072,
+              "top": 49856,
+              "gold_margin": -3.5688,
+              "eos_margin_to_top": -7.93637
+            },
+            {
+              "gold": 49273,
+              "top": 49273,
+              "gold_margin": 7.19592,
+              "eos_margin_to_top": -9.20703
+            },
+            {
+              "gold": 30,
+              "top": 30,
+              "gold_margin": 2.16942,
+              "eos_margin_to_top": -2.16942
+            },
+            {
+              "gold": 2,
+              "top": 2,
+              "gold_margin": 14.09898,
+              "eos_margin_to_top": 0
+            }
+          ]
+        }
+      ],
+      "native_stats": {
+        "rows": 12,
+        "feature_mode": 0,
+        "vocab": 53248,
+        "generated_tokens": 45,
+        "EOS_rows": 12,
+        "core_forwards": 45,
+        "peak_rss_kib": 19348,
+        "model_loads": 1,
+        "tokenizer_loads": 1,
+        "learned_bytes": 126020,
+        "seconds": 12.58041618599998,
+        "prefix_cache": {
+          "reused": 2730,
+          "computed": 556,
+          "resets": 11,
+          "capacity": 128,
+          "resident_bytes": 2572800
+        },
+        "upper_cache": {
+          "reused": 2697,
+          "computed": 589,
+          "capacity": 128,
+          "resident_bytes": 1736704
+        }
+      }
+    }
+  },
+  "source_evidence": {
+    "native_architecture.c": {
+      "sha256": "51fd780e725e2e88cdf99fce716b36047c13bb6c7f9c961a96ff5abaf3035c87",
+      "lines_total": 123,
+      "selected_lines": [
+        {
+          "line": 19,
+          "text": "       nra_open(&r->nra,graph,joint,balance)){"
+        },
+        {
+          "line": 34,
+          "text": "nra_close(&r->nra);c3_close(&r->bank);vocab_close(&r->vocab);language_close(&r->language);copy_close(&r->copy);}"
+        },
+        {
+          "line": 39,
+          "text": "    if(language_apply(&r->language,h,logits,slot))return 4;"
+        },
+        {
+          "line": 40,
+          "text": "    if(copy_apply(&r->copy,ids,context,t,h,logits,slot))return 5;"
+        },
+        {
+          "line": 48,
+          "text": "static int forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2],float *first,float *second_scores,float *hidden,float *context,float *late,float *boundary,unsigned boundary_layer){"
+        },
+        {
+          "line": 51,
+          "text": "    float *h=malloc(t*H*sizeof(float)),*carry=calloc(t*GT_RANK,sizeof(float)),"
+        },
+        {
+          "line": 75,
+          "text": "        if(l==boundary_layer&&boundary){memcpy(boundary,h,t*H*sizeof(float));memcpy(boundary+t*H,carry,t*GT_RANK*sizeof(float));}"
+        },
+        {
+          "line": 77,
+          "text": "            memcpy(late+H+6*FF,carry+(t-1)*GT_RANK,GT_RANK*sizeof(float));"
+        },
+        {
+          "line": 81,
+          "text": "        if(tunnel_layer(&r->tunnel,h,carry,t,l))goto done;"
+        },
+        {
+          "line": 84,
+          "text": "        if(nra_observe(&r->nra,h,t,l))goto done;"
+        },
+        {
+          "line": 88,
+          "text": "    if(boundary&&tail_boundary_verify(r,boundary,t,h,carry,boundary_layer))goto done;"
+        },
+        {
+          "line": 102,
+          "text": "done:free(h);free(carry);free(logits);nra_close(&r->nra);"
+        },
+        {
+          "line": 112,
+          "text": "int runtime_forward(C3Runtime *r,const uint32_t *ids,size_t t,int parallel,uint32_t top[2]){return forward(r,ids,t,parallel,top,0,0,0,0,0,0,10);}"
+        },
+        {
+          "line": 113,
+          "text": "int runtime_scores(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second){uint32_t top[2];return forward(r,ids,t,1,top,first,second,0,0,0,0,10);}"
+        },
+        {
+          "line": 115,
+          "text": "int runtime_features(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,0,0,0,10);}"
+        },
+        {
+          "line": 117,
+          "text": "int runtime_context(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *context){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,context,0,0,10);}"
+        },
+        {
+          "line": 119,
+          "text": "int runtime_late(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *late){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,0,late,0,10);}"
+        },
+        {
+          "line": 121,
+          "text": "int runtime_tail_boundary(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *boundary){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,0,0,boundary,10);}"
+        },
+        {
+          "line": 123,
+          "text": "int runtime_tail7_boundary(C3Runtime *r,const uint32_t *ids,size_t t,float *first,float *second,float *hidden,float *boundary){uint32_t top[2];return forward(r,ids,t,1,top,first,second,hidden,0,0,boundary,6);}"
+        }
+      ]
+    },
+    "native_text_main.c": {
+      "sha256": "045840b80ebc23bc037875cc6a5f40f3dcabda79aa66b937bfe27fcb33259b56",
+      "lines_total": 108,
+      "selected_lines": [
+        {
+          "line": 30,
+          "text": "    if(argc==16&&strcmp(argv[15],\"-\")&&copy_open(&r->copy,argv[15],vocab))return 25;"
+        },
+        {
+          "line": 35,
+          "text": "    int tail7=early||!strcmp(argv[12],\"tail7\");"
+        },
+        {
+          "line": 36,
+          "text": "    int tail=tail7||!strcmp(argv[12],\"tail11\");"
+        },
+        {
+          "line": 46,
+          "text": "    if(tail){trace=malloc(C3_CONTEXT*(H+GT_RANK)*sizeof(float));if(!trace)return 30;}"
+        },
+        {
+          "line": 57,
+          "text": "            if(tail?(tail7?runtime_tail7_boundary(r,ids,t,a,b,h,trace):runtime_tail_boundary(r,ids,t,a,b,h,trace)):(late?runtime_late(r,ids,t,a,b,h,trace):(contextual?runtime_context(r,ids,t,a,b,h,context):runtime_features(r,ids,t,a,b,h))))return 15;"
+        },
+        {
+          "line": 60,
+          "text": "            if(tail&&fwrite(trace,4,t*(H+GT_RANK),out)!=t*(H+GT_RANK))return 31;"
+        },
+        {
+          "line": 65,
+          "text": "        uint32_t hdr[3],generated[64];"
+        },
+        {
+          "line": 72,
+          "text": "            uint32_t top[2]={0,0};"
+        },
+        {
+          "line": 76,
+          "text": "                if(runtime_scores(r,ids,t+n,a,b))return 20;"
+        },
+        {
+          "line": 77,
+          "text": "                top[0]=adaptive_top(a,vocab,&first_margin);"
+        },
+        {
+          "line": 78,
+          "text": "                top[1]=adaptive_top(b,vocab,&second_margin);"
+        },
+        {
+          "line": 79,
+          "text": "                use=top[0]!=2&&second_margin>=threshold;"
+        },
+        {
+          "line": 83,
+          "text": "                ids[t+n]=generated[n]=top[j];n++;"
+        },
+        {
+          "line": 84,
+          "text": "                if(top[j]==2)break;"
+        },
+        {
+          "line": 86,
+          "text": "            if(generated[n-1]==2)break;"
+        },
+        {
+          "line": 91,
+          "text": "        total+=n;eos+=generated[n-1]==2;"
+        },
+        {
+          "line": 99,
+          "text": "        r->prefix.cap,r->prefix.cap*(sizeof(uint32_t)+(6*H+6*8*D+GT_RANK)*sizeof(float)));"
+        }
+      ]
+    },
+    "native_route_source.py": {
+      "sha256": "12b6a56c62309f0e2e6abc5f718366c85ed11f8f05e18c7db0f4b7486278e492",
+      "lines_total": 45,
+      "selected_lines": [
+        {
+          "line": 5,
+          "text": " 'native_tunnel.c','native_adapters.c','native_legacy.c','native_nra_project.c','native_nra_graph.c',"
+        },
+        {
+          "line": 6,
+          "text": " 'native_nra_structured.c','native_npa.c','native_nra_joint.c','native_nra_onpath.c','native_vocab.c',"
+        },
+        {
+          "line": 7,
+          "text": " 'native_language_head.c','native_copy_head.c','native_tokenizer.c','native_prefix_cache.c','native_upper_cache.c')"
+        },
+        {
+          "line": 15,
+          "text": "    replace_once(scratch/'native_tunnel.h','float encoder[GT_RANK*H],decoder[H*GT_RANK],gates[NL],mix_logits[NL];',"
+        },
+        {
+          "line": 16,
+          "text": "                 'float encoder[GT_RANK*H],decoder[H*GT_RANK],gates[NL],mix_logits[NL]; unsigned char routes[88]; unsigned char route_shift;')"
+        },
+        {
+          "line": 21,
+          "text": "    replace_once(p,'float mu=0,var=0,norm[H];','float mu=0,var=0,norm[H],prev[GT_RANK];\\n        for(unsigned r=0;r<GT_RANK;r++)prev[r]=z[r];')"
+        },
+        {
+          "line": 30,
+          "text": "                case 3:target=mix*prev[(r+1)%GT_RANK]+(1.f-mix)*enc;break;"
+        },
+        {
+          "line": 36,
+          "text": "                 'int audit_context=!strcmp(argv[12],\"context_scores\");\\n    int contextual=audit_context||!strcmp(argv[12],\"context\");')"
+        },
+        {
+          "line": 38,
+          "text": "                 'if(feature&&!audit_context&&(r->language.count||r->copy.data))return 9;\\n    if(audit_context&&(!r->language.count||!r->copy.data))return 9;')"
+        },
+        {
+          "line": 40,
+          "text": "def stage_sources(scratch):"
+        }
+      ]
+    },
+    "native_tunnel.h": {
+      "sha256": "970218ed5fa1c3f76d7d21d1f44a40b48aac4cc0eda034f1bb5ba6e0dea8da75",
+      "lines_total": 12,
+      "selected_lines": [
+        {
+          "line": 7,
+          "text": "#define GT_RANK 32"
+        },
+        {
+          "line": 9,
+          "text": "    float encoder[GT_RANK*H],decoder[H*GT_RANK],gates[NL],mix_logits[NL];"
+        },
+        {
+          "line": 11,
+          "text": "int tunnel_layer(const TunnelPlan *p,float *h,float *carry,size_t t,unsigned layer);"
+        }
+      ]
+    },
+    "native_c3p4_audit.py": {
+      "sha256": "4b6bf2833e021eb6475f5b2690c04be2d04588596768ff6f832f5fe6b77e4d2f",
+      "lines_total": 113,
+      "selected_lines": [
+        {
+          "line": 17,
+          "text": " 'native_tunnel.c','native_adapters.c','native_legacy.c','native_nra_project.c','native_nra_graph.c',"
+        },
+        {
+          "line": 18,
+          "text": " 'native_nra_structured.c','native_npa.c','native_nra_joint.c','native_nra_onpath.c','native_vocab.c',"
+        },
+        {
+          "line": 19,
+          "text": " 'native_language_head.c','native_copy_head.c','native_tokenizer.c','native_prefix_cache.c','native_upper_cache.c')"
+        },
+        {
+          "line": 25,
+          "text": "            'int audit_context=!strcmp(argv[12],\"context_scores\");\\n    int contextual=audit_context||!strcmp(argv[12],\"context\");'),"
+        },
+        {
+          "line": 27,
+          "text": "            'if(feature&&!audit_context&&(r->language.count||r->copy.data))return 9;\\n    if(audit_context&&(!r->language.count||!r->copy.data))return 9;'))"
+        },
+        {
+          "line": 41,
+          "text": "    width=352 if command in ('tail7','tail11') else 320"
+        },
+        {
+          "line": 54,
+          "text": "def run_audit(plans,recipe,tokenizer,head,copy_path,warm,prefixes,samples,out):"
+        },
+        {
+          "line": 62,
+          "text": "    boundary=extract(rt,'boundary',ps,tokenizer,recipe,'-','tail11')"
+        },
+        {
+          "line": 71,
+          "text": "    model=ContextualLate(late,warm,C3P4Readout(copy_path.read_bytes()))"
+        },
+        {
+          "line": 76,
+          "text": "        rows=extract(rt,label,ps,tokenizer,recipe,head,'context_scores',copy_path)"
+        },
+        {
+          "line": 83,
+          "text": "                'top1_equal':bool(torch.equal(z.argmax(-1),nz.argmax(-1)))}"
+        }
+      ]
+    },
+    "native_language_head.c": {
+      "sha256": "c40ff37911f2d200014d1f84c210a0972235521434ba17e906f0195cd8b9f87f",
+      "lines_total": 56,
+      "selected_lines": [
+        {
+          "line": 34,
+          "text": "int language_apply(const C3Language *p,const float *h,float *logits,unsigned slot){"
+        }
+      ]
+    }
+  },
+  "weights_unchanged": true,
+  "optimizer_steps": 0,
+  "layer_activation_measurements": null,
+  "full_legacy_guard_performed": false,
+  "selection": "TRAIN-only deterministic subset, disjoint from W13A step; not held-out against historical training",
+  "generation_cap": 32
+}
