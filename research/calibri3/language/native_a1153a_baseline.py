@@ -150,9 +150,10 @@ def main():
     report['school_teacher_forced']={'all':summarize(records),
         **{f'slot_{s}':summarize([r for r in records if r['slot']==s]) for s in (0,1)}}
     report['legacy_slots']={str(s):dict(total=sum(t[1]==s for t in legacy),
-        positive=sum(t[1]==s and m>0 for t,m in zip(legacy,old_m))) for s in (0,1)}
+        positive=sum(int(t[1]==s and m>0) for t,m in zip(legacy,old_m))) for s in (0,1)}
     (out/'TOKEN_METRICS.json').write_text(json.dumps(records,ensure_ascii=False,allow_nan=False))
     save()
+    print('A1153A1_TOKEN_SUMMARY',json.dumps({'school':report['school_teacher_forced'],'legacy':report['legacy_slots'],'bpp':report['bpp_original'],'expanded_parity':report['expanded_parity']},allow_nan=False),flush=True)
     # Deterministic TRAIN-only subset, stratified by level. No target-dependent selection.
     genrows=[]
     for level in (1,2):
@@ -181,6 +182,7 @@ def main():
             premature_eos=sum(x['premature_eos_on_valid_prefix'] for x in details),
             stats=stats,rows=details)
         save()
+        print('A1153A1_GENERATION',mode,json.dumps(report['generation'][mode],ensure_ascii=False,allow_nan=False),flush=True)
     report.update(status='completed',immutable=True,
         next_gate='independent-role trace parity and upper-core gradient/physical export preflight')
     save()
