@@ -250,7 +250,7 @@ def main():
         gs=torch.autograd.grad(loss,params,allow_unused=True)
         return torch.cat([(torch.zeros_like(p) if g is None else g).detach().flatten().double()
             for p,g in zip(params,gs)])
-    school=[s for (label,slot),ss in chosen.items() if label=='school' for s in ss]
+    school_samples=[s for (label,slot),ss in chosen.items() if label=='school' for s in ss]
     anchors=[s for (label,slot),ss in chosen.items() if label=='legacy' for s in ss]
     # At sampled school prefixes, use validated contrast pairs only.
     # (Canonical and accepted alternatives were screened during corpus construction.)
@@ -258,7 +258,7 @@ def main():
     for pos,pairs in examples.values():
         for i,k,y,bad,tag in pairs:pairmap.setdefault((i,k,y),set()).add(bad)
     gs=[];guards=[];contrast_count=0
-    for i,k,y,w in school:
+    for i,k,y,w in school_samples:
         z,_,_=forward(i);v=z[k];gold=v[y]
         loss=v.logsumexp(0)-gold
         negatives=sorted(pairmap.get((i,k,y),()))
@@ -279,13 +279,13 @@ def main():
     oldce,oldm=native_metrics(rt,original,legacy,'full_legacy_baseline')
     oldw=np.array([s[3] for s in legacy]);oldmean=float(np.average(oldce,weights=oldw))
     assert int((oldm>0).sum())==1049 and abs(oldmean-.6071520544005382)<1e-8
-    sc0,sm0=native_metrics(rt,original,school,'pilot_school_baseline')
+    sc0,sm0=native_metrics(rt,original,school_samples,'pilot_school_baseline')
     ac0,am0=native_metrics(rt,original,anchors,'pilot_anchor_baseline')
     assert np.all(am0>0)
     reserve=np.minimum(am0*.5,.02)
     denom=json.loads((inputs/'vocab'/'VOCAB_REPORT.json').read_text())['fixed_denominator']
     report.update(status='pilot',training_performed=True,design='single projected gradient step; 3 arms plus unchanged control; matched cases and step norms',
-        core_layers=[8,10],contrasts=contrast_count,school_samples=len(school),
+        core_layers=[8,10],contrasts=contrast_count,school_samples=len(school_samples),
         guard_samples=len(anchors),baseline=dict(legacy_correct=1049,legacy_ce=oldmean,
         pilot_school_correct=int((sm0>0).sum()),pilot_school_ce=float(sc0.mean())),
         arms={})
@@ -345,7 +345,7 @@ def main():
                 entryrow['status']='rounded_noop';save();continue
             runtime=TextRuntime(exe,[bp,*plans[1:]],out,env)
             ce,ma=native_metrics(runtime,hp,anchors,tag+'_guard')
-            cc,mm=native_metrics(runtime,hp,school,tag+'_school')
+            cc,mm=native_metrics(runtime,hp,school_samples,tag+'_school')
             fail=int((ma<reserve).sum());gain=int(((sm0<=0)&(mm>0)).sum())
             entryrow.update(status='screened',subset_guard_fail=fail,
                 subset_school_gained=gain,subset_school_ce=float(cc.mean()),
