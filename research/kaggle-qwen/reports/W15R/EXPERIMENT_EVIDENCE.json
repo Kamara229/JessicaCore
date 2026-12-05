@@ -1,0 +1,690 @@
+{
+  "stage": "W15A",
+  "run_id": 47432857821,
+  "source_revision": "2aa2971ac0e4635933d75645922d8a2f9cfe935e",
+  "parent_manifest_sha256": "605a316271c403e1cbfc1fe04935b3754a3778640239adf342502cd57c5cf03c",
+  "candidate_manifest_sha256": "634998c806626fb6d8e7cfa322831d51b9469d1a00cca17cba39de4d43e88f81",
+  "parent_bpp": 0.6550376719951557,
+  "candidate_bpp": 0.6551166539417975,
+  "selection": "TRAIN-only deterministic subset, disjoint from W13A step; not held-out against historical training",
+  "weights_unchanged": true,
+  "optimizer_steps": 0,
+  "layer_activation_measurements": null,
+  "dev_used": false,
+  "exam_used": false,
+  "observations": {
+    "parent": {
+      "head_sha256": "dfcdb6544dfec4035a15f06c4f3297b8dafdac7246726573494299a084f6cfd7",
+      "weighted_ce": 8.89512759875806,
+      "positive_margin": 37,
+      "samples": 129,
+      "slot_metrics": {
+        "0": {
+          "samples": 90,
+          "positive_margin": 36,
+          "ce": 8.026396594135242
+        },
+        "1": {
+          "samples": 39,
+          "positive_margin": 1,
+          "ce": 12.904655312401841
+        }
+      },
+      "teacher_forced_slot0_eos_top": 15,
+      "teacher_forced_slot0_wrong_eos_top": 6,
+      "accepted_exact_eos": 0
+    },
+    "diagnostic_candidate": {
+      "head_sha256": "e429dc168d9f276d722455cb7fe89eabcfb0a9296607a7d39eb38a7815d2c1f8",
+      "weighted_ce": 8.674678801202733,
+      "positive_margin": 37,
+      "samples": 129,
+      "slot_metrics": {
+        "0": {
+          "samples": 90,
+          "positive_margin": 36,
+          "ce": 7.834027719325804
+        },
+        "1": {
+          "samples": 39,
+          "positive_margin": 1,
+          "ce": 12.554606871403939
+        }
+      },
+      "teacher_forced_slot0_eos_top": 15,
+      "teacher_forced_slot0_wrong_eos_top": 6,
+      "accepted_exact_eos": 0
+    }
+  },
+  "rows": [
+    {
+      "id": "L1-TRAIN-4",
+      "query": "Определи категорию слова «Девочка»: человек, предмет или действие. Ответь одним словом.",
+      "canonical": "человек",
+      "accepted": [
+        "человек"
+      ],
+      "target_ids": [
+        22881,
+        42292,
+        24006,
+        49389,
+        2
+      ],
+      "parent": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 22881,
+          "top": 17868,
+          "gold_margin": -48.12069,
+          "eos_margin_to_top": -20.12218
+        },
+        "wrong_eos_positions": []
+      },
+      "candidate": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 22881,
+          "top": 17868,
+          "gold_margin": -46.18044,
+          "eos_margin_to_top": -20.11385
+        },
+        "wrong_eos_positions": []
+      }
+    },
+    {
+      "id": "L1-TRAIN-9",
+      "query": "Определи категорию слова «сумку»: человек, предмет или действие. Ответь одним словом.",
+      "canonical": "предмет",
+      "accepted": [
+        "предмет"
+      ],
+      "target_ids": [
+        49406,
+        49635,
+        2
+      ],
+      "parent": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 49406,
+          "top": 17868,
+          "gold_margin": -19.27124,
+          "eos_margin_to_top": -20.29377
+        },
+        "wrong_eos_positions": []
+      },
+      "candidate": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 49406,
+          "top": 17868,
+          "gold_margin": -19.26979,
+          "eos_margin_to_top": -20.16167
+        },
+        "wrong_eos_positions": []
+      }
+    },
+    {
+      "id": "L1-TRAIN-14",
+      "query": "Определи категорию слова «игрушку»: человек, предмет или действие. Ответь одним словом.",
+      "canonical": "предмет",
+      "accepted": [
+        "предмет"
+      ],
+      "target_ids": [
+        49406,
+        49635,
+        2
+      ],
+      "parent": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 49406,
+          "top": 17868,
+          "gold_margin": -17.71468,
+          "eos_margin_to_top": -17.16701
+        },
+        "wrong_eos_positions": []
+      },
+      "candidate": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 49406,
+          "top": 17868,
+          "gold_margin": -17.70534,
+          "eos_margin_to_top": -16.2254
+        },
+        "wrong_eos_positions": []
+      }
+    },
+    {
+      "id": "L1-TRAIN-19",
+      "query": "Определи категорию слова «видит»: человек, предмет или действие. Ответь одним словом.",
+      "canonical": "действие",
+      "accepted": [
+        "действие"
+      ],
+      "target_ids": [
+        19263,
+        51058,
+        2
+      ],
+      "parent": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 19263,
+          "top": 17868,
+          "gold_margin": -40.43776,
+          "eos_margin_to_top": -19.07267
+        },
+        "wrong_eos_positions": [
+          1
+        ]
+      },
+      "candidate": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 19263,
+          "top": 17868,
+          "gold_margin": -38.29657,
+          "eos_margin_to_top": -18.27987
+        },
+        "wrong_eos_positions": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "L2-TRAIN-0-4-2-0",
+      "query": "Кто: Мама. Действие: держит. Объект: ручку. Напиши одно полное предложение с точкой.",
+      "canonical": "Мама держит ручку.",
+      "accepted": [
+        "Мама держит ручку.",
+        "Ручку держит мама."
+      ],
+      "target_ids": [
+        49167,
+        50583,
+        52074,
+        36529,
+        49657,
+        22881,
+        49273,
+        30,
+        2
+      ],
+      "parent": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 49167,
+          "top": 17868,
+          "gold_margin": -8.14808,
+          "eos_margin_to_top": -15.14707
+        },
+        "wrong_eos_positions": [
+          2,
+          3
+        ]
+      },
+      "candidate": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 49167,
+          "top": 17868,
+          "gold_margin": -5.6411,
+          "eos_margin_to_top": -14.35022
+        },
+        "wrong_eos_positions": [
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "id": "L2-TRAIN-0-4-2-1",
+      "query": "Объект: ручку; кто: Мама; действие: держит. Вырази эту мысль одним предложением с точкой.",
+      "canonical": "Мама держит ручку.",
+      "accepted": [
+        "Мама держит ручку.",
+        "Ручку держит мама."
+      ],
+      "target_ids": [
+        49167,
+        50583,
+        52074,
+        36529,
+        49657,
+        22881,
+        49273,
+        30,
+        2
+      ],
+      "parent": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 49167,
+          "top": 17868,
+          "gold_margin": -20.86025,
+          "eos_margin_to_top": -23.30468
+        },
+        "wrong_eos_positions": []
+      },
+      "candidate": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 49167,
+          "top": 17868,
+          "gold_margin": -18.38081,
+          "eos_margin_to_top": -23.30467
+        },
+        "wrong_eos_positions": []
+      }
+    },
+    {
+      "id": "L2-TRAIN-4-4-1-0",
+      "query": "Кто: Девочка. Действие: несёт. Объект: ручку. Напиши одно полное предложение с точкой.",
+      "canonical": "Девочка несёт ручку.",
+      "accepted": [
+        "Девочка несёт ручку.",
+        "Ручку несёт девочка."
+      ],
+      "target_ids": [
+        49158,
+        49229,
+        50987,
+        28050,
+        49307,
+        49856,
+        49657,
+        22881,
+        49273,
+        30,
+        2
+      ],
+      "parent": {
+        "answer": "Олег несёт ру нес несёт ру нес нес нес нес нес нес несёт чашкуку.",
+        "ids": [
+          49169,
+          49947,
+          28050,
+          49307,
+          49856,
+          49657,
+          28050,
+          49307,
+          28050,
+          49307,
+          49856,
+          49657,
+          28050,
+          49307,
+          28050,
+          49307,
+          28050,
+          49307,
+          28050,
+          49307,
+          28050,
+          49307,
+          28050,
+          49307,
+          28050,
+          49307,
+          49856,
+          50530,
+          37123,
+          49273,
+          49273,
+          30
+        ],
+        "first": {
+          "gold": 49158,
+          "top": 49169,
+          "gold_margin": -16.55008,
+          "eos_margin_to_top": -18.30506
+        },
+        "wrong_eos_positions": []
+      },
+      "candidate": {
+        "answer": "Олег несёт ру нес несёт ру несёт сумку.",
+        "ids": [
+          49169,
+          49947,
+          28050,
+          49307,
+          49856,
+          49657,
+          28050,
+          49307,
+          28050,
+          49307,
+          49856,
+          49657,
+          28050,
+          49307,
+          49856,
+          51789,
+          49273,
+          30,
+          2
+        ],
+        "first": {
+          "gold": 49158,
+          "top": 49169,
+          "gold_margin": -16.57647,
+          "eos_margin_to_top": -19.07354
+        },
+        "wrong_eos_positions": []
+      }
+    },
+    {
+      "id": "L2-TRAIN-4-4-1-1",
+      "query": "Объект: ручку; кто: Девочка; действие: несёт. Вырази эту мысль одним предложением с точкой.",
+      "canonical": "Девочка несёт ручку.",
+      "accepted": [
+        "Девочка несёт ручку.",
+        "Ручку несёт девочка."
+      ],
+      "target_ids": [
+        49158,
+        49229,
+        50987,
+        28050,
+        49307,
+        49856,
+        49657,
+        22881,
+        49273,
+        30,
+        2
+      ],
+      "parent": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 49158,
+          "top": 17868,
+          "gold_margin": -25.6168,
+          "eos_margin_to_top": -25.86639
+        },
+        "wrong_eos_positions": []
+      },
+      "candidate": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 49158,
+          "top": 17868,
+          "gold_margin": -23.41107,
+          "eos_margin_to_top": -25.81162
+        },
+        "wrong_eos_positions": []
+      }
+    },
+    {
+      "id": "L2-TRAIN-6-3-0-0",
+      "query": "Кто: Учитель. Действие: берёт. Объект: коробку. Напиши одно полное предложение с точкой.",
+      "canonical": "Учитель берёт коробку.",
+      "accepted": [
+        "Учитель берёт коробку.",
+        "Коробку берёт учитель."
+      ],
+      "target_ids": [
+        50018,
+        49304,
+        50940,
+        49856,
+        50098,
+        49189,
+        49273,
+        30,
+        2
+      ],
+      "parent": {
+        "answer": "книгу.",
+        "ids": [
+          50974,
+          49972,
+          30,
+          2
+        ],
+        "first": {
+          "gold": 50018,
+          "top": 50974,
+          "gold_margin": -15.87844,
+          "eos_margin_to_top": -13.99614
+        },
+        "wrong_eos_positions": []
+      },
+      "candidate": {
+        "answer": "книгу.",
+        "ids": [
+          50974,
+          49972,
+          30,
+          2
+        ],
+        "first": {
+          "gold": 50018,
+          "top": 50974,
+          "gold_margin": -15.0224,
+          "eos_margin_to_top": -13.97699
+        },
+        "wrong_eos_positions": []
+      }
+    },
+    {
+      "id": "L2-TRAIN-6-3-0-1",
+      "query": "Объект: коробку; кто: Учитель; действие: берёт. Вырази эту мысль одним предложением с точкой.",
+      "canonical": "Учитель берёт коробку.",
+      "accepted": [
+        "Учитель берёт коробку.",
+        "Коробку берёт учитель."
+      ],
+      "target_ids": [
+        50018,
+        49304,
+        50940,
+        49856,
+        50098,
+        49189,
+        49273,
+        30,
+        2
+      ],
+      "parent": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 50018,
+          "top": 17868,
+          "gold_margin": -19.47129,
+          "eos_margin_to_top": -18.62183
+        },
+        "wrong_eos_positions": []
+      },
+      "candidate": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 50018,
+          "top": 17868,
+          "gold_margin": -17.55787,
+          "eos_margin_to_top": -17.47111
+        },
+        "wrong_eos_positions": []
+      }
+    },
+    {
+      "id": "L2-TRAIN-7-6-3-0",
+      "query": "Кто: Врач. Действие: видит. Объект: игрушку. Напиши одно полное предложение с точкой.",
+      "canonical": "Врач видит игрушку.",
+      "accepted": [
+        "Врач видит игрушку.",
+        "Игрушку видит врач."
+      ],
+      "target_ids": [
+        51124,
+        22881,
+        49783,
+        36529,
+        50077,
+        50072,
+        49273,
+        30,
+        2
+      ],
+      "parent": {
+        "answer": "книгу.",
+        "ids": [
+          50974,
+          49972,
+          30,
+          2
+        ],
+        "first": {
+          "gold": 51124,
+          "top": 50974,
+          "gold_margin": -24.62935,
+          "eos_margin_to_top": -20.65634
+        },
+        "wrong_eos_positions": [
+          1,
+          4
+        ]
+      },
+      "candidate": {
+        "answer": "книгу.",
+        "ids": [
+          50974,
+          49972,
+          30,
+          2
+        ],
+        "first": {
+          "gold": 51124,
+          "top": 50974,
+          "gold_margin": -23.70725,
+          "eos_margin_to_top": -20.58299
+        },
+        "wrong_eos_positions": [
+          1,
+          4
+        ]
+      }
+    },
+    {
+      "id": "L2-TRAIN-7-6-3-1",
+      "query": "Объект: игрушку; кто: Врач; действие: видит. Вырази эту мысль одним предложением с точкой.",
+      "canonical": "Врач видит игрушку.",
+      "accepted": [
+        "Врач видит игрушку.",
+        "Игрушку видит врач."
+      ],
+      "target_ids": [
+        51124,
+        22881,
+        49783,
+        36529,
+        50077,
+        50072,
+        49273,
+        30,
+        2
+      ],
+      "parent": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 51124,
+          "top": 17868,
+          "gold_margin": -22.22678,
+          "eos_margin_to_top": -21.13193
+        },
+        "wrong_eos_positions": [
+          1
+        ]
+      },
+      "candidate": {
+        "answer": "м",
+        "ids": [
+          17868,
+          2
+        ],
+        "first": {
+          "gold": 51124,
+          "top": 17868,
+          "gold_margin": -20.11465,
+          "eos_margin_to_top": -19.78557
+        },
+        "wrong_eos_positions": [
+          1
+        ]
+      }
+    }
+  ]
+}
