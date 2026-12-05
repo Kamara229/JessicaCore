@@ -1,0 +1,27 @@
+{
+  "status": "failure",
+  "validated": false,
+  "run_id": 47432857821,
+  "error_type": "JSONDecodeError",
+  "attempts": [
+    {
+      "stage": "generate",
+      "error_type": "JSONDecodeError",
+      "turns": [
+        {
+          "answer": "{\n  \"schema\": \"calibri-qwen-stage-report/v1\",\n  \"stage_id\": \"W15A\",\n  \"parent_checkpoint\": \"A10.15\",\n  \"parent_manifest_sha256\": \"605a316271c403e1cbfc1fe04935b3754a3778640239adf342502cd57c5cf03c\",\n  \"candidate_manifest_sha256\": \"634998c806626fb6d8e7cfa322831d51b9469d1a00cca17cba39de4d43e88f81\",\n  \"source_revision\": \"2aa2971ac0e4635933d75645922d8a2f9cfe935e\",\n  \"objective\": \"Первичная диагностика причин слабой русской генерации на неизменяемых артефактах A10.15/W08 и W13A без обучения, изменения весов, изменения кода или продвижения.\",\n  \"hypothesis\": \"Наиболее правдоподобно наблюдаемые сбои связаны с выбором первого токена и ранней EOS на уровне language/copy readout и greedy двухслотовой генерации; дефицит L6-L12/GT/NRA3 остаётся null/unknown из-за отсутствия слоистых активаций.\",\n  \"actual_method\": \"Чтение фиксированных runner-артефактов и выбранных строк исходников. Assistant не запускал код, не изменял веса, данные, код, сессию Kaggle или артефакты; вывод носит консультативный характер.\",\n  \"deviations\": [\n    \"Runner в той же Kaggle-сессии выполнил фиксированную диагностику A10.15/W08 и W13A; assistant только проанализировал предоставленные данные.\",\n    \"weights_unchanged=true и optimizer_steps=0, но parent и candidate head_sha256 различаются; этоmetadata inconsistency, которую нельзя интерпретировать как доказательство изменения весов.\",\n    \"DEV/EXAM не использовались; выборка TRAIN не независима от предыдущего обучения, хотя и не использовалась для единственного шага W13A.\",\n    \"positive_margin означает gold > max competing в teacher-forced режиме, а не качество свободной генерации.\",\n    \"accepted_exact_eos=false может сопровождаться EOS=true: модель может корректно выбрать EOS как стоп, но с неверным содержимым.\",\n    \"BPP означает физические биты хранения на параметр, включая native executable, и не равен cross-entropy.\",\n    \"layer_activation_measurements=null; нет прямых доказательств о L6-L12/GT/NRA3.\",\n    \"full_legacy_guard_performed=false; этот флаг не использовался для вывода о причине.\"\n  ],\n  \"status\": \"read_only_diagnostic_complete_no_promotion_advisory\",\n  \"changes\": {\n    \"weights\": \"none\",\n    \"code\": \"none\",\n    \"training\": \"none\",\n    \"promotion\": false,\n    \"filesystem\": \"assistant не создавал persistent-изменений; runner верифицировал restore и expected_edit_only=true\"\n  },\n  \"experiment\": {\n    \"name\": \"W15A\",\n    \"type\": \"read_only_diagnostic\",\n    \"parent\": \"A10.15/W08\",\n    \"candidate\": \"W13A diagnostic candidate\",\n    \"samples\": 129,\n    \"generation_rows\": 12,\n    \"slot0_samples\": 90,\n    \"slot1_samples\": 39,\n    \"selection\": \"TRAIN-only deterministic subset, disjoint from W13A step, not held-out against historical training\",\n    \"weights_unchanged\": true,\n    \"optimizer_steps\": 0,\n    \"training_performed\": false,\n    \"promotion\": false\n  },\n  \"results\": {\n    \"parent_positive_margin\": 37,\n    \"candidate_positive_margin\": 37,\n    \"parent_accepted_exact_eos\": 0,\n    \"candidate_accepted_exact_eos\": 0,\n    \"parent_weighted_ce\": 8.89512759875806,\n    \"candidate_weighted_ce\": 8.674678801202733,\n    \"parent_bpp\": 0.6550376719951557,\n    \"candidate_bpp\": 0.6551166539417975,\n    \"samples\": 129,\n    \"layer_activation_measurements\": null,\n    \"additional_metrics\": {\n      \"parent_positive_margin_rate\": 0.2868185976744186,\n      \"candidate_positive_margin_rate\": 0.2868185976744186,\n      \"parent_slot0_positive_margin_rate\": 0.4,\n      \"parent_slot1_positive_margin_rate\": 0.02564102564102564,\n      \"candidate_slot0_positive_margin_rate\": 0.4,\n      \"candidate_slot1_positive_margin_rate\": 0.02564102564102564,\n      \"ce_delta_parent_minus_candidate\": 0.2204487975553273,\n      \"bpp_delta_candidate_minus_parent\": 0.0000789819466418,\n      \"parent_eos_rows\": 11,\n      \"candidate_eos_rows\": 12,\n      \"parent_generated_tokens\": 58,\n      \"candidate_generated_tokens\": 45,\n      \"parent_teacher_forced_slot0_eos_top\": 15,\n      \"parent_teacher_forced_slot0_wrong_eos_top\": 6\n    },\n    \"интерпретация примеров\": [\n      {\n        \"id\": \"L1-TRAIN-4\",\n        \"observation\": \"Teacher-forced первый золотой токен 22881",
+          "finish_reason": "stop",
+          "usage": {
+            "completion_tokens": 15250,
+            "prompt_tokens": 16293,
+            "total_tokens": 31543,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "note": "Unvalidated raw partial output, not a scientific report."
+}
