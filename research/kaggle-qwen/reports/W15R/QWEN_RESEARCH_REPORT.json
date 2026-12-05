@@ -1,0 +1,94 @@
+{
+  "schema": "calibri-qwen-stage-report/v1",
+  "stage_id": "W15R",
+  "status": "partial",
+  "parent_manifest_sha256": "605a316271c403e1cbfc1fe04935b3754a3778640239adf342502cd57c5cf03c",
+  "candidate_manifest_sha256": "634998c806626fb6d8e7cfa322831d51b9469d1a00cca17cba39de4d43e88f81",
+  "source_revision": "2aa2971ac0e4635933d75645922d8a2f9cfe935e",
+  "results": {
+    "parent_ce": 8.89512759875806,
+    "candidate_ce": 8.674678801202733,
+    "parent_correct": 37,
+    "candidate_correct": 37,
+    "parent_exact": 0,
+    "candidate_exact": 0
+  },
+  "analysis": [
+    {
+      "hypothesis": "Снижение weighted_ce кандидата отражает teacher-forced likelihood, а не улучшение принятых ответов.",
+      "arguments": [
+        "weighted_ce кандидата ниже, но positive_margin и accepted_exact_eos не изменились.",
+        "Физический BPP кандидата чуть хуже, поэтому CE-улучшение не подтверждается физическим сжатием.",
+        "На примерах ответы остаются теми же неканоническими/'м' и первый золотой токен не становится top."
+      ],
+      "examples": [
+        "L1-TRAIN-4",
+        "L1-TRAIN-9",
+        "L2-TRAIN-4-4-1-1"
+      ]
+    },
+    {
+      "hypothesis": "Изменения связаны с EOS и позициями слотов, а не с семантическим категориальным или композиционным улучшением.",
+      "arguments": [
+        "teacher_forced_slot0_eos_top и teacher_forced_slot0_wrong_eos_top одинаковы у parent и candidate.",
+        "Меняются margins_to_top и позиции wrong EOS без изменения финального принятого ответа.",
+        "Slot1 почти не влияет: положительный отступ только 1 из 39; первый канонический токен не покрывает все допустимые варианты."
+      ],
+      "examples": [
+        "L1-TRAIN-19",
+        "L2-TRAIN-4-4-1-0",
+        "L2-TRAIN-7-6-3-1"
+      ]
+    },
+    {
+      "hypothesis": "Parent и candidate разделяют дегенеративный/шаблонный режим генерации.",
+      "arguments": [
+        "Доминируют короткие ответы 'м', 'книгу.' и повторы; accepted_exact_eos равен 0.",
+        "Подборка TRAIN-only и не является held-out, поэтому редкие улучшения могут быть артефактами шаблонов или memorized subset.",
+        "Редкие slot-1 изменения недостаточны для утверждения устойчивой компетентности."
+      ],
+      "examples": [
+        "L2-TRAIN-4-4-1-0",
+        "L2-TRAIN-6-3-0-0",
+        "L2-TRAIN-7-6-3-0"
+      ]
+    }
+  ],
+  "recommendation": {
+    "decision": "evaluate_only",
+    "next_test": "Провести детерминированный офлайн-аудит на том же неизменяемом подмножестве: заново посчитать physical BPP, weighted CE, first-token gold margin, EOS margin, split slot0/slot1 и accepted EOS exactness без изменения весов.",
+    "controls": [
+      "weights_unchanged=true",
+      "optimizer_steps=0",
+      "no_dev_or_exam",
+      "same_parent_and_candidate_manifests",
+      "slot0_and_slot1_evaluated_separately",
+      "physical_BPP_and_weighted_CE_reported_separately",
+      "accepted_alternatives_checked_not_only_first_canonical_token"
+    ],
+    "stop_criteria": [
+      "если candidate CE улучшается, но positive_margin_count остаётся 37 из 129",
+      "если accepted_exact_eos остаётся 0 у обеих ветвей",
+      "если physical BPP ухудшается при улучшении weighted CE",
+      "если улучшения ограничены редкими slot1 или EOS-margin случаями"
+    ]
+  },
+  "limitations": [
+    "W15A — частичные архивные наблюдения; показаны не все 129 примеров.",
+    "Подборка TRAIN-only и не является held-out против исторического обучения.",
+    "correct здесь трактуется как positive_margin_count; exact трактуется как accepted_exact_eos.",
+    "physical BPP и weighted CE могут расходиться.",
+    "Изменения не атрибутируются слоям и не являются причинно-следственными.",
+    "Первый канонический токен не равен всем допустимым альтернативам, поэтому exact по первому токену ненадёжен."
+  ],
+  "evidence_refs": [
+    "run:47432857821",
+    "stage:W15A",
+    "observations:parent.weighted_ce=8.89512759875806",
+    "observations:candidate.weighted_ce=8.674678801202733",
+    "observations:parent_bpp=0.6550376719951557",
+    "observations:candidate_bpp=0.6551166539417975",
+    "observations:positive_margin=37",
+    "observations:accepted_exact_eos=0"
+  ]
+}
