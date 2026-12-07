@@ -39,3 +39,7 @@ Resumed bounded local native segments at prefix 128. Completed all 846 legacy pr
 ## Local F55 — school verification continued
 
 Six completed 64-prefix segments from 128 to 512; cumulative school coverage 512/2582 prefixes, 743/3784 target positions, 270 correct, partial weighted CE 7.151596192991581, native elapsed 95.903663978 s. Legacy still exactly matches reference (1054/1232 and CE .5834334850420149). Per-target metrics persisted, no overlaps, all 62 source hashes checked. Segment 512:576 interrupted by command timeout and not counted. Resume from 512 with bounded commands. Full school parity not established. I55 checked and still in progress (job 146742874304). No training changes or competing experiment.
+
+## Local F55 — additional school verification through prefix 1216
+
+Eleven new 64-prefix native segments completed from prefix 512 through 1216, no gaps/overlaps. One interrupted segment 768:832 was rerun to completion and counted once. Cumulative school 1216/2582 prefixes, 1779/3784 target positions, 569 correct, partial weighted CE 8.033283561257635, native elapsed 227.3261887890003 s. Full legacy unchanged: 1054/1232, CE .5834334850420149, reference match true. Overall 3011/5016 target positions verified. All 62 source hashes checked unchanged. Next resume school prefix 1216. I55 run 47852011191 current job status 146742874304: in_progress . Full school parity pending; no new weight training or acceptance. H55.1 remains the intended next training baseline subject to full verification.
