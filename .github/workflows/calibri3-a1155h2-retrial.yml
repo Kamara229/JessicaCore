@@ -25,8 +25,11 @@ jobs:
       HF_HUB_DISABLE_TELEMETRY: '1'
       TOKENIZERS_PARALLELISM: 'false'
     steps:
-      - name: Record diagnostic start
-        run: echo "C3_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Runner preflight
+        run: |
+          python3 --version
+          cc --version
+          echo "H55.2 runner started"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
