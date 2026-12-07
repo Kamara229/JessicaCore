@@ -705,6 +705,15 @@ def main():
                 zv=logits(ps,tag+'_joint_'+str(radius));cv,mv,rv=metrics(zv)
                 assert np.allclose(mv[n:],repair['target_margins'],atol=.002,rtol=0)
                 assert abs(float(mv[weak_id])-repair['weak_margin'])<.002
+                # Preserve the precisely reproduced trial separately from
+                # any accepted checkpoint, including on guard failure.
+                import shutil
+                shutil.copyfile(bp,out/'REPRODUCED_BANK.c3pk')
+                for idx,name in [(2,'REPRODUCED_GT.bin'),(6,'REPRODUCED_NRA_JOINT.bin'),(7,'REPRODUCED_NRA_BALANCE.bin')]:
+                    shutil.copyfile(ps[idx],out/name)
+                report['reproduced_shas']={p.name:sha(p) for p in sorted(out.glob('REPRODUCED_*'))}
+                report['reproduced_trial_only']=True
+                save()
                 prediction=(gap0+J@delta).min(1)
                 failures=np.flatnonzero(mv[:n]<reserve)
                 gain=int(((sm0<=0)&(mv[n:]>0)).sum())
@@ -749,7 +758,7 @@ def main():
                 lost_indices=anchor_ids[ma[anchor]<=0].tolist())
             entry['full_guard_trials'].append(result)
             save();print('A1155H_ACCEPT_GUARD',arm,json.dumps(result),flush=True)
-            if not ok:continue
+            # Score both full sets even when legacy protection fails.
             cc,mm=native_metrics(runtime,hp,posall,arm+'_full_school_'+str(screen['step'])+'_r'+str(screen['repair']))
             protect=m0>0;sr=school_reserve[protect]
             school_result=dict(correct=int((mm>0).sum()),
@@ -761,7 +770,7 @@ def main():
             result['focus_gained_indices']=[j for j in focus_target_indices if mm[j]>0]
             result['weak_margin']=float(ma[1141])
             result['focus_margins']={str(j):float(mm[j]) for j in focus_target_indices}
-            safe=school_result['lost']==0 and school_result['reserve_fail']==0 and school_result['ce_gain']>0 and result['weak_margin']>=.025 and all(mm[j]>=m0[j] for j in focus_target_indices) and mm[1959]>m0[1959]+.10
+            safe=ok and school_result['lost']==0 and school_result['reserve_fail']==0 and school_result['ce_gain']>0 and result['weak_margin']>=.025 and all(mm[j]>=m0[j] for j in focus_target_indices) and mm[1959]>m0[1959]+.10
             result['dual_guard_pass']=bool(safe)
             save();print('A1155H_ACCEPT_SCHOOL',arm,json.dumps(school_result),flush=True)
             if safe:
