@@ -621,58 +621,12 @@ def main():
                 base_gaps=gap0.tolist(),base_margins=ma0.tolist())
             entry['trials'].append(row);save()
             print('A1155H_ACCEPT_CORE',json.dumps({k:v for k,v in row.items() if k not in ('repairs','jacobian','rival_ids','base_gaps','base_margins')}),flush=True)
-            eps=.002;J=[];C=[];JM=[];switches=0
-            for j in range(len(controls)):
-                delta=np.zeros(len(controls));delta[j]=eps
-                plus=control_plans(base,delta,tag+f'_j{j}_plus')
-                minus=control_plans(base,-delta,tag+f'_j{j}_minus')
-                zp=logits(plus,tag+f'_j{j}_plus');zm=logits(minus,tag+f'_j{j}_minus')
-                cpv,mp,rp=metrics(zp);cmv,mm,rm=metrics(zm)
-                idx,off=controls[j]
-                xp=struct.unpack_from('<f',plus[idx].read_bytes(),off)[0]
-                xm=struct.unpack_from('<f',minus[idx].read_bytes(),off)[0]
-                assert xp>xm
-                gp,gm=gaps(zp),gaps(zm)
-                J.append((gp-gm)/(xp-xm));C.append((cpv-cmv)/(xp-xm));JM.append((mp-mm)/(xp-xm))
-                sw=int(((rp!=r0)|(rm!=r0)).sum());switches+=sw
-                row['jacobian'].append(dict(control=j,rival_switches=sw,
-                    outside_top16=int((~(rival_ids==rp[:,None]).any(1)).sum()+(~(rival_ids==rm[:,None]).any(1)).sum()),
-                    max_gap_asymmetry=float(np.max(np.abs(gp+gm-2*gap0))),
-                    max_margin_asymmetry=float(np.max(np.abs(mp+mm-2*ma0)))))
-                save();print('A1155H_ACCEPT_JACOBIAN',step,j,json.dumps(row['jacobian'][-1]),flush=True)
-            J=np.stack(J,axis=2);C=np.stack(C,axis=1);JM=np.stack(JM,axis=1)
-            assert J.shape==(nt,16,27) and np.isfinite(J).all() and np.isfinite(C).all()
-            row['rival_switches']=switches
-            row['gap_jacobian']=J.tolist();row['ce_jacobian']=C.tolist()
-            scale=np.minimum(.5,1/np.maximum(1.,np.max(np.abs(J),axis=(0,1))))
-            # Tighten the local planning buffer for nonlinear error;
-            # native full reserves themselves remain exactly unchanged.
-            buffer=np.minimum(.001,np.maximum(am0-reserve,0.)*.5)
+            # Apply the fixed, pre-registered H55 control delta. No new
+            # Jacobian or LP fit is needed for this single frozen proposal.
+            # All native guard checks and actual full evaluations remain.
             target_scale=np.maximum(.05,-sm0)
-            # Require extra safety headroom on the recurrent blocker.
-            # Original cumulative reserves remain mandatory everywhere.
-            planned_reserve=reserve.copy()
-            planned_reserve[weak_id]=max(planned_reserve[weak_id],.025)
-            ga=(-J[:n]*scale).reshape(n*16,27)
-            ta=(-J[n:]*scale/target_scale[:,None,None]).reshape(-1,27)
-            A=np.vstack([np.c_[ga,np.zeros(n*16)],
-                np.c_[ta,np.ones(len(school_samples)*16)],
-                np.r_[C[n:].mean(0)*scale,0.][None,:]])
-            rhs=np.r_[(gap0[:n]-planned_reserve[:,None]-buffer[:,None]).ravel(),
-                ((gap0[n:]-sm0[:,None])/target_scale[:,None]).ravel(),
-                float(sc0.mean()-ce0[n:].mean())]
-            # Keep all normalized target margins non-decreasing and
-            # emphasize actual boundary crossing through the CE gradients
-            # of the highest priority near-boundary positions.
-            priority=np.asarray(target_priorities,dtype=np.float64)
-            objective=np.r_[.30*np.average(C[n:],axis=0,weights=priority)*scale,-1.]
+            row['repair_design']='archived H55 fixed physical delta; no new derivative fit'
             for radius in (.02,):
-                fit=linprog(objective,A_ub=A,b_ub=rhs,bounds=[(-radius,radius)]*27+[(None,None)],method='highs')
-                if not fit.success:
-                    row['repairs'].append(dict(radius=radius,status='infeasible',message=fit.message));save();continue
-                # Independently recompute the LP; use the archived H55
-                # physical delta to reproduce its precise serialized bytes.
-                row['recomputed_delta']= (fit.x[:27]*scale).tolist()
                 delta=np.asarray(repair['delta'],dtype=np.float64)
                 assert delta.shape==(27,) and np.isfinite(delta).all()
                 ps=control_plans(base,delta,tag+'_joint_'+str(radius))
@@ -695,17 +649,13 @@ def main():
                 report['reproduced_trial_only']=True
                 report['reproduced_files_are_exact_h55']=report['exact_h55_bank_reproduced']
                 save()
-                prediction=(gap0+J@delta).min(1)
                 failures=np.flatnonzero(mv[:n]<reserve)
                 gain=int(((sm0<=0)&(mv[n:]>0)).sum())
                 res=dict(radius=radius,delta=delta.tolist(),guard_fail=int(len(failures)),
-                    failed_anchors=[dict(index=int(j),prefix=int(anchors[j][0]),slot=int(anchors[j][1]),target=int(anchors[j][2]),rival_before=int(r0[j]),rival_after=int(rv[j]),margin=float(mv[j]),reserve=float(reserve[j]),predicted=float(prediction[j])) for j in failures],
+                    failed_anchors=[dict(index=int(j),prefix=int(anchors[j][0]),slot=int(anchors[j][1]),target=int(anchors[j][2]),rival_before=int(r0[j]),rival_after=int(rv[j]),margin=float(mv[j]),reserve=float(reserve[j])) for j in failures],
                     school_gain=gain,school_ce=float(cv[n:].mean()),target_margins=mv[n:].tolist(),weak_margin=float(mv[weak_id]),
                     min_normalized_target_progress=float(np.min((mv[n:]-sm0)/target_scale)),
-                    min_slack=float(np.min(mv[:n]-reserve)),predicted_min_progress=float(fit.x[-1]),
-                    max_prediction_error=float(np.max(np.abs(mv-prediction))),
-                    old_margin_model_error=float(np.max(np.abs(mv-ma0-JM@delta))),
-                    max_fixed_gap_prediction_error=float(np.max(np.abs(gaps(zv)-gap0-J@delta))),
+                    min_slack=float(np.min(mv[:n]-reserve)),
                     rival_switches=int((rv!=r0).sum()),
                     outside_top16=int((~(rival_ids==rv[:,None]).any(1)).sum()),
                     component_shas={str(i):sha(ps[i]) for i in (2,6,7)})
