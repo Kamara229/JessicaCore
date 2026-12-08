@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "stage": "RISL-E2",
+  "status": "rejected_full_legacy_ce",
+  "parent_sha": "efd4ab9c67d339fce5b7d1957dcecb0492dbeaf8b0d3049ac9ed9554662bdbdd",
+  "seed_sha": "7adbb3b0d742f72019e6af51d72e68aadf333e40a41acb4fdc451439aefae892",
+  "trial_sha": "737d459a41e55fbff24628ef0dc97ef0ba8fc1f6e5cffbee9e0e788e5a924b6b",
+  "patch": "RISL_E2_PATCH.json",
+  "patch_sha256": "e38837560127f3b9b2590882246790d26de3b38ba7c64870924b38dc1545005b",
+  "moves": 126,
+  "physical_bank_bytes": 7232156,
+  "bpp": 0.6560232709535514,
+  "gradient": {
+    "targets": 58,
+    "prefixes": 56,
+    "seconds": 23.66839430300024,
+    "max_logit_error": 0.0001678466796875,
+    "top1_match": true,
+    "sha256": "a3801193561e541783c68fb0c962f0420bad66b4a197e38a353de0641c9406ef",
+    "sample_selection": "original 20 targets + worst20 legacy regressions + 18 of deterministic distributed legacy replay targets; original 68-prefix capture timed out, complete 56 records extracted and full selected target native parity checked; no partial record used"
+  },
+  "milp": {
+    "first": "531-variable constrained half-recovery infeasible",
+    "second": "all 4608 adjacent FP16 choices, limit128, objective worst CE + legacy sample CE, original protective reserves retained with .0005 sample cushion, half school/focus/semantic gain retained, broad replay constrained, solved 0.7866389280002295s; 126 moves",
+    "proposal_sha256": "b5e5edae89957201133c0eb68901affbdad1155e4b587650dd24f917ae097077"
+  },
+  "sample_screen": {
+    "native_seconds": 20.203573009999673,
+    "protected": 31,
+    "lost": 0,
+    "reserve_fail": 0,
+    "min_slack": 0.000576019287109375,
+    "regression_ce": [
+      3.7713458997058162,
+      3.7848593382097997,
+      3.7772045591942445
+    ],
+    "distributed_replay_ce": [
+      0.1427134798364169,
+      0.14271212403090294,
+      0.14270920030700596
+    ],
+    "school_ce": [
+      7.702457329207257,
+      7.676000611332864,
+      7.680567068159248
+    ],
+    "focus_ce": [
+      11.55022357683426,
+      11.508861082297562,
+      11.515952322787488
+    ],
+    "legacy_sample_ce": [
+      1.5272569779563456,
+      1.5321441376307852,
+      1.5293673359661075
+    ],
+    "semantic_shadow": [
+      1,
+      0.9988540783524513,
+      0.9988633282482624
+    ]
+  },
+  "legacy_guard": {
+    "order_sha": "68165e91e6e32d4f7b4c82be0d47dc707748b87087f23dc0bdb3ec75282c2d57",
+    "batch_size": 48,
+    "batches": 18,
+    "prefixes": 846,
+    "targets": 1232,
+    "protected": 1054,
+    "lost": 0,
+    "reserve_fail": 0,
+    "min_slack": 0.00067138671875,
+    "native_seconds": 402.8728806050008,
+    "full_legacy_coverage": true,
+    "parent_ce": 0.5834334850420149,
+    "e1_ce": 0.5835025955403534,
+    "e2_ce": 0.5834559675338848,
+    "delta": 0.000022482491870004453,
+    "regression_reduction_fraction": 0.674687747730766,
+    "improved": 589,
+    "worsened": 643,
+    "top20_e1_delta_before": 0.28378220858364855,
+    "top20_e1_delta_after": 0.12303184925698041,
+    "diagnostic_sha256": "2f52eb765056d25d9d3851b11426615a3ae3ec0845408b71af232476f628d78b",
+    "progress_sha256": "cb639b8760cb60c4dbb48e7595e70ccc5e851f53e5ca2acdaba1ce986d8ce754"
+  },
+  "archive": {
+    "filename": "Calibri3_RISL_E2_legacy.zip",
+    "file_id": "file_00000000e710820a9a309cfdcf0f7ed9",
+    "bytes": 1709314,
+    "sha256": "e85cdfea600145c68125ad31e76be37152ddedc6e1e3199b60153c65ed32c77c",
+    "storage": "conversation_attachment_not_github_binary",
+    "entries": 47,
+    "contains": "exact per-target JSON for all18 fresh legacy batches, scripts, physical patches, semantic basis data, actual gradients, exact sample screen, E1 selection diagnosis, manifest"
+  },
+  "notes": "E2 native reloaded and fully tested legacy only. All 62 original SHA checked, scope limited to existing six L8 matrices, fixed codes and bank length; exact XOR patch locally bitwise restored, GitHub readback exact. Two full-guard tool deadline interruptions resumed from atomic completed files; screen summary glob bug fixed with no duplicated computation. Strict full legacy CE gate still fails by +2.248249187e-5. Reject E2, stop before full school guard; no new legacy top1, autonomous generation untested, no DEV/EXAM. Next E3: compute actual weighted replay CE gradient over all 1232 legacy targets, not a biased top20 sample; accumulate one bounded batch at a time from native post-L6 boundaries, verify selected native parity, save gradient sums and exact counts/checksums per batch. Preserve original F55 reference, all historical reserves, school/focus/semantic constraints, exact physical rounding. E2 may be diagnostic seed only. Test complete legacy CE first, no relaxed acceptance threshold.",
+  "candidate_accepted": false,
+  "dev_scored": false,
+  "exam_accessed": false
+}
