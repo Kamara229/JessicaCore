@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "stage": "RISL-E3",
+  "status": "full_token_guard_pass_no_generation_gain",
+  "parent_sha": "efd4ab9c67d339fce5b7d1957dcecb0492dbeaf8b0d3049ac9ed9554662bdbdd",
+  "trial_sha": "fb5286431b017715997e640268d461cb4810757a5bea4cdd5eb1080458c4c759",
+  "guard_sha": "a3873079f4f10414ffba1e894c1dd3da4a7d62103b11729f6122e2fbbcd1bdca",
+  "native_sha": "349aeb1bd77c9f545c0464b249ec5f5e5073299607b4d19eef7595f1966039df",
+  "plan_sha": "1e5e9dcacf3c7eba0b8ff86ffa1b42c04472ac59fbb23d361f3258ef7e7a8627",
+  "source_sha": "8de264c83f07b4ad3cabed77b2fc0c1514b0f1a5a7cef2212220887d539c8c89",
+  "selection": {
+    "source": "frozen TRAIN fixture",
+    "pairs": [
+      20,
+      22,
+      24,
+      26,
+      52,
+      84,
+      116,
+      148,
+      180,
+      212,
+      244,
+      276
+    ],
+    "prompts": 24,
+    "optimization_pairs": 4,
+    "other_train_pairs": 8,
+    "max_new_tokens": 24
+  },
+  "identical_token_paths": 48,
+  "identical_text_bytes": 48,
+  "paired_comparisons": 48,
+  "results_each_model": {
+    "sequential": {
+      "rows": 24,
+      "exact_tokens": 0,
+      "exact_text": 0,
+      "first_correct": 2,
+      "eos": 24,
+      "all_role_words_present": 0,
+      "any_repeated_bigram": 3,
+      "repeat_bigram_count": 13,
+      "mean_correct_prefix_tokens": 0.4166666666666667,
+      "tokens": 110,
+      "core_forwards": 110,
+      "subject_first_first_correct": 2,
+      "object_first_first_correct": 0
+    },
+    "parallel": {
+      "rows": 24,
+      "exact_tokens": 0,
+      "exact_text": 0,
+      "first_correct": 2,
+      "eos": 21,
+      "cap_hit": 3,
+      "all_role_words_present": 0,
+      "any_repeated_bigram": 13,
+      "repeat_bigram_count": 80,
+      "mean_correct_prefix_tokens": 0.2916666666666667,
+      "tokens": 255,
+      "core_forwards": 131,
+      "subject_first_first_correct": 2,
+      "object_first_first_correct": 0
+    }
+  },
+  "native_seconds": {
+    "F55": 44.40888741699746,
+    "E3": 44.27755298399825
+  },
+  "report_sha256": "ad17ecdc47e76fb66b416887afd13f62f8d34a51f5ff55ef92a907ff5f1b5ffa",
+  "observed_sfl_paths_sha256": "025dae9502e774835eb9e3591a5536cc588b10811c0bafe54b34abcd0d08f601",
+  "archive": {
+    "filename": "Calibri3_RISL_E3_generation.zip",
+    "file_id": "file_00000000a430820a97d798d09f87e5ef",
+    "bytes": 42955,
+    "sha256": "79f91ec6e0f012e5b9a8bc9f6556d4272e73226ac252d30566519c08a1c17d2d",
+    "manifest_files": 43,
+    "storage": "conversation_attachment_not_github_binary"
+  },
+  "notes": "Actual native greedy text generation of original F55 and exact E3 in sequential and original 2-slot parallel modes. Each native prefix matched frozen TRAIN fixture exactly, no forced tokens or EOS restrictions, cap24 diagnostic (all gold paths fit). Every generated token path and decoded byte string identical F55/E3. Neither completes a correct sentence on 24 prompts in either mode, role lexical hits are not a semantic verifier. Full E3 token guard remains valid; E3 is a guard-passed research seed only, no promotion. CPU/RSS paired concurrent timings are not controlled performance attestation. One tool deadline during batch5, reran only uncommitted last batch. All62 original hashes checked, archive43 checksums readback verified. SFL_OBSERVED_PATHS.json contains48 actual E3 generation paths, exact reference and first divergence; labels review_required, not automatic negatives. Next review wrong paths for invalidity, deduplicate sequential/parallel examples and shared causal divergences, implement actual sequence feedback loss on true generated prefixes, compare gold and wrong continuations without forcing gold after wrong prefix. Start with sequential first-divergence contrast and positive NLL, preserve exact F55 protection and full CE via accumulated replay gradient (recompute at E3 when needed), use original compact FP16 coordinate constraints; then test real native free generation on fixed same TRAIN diagnostic and fresh full guards before any promotion. No DEV/EXAM, no training update in this run, no architecture or production changes.",
+  "full_guard_pass": true,
+  "candidate_accepted": false,
+  "training_performed": false,
+  "dev_scored": false,
+  "exam_accessed": false
+}
