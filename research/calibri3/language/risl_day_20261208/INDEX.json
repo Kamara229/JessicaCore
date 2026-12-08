@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "stage": "RISL-E1",
+  "status": "partial_guard_not_accepted",
+  "parent_sha": "efd4ab9c67d339fce5b7d1957dcecb0492dbeaf8b0d3049ac9ed9554662bdbdd",
+  "trial_sha": "7adbb3b0d742f72019e6af51d72e68aadf333e40a41acb4fdc451439aefae892",
+  "patch": "RISL_E1_PATCH.json",
+  "patch_sha256": "e76fa62a334b705c6c365a627283910969c8e259887dd1376a08bdc65c3fa75c",
+  "order_sha": "83f70e6b34733e193109a0ed84ecd6df373d5fb94a36a9d802de69a15d61693a",
+  "batch_size": 24,
+  "completed_batches": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "next_batch": 10,
+  "prefixes": 240,
+  "targets": 398,
+  "protected": 314,
+  "total_protected": 2240,
+  "lost": 0,
+  "reserve_fail": 0,
+  "native_seconds": 177.34228921300087,
+  "groups": {
+    "legacy": {
+      "targets": 180,
+      "protected": 150,
+      "parent_correct": 150,
+      "trial_correct": 150,
+      "parent_ce": 0.5917066978090981,
+      "trial_ce": 0.591512903486232,
+      "min_slack": 0.0010685729980468746
+    },
+    "school": {
+      "targets": 218,
+      "protected": 164,
+      "parent_correct": 164,
+      "trial_correct": 164,
+      "parent_ce": 2.806237426968815,
+      "trial_ce": 2.805896381597593,
+      "min_slack": 0.001003265380859375
+    }
+  },
+  "archive": {
+    "filename": "Calibri3_RISL_E1_guard_010.zip",
+    "file_id": "file_000000007800820aa9238b50030be5e3",
+    "bytes": 36611,
+    "sha256": "f1a7ad5ddadf49e163fe06ec4fbd513631fec631d597bd19810dab7440679ab6",
+    "storage": "conversation_attachment_not_github_binary",
+    "contains": "exact per-target JSON for batches 0–9, order, summary, full_e1.py and physical patch, per-file SHA256 manifest"
+  },
+  "all_original_files_verified": 62,
+  "candidate_accepted": false,
+  "dev_scored": false,
+  "exam_accessed": false
+}
