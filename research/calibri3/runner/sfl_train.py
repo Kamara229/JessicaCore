@@ -181,11 +181,13 @@ def project(o,school_dir,replay):
  save(o/"GRADIENT_REPORT.json",dict(sfl=srep,semantic_seed=sem0,legacy_anchors=ai,school_anchors=bi,anchor_constraints=len(slack),seed_ce=ce_seed,parent_ce=ce_parent,seconds=time.perf_counter()-start))
  for budget in [256,768]:
   mat1=vstack([mat,csr_matrix(np.ones((1,n)))]).tocsr();ub=np.r_[upper,budget]
-  r=milp(C[3]*1e5,integrality=np.ones(n),bounds=Bounds(0,1),constraints=LinearConstraint(mat1,-np.inf,ub),options={"time_limit":60,"mip_rel_gap":.03})
+  from sfl_milp import solve
+  x,history=solve(C[3]*1e5,mat1,ub)
   dest=o/f"trial_{budget}";dest.mkdir(exist_ok=True)
-  if r.x is None:
-   save(dest/"PROPOSAL.json",dict(status="no_feasible_solution",budget=budget,message=r.message));continue
-  x=np.rint(r.x).astype(int);assert np.max(mat1@x-ub)<1e-8;sel=np.flatnonzero(x)
+  save(dest/"SOLVER.json",dict(budget=budget,attempts=history))
+  if x is None:
+   save(dest/"PROPOSAL.json",dict(status="no_strict_feasible_solution",budget=budget,candidate_accepted=False));continue
+  assert np.max(mat1@x-ub)<1e-8 and np.all(mat1@x<=ub);sel=np.flatnonzero(x)
   if not len(sel) or float(C[3]@x)>=0:
    save(dest/"PROPOSAL.json",dict(status="no_sfl_descent",budget=budget,predicted=float(C[3]@x)));continue
   buf=bytearray(seed)
@@ -197,7 +199,7 @@ def project(o,school_dir,replay):
   delta=np.bitwise_xor(np.frombuffer(raw,"u1")[mask],np.frombuffer(buf,"u1")[mask]);trial=sha(buf)
   patch=dict(schema="F55_L8_FP16_XOR_ZLIB_V1",parent_sha=P,seed_sha=E,trial_sha=trial,mids=list(net.mids),bank_bytes=len(buf),xor_zlib_b64=base64.b64encode(zlib.compress(delta.tobytes())).decode())
   rec=bytearray(raw);np.frombuffer(rec,"u1")[mask]^=np.frombuffer(zlib.decompress(base64.b64decode(patch["xor_zlib_b64"])),"u1");assert bytes(rec)==bytes(buf)
-  save(dest/"PATCH.json",patch);save(dest/"PROPOSAL.json",dict(status="candidate_exported",trial_sha=trial,budget=budget,moves=len(sel),predicted_deltas=(C@x).tolist(),predicted_min_anchor_slack=float((slack+Q@x).min()),bpp=.6560232709535514,candidate_accepted=False,solver=r.message))
+  save(dest/"PATCH.json",patch);save(dest/"PROPOSAL.json",dict(status="candidate_exported",trial_sha=trial,budget=budget,moves=len(sel),predicted_deltas=(C@x).tolist(),predicted_min_anchor_slack=float((slack+Q@x).min()),bpp=.6560232709535514,candidate_accepted=False,solver=history[-1]['message']))
   print("PROPOSAL",budget,(dest/"PROPOSAL.json").read_text(),flush=True)
  assert_inputs()
 if __name__=="__main__":
