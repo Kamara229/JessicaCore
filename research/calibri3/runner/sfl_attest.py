@@ -56,7 +56,8 @@ def guard(proposals,out,k,first,last):
   save(dest/"PROGRESS.json",dict(status=status,parent_sha=P,trial_sha=tsha,full=full,prefixes=len(prefix),targets=len(rows),protected=int(a[:,6].sum()),lost=lost,reserve_fail=fail,parent_ce=pc,frozen_parent_ce=fc,trial_ce=tc,correct_parent=int((a[:,3]>0).sum()),correct_trial=int((a[:,5]>0).sum()),native_seconds=sum(v["native_seconds"] for v in existing.values()),candidate_accepted=False))
   print("GUARD_SUMMARY",d.name,name,(dest/"PROGRESS.json").read_text(),flush=True)
   assert_inputs()
-def generation(proposals,guards,out):
+def generation(proposals,guards,out,first=0,last=6):
+ assert 0<=first<last<=6
  out.mkdir(parents=True,exist_ok=True);b=zlib.decompress((R/"TOKENIZER").read_bytes()[12:]);v,n=struct.unpack_from("<II",b);assert v==53248
  D={i:bytes([j]) for j,i in enumerate(struct.unpack_from("<256H",b,8)) if i!=65535};D.update({i:s.encode() for i,s in enumerate(["<|endoftext|>","<|im_start|>","<|im_end|>","<repo_name>","<reponame>","<file_sep>","<filename>","<gh_stars>","<issue_start>","<issue_comment>","<issue_closed>","<jupyter_start>","<jupyter_text>","<jupyter_code>","<jupyter_output>","<jupyter_script>","<empty_output>"])})
  for i,(a,c) in enumerate(struct.iter_unpack("<HH",b[520:])):D[i+252]=D[a]+D[c]
@@ -78,10 +79,16 @@ def generation(proposals,guards,out):
  if len(banks)==2:
   save(out/"REPORT.json",dict(status="no_dual_guard_pass",candidate_accepted=False));return
  for label,(bank,sha0) in banks.items():
-  for batch in range(6):
+  for batch in range(first,last):
    dest=out/f"{label}_{batch:02d}.json"
    if dest.exists():
-    assert json.loads(dest.read_text())["bank_sha"]==sha0;continue
+    cached=json.loads(dest.read_text());assert cached["bank_sha"]==sha0
+    expected=[(r[0],"parallel" if k else "sequential") for k in (0,1) for r in plan[batch*4:(batch+1)*4]]
+    assert [(r["index"],r["mode"]) for r in cached["rows"]]==expected
+    for r in cached["rows"]:
+     assert 1<=len(r["tokens"])<=24 and 2 not in r["tokens"][:-1] and r["eos"]==(r["tokens"][-1]==2)
+     assert r["text"]==decode(r["tokens"],True).decode("utf8","replace")
+    continue
    rows=plan[batch*4:(batch+1)*4];tasks=[(r,k) for k in (0,1) for r in rows];payload=struct.pack("<I",len(tasks))
    for (i,p,g,prompt),k in tasks:
     q=prompt.encode("utf8");payload+=struct.pack("<III",len(q),24,k)+q
@@ -105,7 +112,10 @@ def generation(proposals,guards,out):
     pairs=list(zip(ids,ids[1:]))
     results.append(dict(index=i,mode="parallel" if k else "sequential",text=text.decode("utf8","replace"),tokens=ids,reference=decode(g,True).decode("utf8"),exact_tokens=ids==g,exact_text=text.decode("utf8","replace").strip()==decode(g,True).decode("utf8").strip(),first_correct=ids[0]==g[0],eos=ids[-1]==2,lcp=lcp,repeated_bigrams=len(pairs)-len(set(pairs))))
    assert off==len(data);save(dest,dict(bank_sha=sha0,seconds=time.perf_counter()-start,rows=results))
-  print("GEN_COMPLETE",label,flush=True)
+  print("GEN_CHUNK_COMPLETE",label,first,last,flush=True)
+ if any(not (out/f"{label}_{i:02d}.json").exists() for label in banks for i in range(6)):
+  save(out/"REPORT.json",dict(status="partial",candidate_accepted=False,train_only=True))
+  assert_inputs();return
  summary={};paths={}
  for label,(_,sha0) in banks.items():
   rows=[r for i in range(6) for r in json.loads((out/f"{label}_{i:02d}.json").read_text())["rows"]];assert len(rows)==48
@@ -115,5 +125,8 @@ def generation(proposals,guards,out):
  assert_inputs()
 if __name__=="__main__":
  p=argparse.ArgumentParser();p.add_argument("phase",choices=["guard","generate"]);p.add_argument("--proposals",type=Path,required=True);p.add_argument("--guards",type=Path,required=True);p.add_argument("--out",type=Path);p.add_argument("--group",type=int,default=0);p.add_argument("--first",type=int,default=0);p.add_argument("--last",type=int,default=54);a=p.parse_args()
- if a.phase=="guard":guard(a.proposals,a.guards,a.group,a.first,a.last)
- else:generation(a.proposals,a.guards,a.out)
+ try:
+  if a.phase=="guard":guard(a.proposals,a.guards,a.group,a.first,a.last)
+  else:generation(a.proposals,a.guards,a.out,a.first,min(a.last,6))
+ except subprocess.TimeoutExpired as e:
+  print("RETRYABLE_NATIVE_TIMEOUT",e.timeout,flush=True);sys.exit(75)

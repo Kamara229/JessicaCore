@@ -15,327 +15,238 @@ env:
   OPENBLAS_NUM_THREADS: '2'
   MKL_NUM_THREADS: '2'
 jobs:
-  request:
+  resume-attestation:
     if: github.ref == 'refs/heads/research/calibri3-language-baseline-20261129'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 118
     steps:
-      - uses: actions/checkout@v4
-      - name: Validate exact saved objectives and explicit bounded request
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python - <<'PY'
-          import json,os,subprocess
-          p=json.load(open('research/calibri3/runner/SFL_REPAIR_REQUEST.json'))
-          assert p['schema']==1 and p['phase']=='sfl01_repair' and p['seed_sha']=='fb5286431b017715997e640268d461cb4810757a5bea4cdd5eb1080458c4c759'
-          assert p['objectives_artifact_id']==16273550958 and p['objectives_sha256']=='6c208f1a4839e728623f24e9c531c06955027beeaab499a4fb03de13f38a434c'
-          assert p['allow_public_research_artifacts'] is True and not p['allow_promotion']
-          d=json.loads(subprocess.check_output(['gh','api','/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/artifacts/16273550958']))
-          assert not d['expired'] and d['digest']=='sha256:'+p['objectives_sha256']
-          assert d['workflow_run']['head_branch']=='research/calibri3-language-baseline-20261129'
-          PY
-  project:
-    needs: request
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
+      - name: Establish bounded deadline with checkpoint reserve
+        run: echo "SFL_DEADLINE=$(($(date +%s) + 108*60))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Recovery preflight and syntax checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        timeout-minutes: 12
+        run: |
+          python -m py_compile research/calibri3/runner/{sfl_attest,sfl_recover}.py
+          bash -n research/calibri3/runner/sfl_bounded.sh
+          python research/calibri3/runner/sfl_recover.py restore state
       - name: Pinned CPU dependencies
-        timeout-minutes: 10
+        timeout-minutes: 12
         run: |
           python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
           python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
           pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
       - name: Verify and restore immutable inputs
-        timeout-minutes: 8
+        timeout-minutes: 15
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
-          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,sfl_resume}.py "$RUNNER_TEMP/calibri/"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp}.py "$RUNNER_TEMP/calibri/"
           python -m py_compile "$RUNNER_TEMP/calibri/"{sfl_train,sfl_attest}.py
-      - name: Download exact saved SFL objectives, no gradient recomputation
-        timeout-minutes: 4
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/16273550958/zip" > objectives.zip
-          echo '6c208f1a4839e728623f24e9c531c06955027beeaab499a4fb03de13f38a434c  objectives.zip' | sha256sum -c -
-      - name: Reproduce numerical defect and form strictly feasible physical candidates
-        timeout-minutes: 8
-        run: python -u "$RUNNER_TEMP/calibri/sfl_resume.py" --objectives "$GITHUB_WORKSPACE/objectives.zip" --out "$GITHUB_WORKSPACE/proposals"
-      - name: Persist calibri-sfl-proposals
+      - name: Revalidate all saved legacy batches
+        id: stage1
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh guard --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --group 0 --first 0 --last 18
+      - name: Persist atomic checkpoint 1
+        if: always() && steps.stage1.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-1
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School guard batches 0 through 5
+        id: stage2
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh guard --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --group 1 --first 0 --last 6
+      - name: Persist atomic checkpoint 2
+        if: always() && steps.stage2.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-2
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School guard batches 6 through 11
+        id: stage3
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh guard --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --group 1 --first 6 --last 12
+      - name: Persist atomic checkpoint 3
+        if: always() && steps.stage3.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-3
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School guard batches 12 through 17
+        id: stage4
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh guard --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --group 1 --first 12 --last 18
+      - name: Persist atomic checkpoint 4
+        if: always() && steps.stage4.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-4
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School guard batches 18 through 23
+        id: stage5
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh guard --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --group 1 --first 18 --last 24
+      - name: Persist atomic checkpoint 5
+        if: always() && steps.stage5.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-5
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School guard batches 24 through 29
+        id: stage6
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh guard --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --group 1 --first 24 --last 30
+      - name: Persist atomic checkpoint 6
+        if: always() && steps.stage6.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-6
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School guard batches 30 through 35
+        id: stage7
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh guard --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --group 1 --first 30 --last 36
+      - name: Persist atomic checkpoint 7
+        if: always() && steps.stage7.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-7
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School guard batches 36 through 41
+        id: stage8
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh guard --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --group 1 --first 36 --last 42
+      - name: Persist atomic checkpoint 8
+        if: always() && steps.stage8.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-8
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School guard batches 42 through 47
+        id: stage9
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh guard --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --group 1 --first 42 --last 48
+      - name: Persist atomic checkpoint 9
+        if: always() && steps.stage9.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-9
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School guard batches 48 through 53
+        id: stage10
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh guard --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --group 1 --first 48 --last 54
+      - name: Persist atomic checkpoint 10
+        if: always() && steps.stage10.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-10
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Native generation batch 0
+        id: stage11
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh generate --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --out "$GITHUB_WORKSPACE/state/generation" --first 0 --last 1
+      - name: Persist atomic checkpoint 11
+        if: always() && steps.stage11.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-11
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Native generation batch 1
+        id: stage12
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh generate --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --out "$GITHUB_WORKSPACE/state/generation" --first 1 --last 2
+      - name: Persist atomic checkpoint 12
+        if: always() && steps.stage12.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-12
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Native generation batch 2
+        id: stage13
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh generate --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --out "$GITHUB_WORKSPACE/state/generation" --first 2 --last 3
+      - name: Persist atomic checkpoint 13
+        if: always() && steps.stage13.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-13
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Native generation batch 3
+        id: stage14
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh generate --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --out "$GITHUB_WORKSPACE/state/generation" --first 3 --last 4
+      - name: Persist atomic checkpoint 14
+        if: always() && steps.stage14.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-14
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Native generation batch 4
+        id: stage15
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh generate --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --out "$GITHUB_WORKSPACE/state/generation" --first 4 --last 5
+      - name: Persist atomic checkpoint 15
+        if: always() && steps.stage15.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-15
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Native generation batch 5
+        id: stage16
+        timeout-minutes: 26
+        run: bash research/calibri3/runner/sfl_bounded.sh generate --proposals "$GITHUB_WORKSPACE/state/proposals" --guards "$GITHUB_WORKSPACE/state/guards" --out "$GITHUB_WORKSPACE/state/generation" --first 5 --last 6
+      - name: Persist atomic checkpoint 16
+        if: always() && steps.stage16.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfl-resume-${{ github.run_attempt }}-16
+          path: state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Verify terminal scientific report without promotion
+        run: python research/calibri3/runner/sfl_recover.py terminal state
+      - name: Persist final state even on error
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: calibri-sfl-proposals
-          path: proposals/
-          retention-days: 30
-          if-no-files-found: warn
-  legacy-guard:
-    needs: project
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Pinned CPU dependencies
-        timeout-minutes: 10
-        run: |
-          python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
-          python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
-          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
-      - name: Verify and restore immutable inputs
-        timeout-minutes: 8
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
-          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp}.py "$RUNNER_TEMP/calibri/"
-          python -m py_compile "$RUNNER_TEMP/calibri/"{sfl_train,sfl_attest}.py
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri-sfl-proposals
-          path: proposals
-      - name: Legacy native guard chunk 1
-        id: guard1
-        timeout-minutes: 10
-        run: |
-          for attempt in 1 2; do
-            if python -u "$RUNNER_TEMP/calibri/sfl_attest.py" guard --proposals "$GITHUB_WORKSPACE/proposals" --guards "$GITHUB_WORKSPACE/guards" --group 0 --first 0 --last 6; then exit 0; fi
-            echo "Chunk attempt $attempt failed; retry only missing committed batches"
-            sleep 3
-          done
-          exit 1
-      - name: Persist calibri-sfl-legacy-guard-1
-        if: always() && steps.guard1.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
-        with:
-          name: calibri-sfl-legacy-guard-1
-          path: guards/
-          retention-days: 30
-          if-no-files-found: warn
-      - name: Legacy native guard chunk 2
-        id: guard2
-        timeout-minutes: 10
-        run: |
-          for attempt in 1 2; do
-            if python -u "$RUNNER_TEMP/calibri/sfl_attest.py" guard --proposals "$GITHUB_WORKSPACE/proposals" --guards "$GITHUB_WORKSPACE/guards" --group 0 --first 6 --last 12; then exit 0; fi
-            echo "Chunk attempt $attempt failed; retry only missing committed batches"
-            sleep 3
-          done
-          exit 1
-      - name: Persist calibri-sfl-legacy-guard-2
-        if: always() && steps.guard2.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
-        with:
-          name: calibri-sfl-legacy-guard-2
-          path: guards/
-          retention-days: 30
-          if-no-files-found: warn
-      - name: Legacy native guard chunk 3
-        id: guard3
-        timeout-minutes: 10
-        run: |
-          for attempt in 1 2; do
-            if python -u "$RUNNER_TEMP/calibri/sfl_attest.py" guard --proposals "$GITHUB_WORKSPACE/proposals" --guards "$GITHUB_WORKSPACE/guards" --group 0 --first 12 --last 18; then exit 0; fi
-            echo "Chunk attempt $attempt failed; retry only missing committed batches"
-            sleep 3
-          done
-          exit 1
-      - name: Persist calibri-sfl-legacy-guard-3
-        if: always() && steps.guard3.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
-        with:
-          name: calibri-sfl-legacy-guard-3
-          path: guards/
-          retention-days: 30
-          if-no-files-found: warn
-  school-guard:
-    needs: legacy-guard
-    runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Pinned CPU dependencies
-        timeout-minutes: 10
-        run: |
-          python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
-          python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
-          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
-      - name: Verify and restore immutable inputs
-        timeout-minutes: 8
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
-          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp}.py "$RUNNER_TEMP/calibri/"
-          python -m py_compile "$RUNNER_TEMP/calibri/"{sfl_train,sfl_attest}.py
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri-sfl-proposals
-          path: proposals
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri-sfl-legacy-guard-3
-          path: guards
-      - name: School native guard chunk 1
-        id: guard1
-        timeout-minutes: 8
-        run: |
-          for attempt in 1 2; do
-            if python -u "$RUNNER_TEMP/calibri/sfl_attest.py" guard --proposals "$GITHUB_WORKSPACE/proposals" --guards "$GITHUB_WORKSPACE/guards" --group 1 --first 0 --last 9; then exit 0; fi
-            echo "Chunk attempt $attempt failed; retry only missing committed batches"
-            sleep 3
-          done
-          exit 1
-      - name: Persist calibri-sfl-school-guard-1
-        if: always() && steps.guard1.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
-        with:
-          name: calibri-sfl-school-guard-1
-          path: guards/
-          retention-days: 30
-          if-no-files-found: warn
-      - name: School native guard chunk 2
-        id: guard2
-        timeout-minutes: 8
-        run: |
-          for attempt in 1 2; do
-            if python -u "$RUNNER_TEMP/calibri/sfl_attest.py" guard --proposals "$GITHUB_WORKSPACE/proposals" --guards "$GITHUB_WORKSPACE/guards" --group 1 --first 9 --last 18; then exit 0; fi
-            echo "Chunk attempt $attempt failed; retry only missing committed batches"
-            sleep 3
-          done
-          exit 1
-      - name: Persist calibri-sfl-school-guard-2
-        if: always() && steps.guard2.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
-        with:
-          name: calibri-sfl-school-guard-2
-          path: guards/
-          retention-days: 30
-          if-no-files-found: warn
-      - name: School native guard chunk 3
-        id: guard3
-        timeout-minutes: 8
-        run: |
-          for attempt in 1 2; do
-            if python -u "$RUNNER_TEMP/calibri/sfl_attest.py" guard --proposals "$GITHUB_WORKSPACE/proposals" --guards "$GITHUB_WORKSPACE/guards" --group 1 --first 18 --last 27; then exit 0; fi
-            echo "Chunk attempt $attempt failed; retry only missing committed batches"
-            sleep 3
-          done
-          exit 1
-      - name: Persist calibri-sfl-school-guard-3
-        if: always() && steps.guard3.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
-        with:
-          name: calibri-sfl-school-guard-3
-          path: guards/
-          retention-days: 30
-          if-no-files-found: warn
-      - name: School native guard chunk 4
-        id: guard4
-        timeout-minutes: 8
-        run: |
-          for attempt in 1 2; do
-            if python -u "$RUNNER_TEMP/calibri/sfl_attest.py" guard --proposals "$GITHUB_WORKSPACE/proposals" --guards "$GITHUB_WORKSPACE/guards" --group 1 --first 27 --last 36; then exit 0; fi
-            echo "Chunk attempt $attempt failed; retry only missing committed batches"
-            sleep 3
-          done
-          exit 1
-      - name: Persist calibri-sfl-school-guard-4
-        if: always() && steps.guard4.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
-        with:
-          name: calibri-sfl-school-guard-4
-          path: guards/
-          retention-days: 30
-          if-no-files-found: warn
-      - name: School native guard chunk 5
-        id: guard5
-        timeout-minutes: 8
-        run: |
-          for attempt in 1 2; do
-            if python -u "$RUNNER_TEMP/calibri/sfl_attest.py" guard --proposals "$GITHUB_WORKSPACE/proposals" --guards "$GITHUB_WORKSPACE/guards" --group 1 --first 36 --last 45; then exit 0; fi
-            echo "Chunk attempt $attempt failed; retry only missing committed batches"
-            sleep 3
-          done
-          exit 1
-      - name: Persist calibri-sfl-school-guard-5
-        if: always() && steps.guard5.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
-        with:
-          name: calibri-sfl-school-guard-5
-          path: guards/
-          retention-days: 30
-          if-no-files-found: warn
-      - name: School native guard chunk 6
-        id: guard6
-        timeout-minutes: 8
-        run: |
-          for attempt in 1 2; do
-            if python -u "$RUNNER_TEMP/calibri/sfl_attest.py" guard --proposals "$GITHUB_WORKSPACE/proposals" --guards "$GITHUB_WORKSPACE/guards" --group 1 --first 45 --last 54; then exit 0; fi
-            echo "Chunk attempt $attempt failed; retry only missing committed batches"
-            sleep 3
-          done
-          exit 1
-      - name: Persist calibri-sfl-school-guard-6
-        if: always() && steps.guard6.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
-        with:
-          name: calibri-sfl-school-guard-6
-          path: guards/
-          retention-days: 30
-          if-no-files-found: warn
-  generation:
-    needs: school-guard
-    runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Pinned CPU dependencies
-        timeout-minutes: 10
-        run: |
-          python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
-          python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
-          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
-      - name: Verify and restore immutable inputs
-        timeout-minutes: 8
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
-          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp}.py "$RUNNER_TEMP/calibri/"
-          python -m py_compile "$RUNNER_TEMP/calibri/"{sfl_train,sfl_attest}.py
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri-sfl-proposals
-          path: proposals
-      - uses: actions/download-artifact@v4
-        with:
-          name: calibri-sfl-school-guard-6
-          path: guards
-      - name: Native generation only after both full guard passes
-        timeout-minutes: 10
-        run: python -u "$RUNNER_TEMP/calibri/sfl_attest.py" generate --proposals "$GITHUB_WORKSPACE/proposals" --guards "$GITHUB_WORKSPACE/guards" --out "$GITHUB_WORKSPACE/generation"
-      - name: Persist calibri-sfl-generation
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: calibri-sfl-generation
-          path: generation/
-          retention-days: 30
+          name: sfl-resume-${{ github.run_attempt }}-99
+          path: state/
+          retention-days: 90
           if-no-files-found: warn
