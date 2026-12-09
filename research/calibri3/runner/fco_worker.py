@@ -191,17 +191,33 @@ def gqm(first,last):
  gqm_native.main(first,last,out)
 def final_report():
  p=O/"gqm/REPORT.json";r=json.loads(p.read_text()) if p.exists() else dict(status="not_started",results={})
- save(O/"FINAL_REPORT.json",dict(status=r["status"],gqm=r,guard=json.loads((O/"GUARD_REPORT.json").read_text()),candidate_accepted=False,train_only=True,notes="Physical pilots are constrained L8 studies, not full-model NFM attribution. No semantic/grammar labels or held-out claims."))
+ records={}
+ for p in (O/"gqm").glob("batch_*.json"):
+  b=json.loads(p.read_text());label=b["model"];d=records.setdefault(label,{})
+  for v in b["rows"]:
+   key=(v["index"],v["mode"]);assert key not in d;d[key]=v
+ paired={}
+ for label,vs in records.items():
+  if label=="E3":continue
+  base=records.get("E3",{});paired[label]={}
+  for mode in ("sequential","parallel"):
+   pairs=[(base[k],v) for k,v in vs.items() if k in base and k[1]==mode]
+   if not pairs:continue
+   paired[label][mode]=dict(n=len(pairs),changed_paths=sum(a["tokens"]!=b["tokens"] for a,b in pairs),gained_exact=sum(not a["exact_tokens"] and b["exact_tokens"] for a,b in pairs),lost_exact=sum(a["exact_tokens"] and not b["exact_tokens"] for a,b in pairs),gained_first=sum(not a["first_correct"] and b["first_correct"] for a,b in pairs),lost_first=sum(a["first_correct"] and not b["first_correct"] for a,b in pairs),mean_margin_delta=float(np.mean([b["first_token_score"]["margin"]-a["first_token_score"]["margin"] for a,b in pairs])))
+ save(O/"FINAL_REPORT.json",dict(status=r["status"],gqm=r,paired_vs_E3=paired,guard=json.loads((O/"GUARD_REPORT.json").read_text()),candidate_accepted=False,train_only=True,notes="Physical pilots are constrained L8 studies, not full-model NFM attribution. No semantic/grammar labels or held-out claims."))
  save(O/"STAGE_4.json",dict(status=r["status"]))
 if __name__=="__main__":
  p=argparse.ArgumentParser();p.add_argument("phase");p.add_argument("--first",type=int,default=0);p.add_argument("--last",type=int,default=0);p.add_argument("--group",type=int,default=0);a=p.parse_args()
- if a.phase=="calibrate":calibration(a.first,a.last)
- elif a.phase=="calibration-report":calibration_report()
- elif a.phase=="propose":propose(a.first)
- elif a.phase=="screen":screen(a.first)
- elif a.phase=="proposal-report":proposal_report()
- elif a.phase=="guard":guard(O/"proposals",O/"guards",a.group,a.first,a.last)
- elif a.phase=="guard-report":guard_report()
- elif a.phase=="gqm":gqm(a.first,a.last)
- elif a.phase=="final-report":final_report()
- else:raise ValueError(a.phase)
+ try:
+  if a.phase=="calibrate":calibration(a.first,a.last)
+  elif a.phase=="calibration-report":calibration_report()
+  elif a.phase=="propose":propose(a.first)
+  elif a.phase=="screen":screen(a.first)
+  elif a.phase=="proposal-report":proposal_report()
+  elif a.phase=="guard":guard(O/"proposals",O/"guards",a.group,a.first,a.last)
+  elif a.phase=="guard-report":guard_report()
+  elif a.phase=="gqm":gqm(a.first,a.last)
+  elif a.phase=="final-report":final_report()
+  else:raise ValueError(a.phase)
+ except subprocess.TimeoutExpired as e:
+  print('FCO_RETRYABLE_NATIVE_TIMEOUT',e.timeout,flush=True);sys.exit(75)
