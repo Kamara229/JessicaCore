@@ -56,7 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
-          cp research/calibri3/runner/sfl_train.py research/calibri3/runner/sfl_attest.py "$RUNNER_TEMP/calibri/"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp}.py "$RUNNER_TEMP/calibri/"
           python -m py_compile "$RUNNER_TEMP/calibri/"{sfl_train,sfl_attest}.py
       - name: School gradient chunk 1
         id: school1
@@ -248,7 +248,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
-          cp research/calibri3/runner/sfl_train.py research/calibri3/runner/sfl_attest.py "$RUNNER_TEMP/calibri/"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp}.py "$RUNNER_TEMP/calibri/"
           python -m py_compile "$RUNNER_TEMP/calibri/"{sfl_train,sfl_attest}.py
       - uses: actions/download-artifact@v4
         with:
@@ -294,7 +294,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
-          cp research/calibri3/runner/sfl_train.py research/calibri3/runner/sfl_attest.py "$RUNNER_TEMP/calibri/"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp}.py "$RUNNER_TEMP/calibri/"
           python -m py_compile "$RUNNER_TEMP/calibri/"{sfl_train,sfl_attest}.py
       - uses: actions/download-artifact@v4
         with:
@@ -375,7 +375,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
-          cp research/calibri3/runner/sfl_train.py research/calibri3/runner/sfl_attest.py "$RUNNER_TEMP/calibri/"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp}.py "$RUNNER_TEMP/calibri/"
           python -m py_compile "$RUNNER_TEMP/calibri/"{sfl_train,sfl_attest}.py
       - uses: actions/download-artifact@v4
         with:
@@ -514,7 +514,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
-          cp research/calibri3/runner/sfl_train.py research/calibri3/runner/sfl_attest.py "$RUNNER_TEMP/calibri/"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp}.py "$RUNNER_TEMP/calibri/"
           python -m py_compile "$RUNNER_TEMP/calibri/"{sfl_train,sfl_attest}.py
       - uses: actions/download-artifact@v4
         with:
