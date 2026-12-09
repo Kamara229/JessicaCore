@@ -70,7 +70,14 @@ def restore(dest):
     options.append((int(m[1]),int(m[2]),a))
   if options:
    a=max(options,key=lambda x:x[:2])[2]
-   safe_extract(download(a["id"],a["digest"].removeprefix("sha256:"),run,os.environ["GITHUB_SHA"]),dest)
+   with __import__('tempfile').TemporaryDirectory() as td:
+    recovered=Path(td)
+    safe_extract(download(a["id"],a["digest"].removeprefix("sha256:"),run,os.environ["GITHUB_SHA"]),recovered)
+    for p in (dest/"proposals").rglob("*.json"):
+     assert (recovered/p.relative_to(dest)).read_bytes()==p.read_bytes(),"checkpoint proposals differ from pinned proposals"
+    for group in ("guards","generation"):
+     if (recovered/group).is_dir():
+      __import__('shutil').copytree(recovered/group,dest/group,dirs_exist_ok=True)
    print("RESTORED_ATTEMPT_CHECKPOINT",a["name"],a["id"],flush=True)
  r=json.loads((dest/"proposals/RESUME_REPORT.json").read_text())
  assert r["objectives_artifact"]==16273550958 and r["objectives_sha"]==OBJECTIVES and r["seed_sha"]==E and r["parent_sha"]==P
@@ -86,18 +93,23 @@ def restore(dest):
   for group in ("legacy","school"):
    assert (dest/"guards"/d.name/group).is_dir()
  (dest/"generation").mkdir(exist_ok=True)
-def terminal(dest):
+def guards_terminal(dest):
  for budget in (128,256,768):
   for group in ("legacy","school"):
    p=json.loads((dest/"guards"/f"trial_{budget}"/group/"PROGRESS.json").read_text())
    assert p["status"] in ("pass","rejected_reserve","rejected_ce","skipped_legacy_not_passed")
    assert p["candidate_accepted"] is False
    if p["status"]=="pass":assert p["full"] and p["lost"]==p["reserve_fail"]==0
+   if group=="legacy":assert p["status"]!="skipped_legacy_not_passed"
+ print("DUAL_GUARDS_TERMINAL",flush=True)
+def terminal(dest):
+ guards_terminal(dest)
  report=json.loads((dest/"generation/REPORT.json").read_text())
  assert report["status"] in ("completed","no_dual_guard_pass") and report["candidate_accepted"] is False
  print("ATTESTATION_TERMINAL",report["status"],flush=True)
 if __name__=="__main__":
  dest=Path(sys.argv[2])
  if sys.argv[1]=="restore":restore(dest)
+ elif sys.argv[1]=="guards-terminal":guards_terminal(dest)
  elif sys.argv[1]=="terminal":terminal(dest)
  else:raise ValueError(sys.argv[1])

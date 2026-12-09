@@ -27,6 +27,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Recovery preflight and syntax checks
+        id: restore
         env:
           GH_TOKEN: ${{ github.token }}
         timeout-minutes: 12
@@ -168,6 +169,8 @@ jobs:
           path: state/
           retention-days: 90
           if-no-files-found: error
+      - name: Require terminal dual-guard evidence before generation
+        run: python research/calibri3/runner/sfl_recover.py guards-terminal state
       - name: Native generation batch 0
         id: stage11
         timeout-minutes: 26
@@ -243,7 +246,7 @@ jobs:
       - name: Verify terminal scientific report without promotion
         run: python research/calibri3/runner/sfl_recover.py terminal state
       - name: Persist final state even on error
-        if: always()
+        if: always() && steps.restore.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: sfl-resume-${{ github.run_attempt }}-99
