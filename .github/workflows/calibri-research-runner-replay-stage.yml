@@ -24,7 +24,7 @@ jobs:
   compute:
     if: github.ref == 'refs/heads/research/calibri3-language-baseline-20261129'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 55
     env:
       OMP_NUM_THREADS: '2'
       OMP_DYNAMIC: 'FALSE'
@@ -78,63 +78,88 @@ jobs:
         run: test -s checkpoint/IDENTITY.json
       - name: Compute bounded replay chunk 1
         id: chunk1
-        timeout-minutes: 12
+        timeout-minutes: 7
         run: python "$RUNNER_TEMP/calibri/replay_worker.py" --checkpoint "$GITHUB_WORKSPACE/checkpoint" --limit 7
       - name: Persist chunk 1 even on failure
         if: always() && steps.chunk1.outcome != 'skipped'
         uses: actions/upload-artifact@v4
         with:
           name: calibri-replay-${{ inputs.stage }}-chunk-1
-          path: checkpoint/
-          if-no-files-found: warn
+          path: |
+            checkpoint/IDENTITY.json
+            checkpoint/PROGRESS.json
+            checkpoint/ACCUMULATED.npz
+            checkpoint/batch_*.json
+            checkpoint/batch_*.npz
+          if-no-files-found: error
           retention-days: 30
       - name: Compute bounded replay chunk 2
         id: chunk2
-        timeout-minutes: 12
+        timeout-minutes: 7
         run: python "$RUNNER_TEMP/calibri/replay_worker.py" --checkpoint "$GITHUB_WORKSPACE/checkpoint" --limit 7
       - name: Persist chunk 2 even on failure
         if: always() && steps.chunk2.outcome != 'skipped'
         uses: actions/upload-artifact@v4
         with:
           name: calibri-replay-${{ inputs.stage }}-chunk-2
-          path: checkpoint/
-          if-no-files-found: warn
+          path: |
+            checkpoint/IDENTITY.json
+            checkpoint/PROGRESS.json
+            checkpoint/ACCUMULATED.npz
+            checkpoint/batch_*.json
+            checkpoint/batch_*.npz
+          if-no-files-found: error
           retention-days: 30
       - name: Compute bounded replay chunk 3
         id: chunk3
-        timeout-minutes: 12
+        timeout-minutes: 7
         run: python "$RUNNER_TEMP/calibri/replay_worker.py" --checkpoint "$GITHUB_WORKSPACE/checkpoint" --limit 7
       - name: Persist chunk 3 even on failure
         if: always() && steps.chunk3.outcome != 'skipped'
         uses: actions/upload-artifact@v4
         with:
           name: calibri-replay-${{ inputs.stage }}-chunk-3
-          path: checkpoint/
-          if-no-files-found: warn
+          path: |
+            checkpoint/IDENTITY.json
+            checkpoint/PROGRESS.json
+            checkpoint/ACCUMULATED.npz
+            checkpoint/batch_*.json
+            checkpoint/batch_*.npz
+          if-no-files-found: error
           retention-days: 30
       - name: Compute bounded replay chunk 4
         id: chunk4
-        timeout-minutes: 12
+        timeout-minutes: 7
         run: python "$RUNNER_TEMP/calibri/replay_worker.py" --checkpoint "$GITHUB_WORKSPACE/checkpoint" --limit 7
       - name: Persist chunk 4 even on failure
         if: always() && steps.chunk4.outcome != 'skipped'
         uses: actions/upload-artifact@v4
         with:
           name: calibri-replay-${{ inputs.stage }}-chunk-4
-          path: checkpoint/
-          if-no-files-found: warn
+          path: |
+            checkpoint/IDENTITY.json
+            checkpoint/PROGRESS.json
+            checkpoint/ACCUMULATED.npz
+            checkpoint/batch_*.json
+            checkpoint/batch_*.npz
+          if-no-files-found: error
           retention-days: 30
       - name: Compute bounded replay chunk 5
         id: chunk5
-        timeout-minutes: 12
+        timeout-minutes: 7
         run: python "$RUNNER_TEMP/calibri/replay_worker.py" --checkpoint "$GITHUB_WORKSPACE/checkpoint" --limit 7
       - name: Persist chunk 5 even on failure
         if: always() && steps.chunk5.outcome != 'skipped'
         uses: actions/upload-artifact@v4
         with:
           name: calibri-replay-${{ inputs.stage }}-chunk-5
-          path: checkpoint/
-          if-no-files-found: warn
+          path: |
+            checkpoint/IDENTITY.json
+            checkpoint/PROGRESS.json
+            checkpoint/ACCUMULATED.npz
+            checkpoint/batch_*.json
+            checkpoint/batch_*.npz
+          if-no-files-found: error
           retention-days: 30
       - name: Verify completion if final stage
         if: inputs.stage == '2'
