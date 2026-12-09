@@ -1,0 +1,51 @@
+name: Calibri Research Runner full replay
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths: ['research/calibri3/runner/RUN_REQUEST.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri3-research-runner-exclusive
+  cancel-in-progress: false
+jobs:
+  request:
+    if: github.ref == 'refs/heads/research/calibri3-language-baseline-20261129'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      artifact_id: ${{ steps.validate.outputs.artifact_id }}
+      sha: ${{ steps.validate.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate explicit research request and artifact
+        id: validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json,re,os,subprocess
+          p=json.load(open('research/calibri3/runner/RUN_REQUEST.json'))
+          assert p['schema']==1 and p['phase']=='replay' and p['seed_sha']=='fb5286431b017715997e640268d461cb4810757a5bea4cdd5eb1080458c4c759'
+          assert p['allow_public_research_artifacts'] is True
+          a=str(p['artifact_id']); h=p['artifact_sha256']
+          assert re.fullmatch(r'[0-9]+',a) and re.fullmatch(r'[a-f0-9]{64}',h)
+          d=json.loads(subprocess.check_output(['gh','api','/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/artifacts/'+a]))
+          assert not d['expired'] and d['digest']=='sha256:'+h
+          assert d['workflow_run']['head_branch']=='research/calibri3-language-baseline-20261129'
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write('artifact_id='+a+'\nsha='+h+'\n')
+          PY
+  stage1:
+    needs: request
+    uses: ./.github/workflows/calibri-research-runner-replay-stage.yml
+    with:
+      stage: '1'
+      seed_artifact_id: ${{ needs.request.outputs.artifact_id }}
+      seed_sha: ${{ needs.request.outputs.sha }}
+  stage2:
+    needs: stage1
+    uses: ./.github/workflows/calibri-research-runner-replay-stage.yml
+    with:
+      stage: '2'
+      previous_name: calibri-replay-1-chunk-5
