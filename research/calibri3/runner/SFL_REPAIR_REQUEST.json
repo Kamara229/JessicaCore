@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "phase": "sfl01_repair",
+  "request_id": "SFL01-repair-two-hour-20261209",
+  "seed_sha": "fb5286431b017715997e640268d461cb4810757a5bea4cdd5eb1080458c4c759",
+  "objectives_artifact_id": 16273550958,
+  "objectives_sha256": "6c208f1a4839e728623f24e9c531c06955027beeaab499a4fb03de13f38a434c",
+  "allow_public_research_artifacts": true,
+  "allow_promotion": false,
+  "job_budget_minutes": 118,
+  "scope": "Existing public research TRAIN data and compact weight patches only. F55 and E3 immutable; no production, DEV/EXAM, Jessica, Calibri2.",
+  "plan": "Reuse exact saved objectives; reproduce original MILP violation; positive row scaling and extra conservative numerical cushion; bounded retries; test 128 fallback, 256 and 768 discrete move budgets; full fresh legacy and school guards against F55 before generation, preserve per-chunk evidence, stop on scientific failure or completion; no automatic promotion."
+}
