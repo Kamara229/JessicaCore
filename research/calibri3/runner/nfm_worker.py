@@ -1,4 +1,4 @@
-"""Sequential adaptive Calibri research: restart from verified AD1 -> AD2 evidence.
+"""NFM-FCO: restart from exact AD3 evidence.
 Fixed executable policy; no arbitrary code execution or production changes.
 """
 from gqm_native import *
@@ -107,7 +107,8 @@ def first_calibration(r,b):
  for (i,prefix,g,q,cap),(v,nz) in zip(rows,data):
   z=forward(net,prefix,v)[0];assert np.max(np.abs(z.detach().numpy()-nz))<.002 and np.array_equal(z.detach().numpy().argmax(-1),nz.argmax(-1))
   y=g[0];ce,ma=score(nz[0],y)
-  grad.append(net.vector_grad(calibration_loss(z,nz,g)));margins.append(ma)
+  report=read(S/"CAUSAL_REPORT.json");assert report is not None
+  grad.append(net.vector_grad(calibration_loss(z,nz,g,report["slot1_weight"])));margins.append(ma)
  q=np.stack(grad);assert q.shape==(len(rows),N) and np.isfinite(q).all()
  np_save(p,grad=q,margins=np.array(margins));save(j,dict(sha=digest(p),parent=r["parent"],indices=ix,objective="NFM-FCO-v1"))
 def first_objective(r):
@@ -180,7 +181,7 @@ def decision(st,r,ready):
  q=max(eligible,key=lambda v:(v["exact"],v["first"],-v["ce"][1],-v["ce"][0],v["median_first_margin"])) if eligible else None
  if q:
   accepted=not q["language_review_required"] and (q["exact"]>sum(x["exact_tokens"] for x in rows_at(parent_gen(r),r["parent"]).values()) or q["first"]>sum(x["first_correct"] for x in rows_at(parent_gen(r),r["parent"]).values()))
-  decision=dict(status="accepted_research_successor" if accepted else "selected_challenger_pending_language_review",parent=r["parent"],selected=q,previous_accepted=st.get("accepted"),production_promotion=False)
+  decision=dict(status="accepted_research_successor" if accepted else ("selected_challenger_pending_language_review" if q["language_review_required"] else "selected_challenger_no_confirmed_language_gain"),parent=r["parent"],selected=q,previous_accepted=st.get("accepted"),production_promotion=False)
   st["selected"]=q
   if accepted:st["accepted"]=q
  else:decision=dict(status="retain_parent_no_qualified_successor",parent=r["parent"],selected=None,previous_accepted=st.get("accepted"),production_promotion=False)

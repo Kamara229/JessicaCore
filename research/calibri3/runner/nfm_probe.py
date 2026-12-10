@@ -51,10 +51,13 @@ def probe_report(s):
  for k in ("0","1"):
   a=[r["slots"][k] for r in rows if k in r["slots"]]
   result[k]={n:dict(n=len(a),correct=sum(r[n]["correct"] for r in a),median_margin=float(np.median([r[n]["margin"] for r in a])),gained=sum(r[n]["correct"] and not r["full"]["correct"] for r in a),lost=sum(r["full"]["correct"] and not r[n]["correct"] for r in a),median_margin_delta=float(np.median([r[n]["margin"]-r["full"]["margin"] for r in a]))) for n in a[0]}
- save(s/"CAUSAL_REPORT.json",dict(slots=result,oracle=dict(n=len(oracle),exact=sum(r["exact"] for r in oracle),second_correct=sum(r["second_correct"] for r in oracle),eos=sum(r["raw_eos"] for r in oracle)),limits="Ablations are local causal effects at fixed hidden states, not proof of global component dysfunction. Forced first token is diagnostic only; not counted as free generation."))
-def calibration_loss(z,nz,g):
+ # When forcing token 1 still leaves a weak token 2, increase continuation/parallel-slot emphasis.
+ second=sum(r["second_correct"] for r in oracle)/len(oracle)
+ weight=.75 if second<.25 else .5
+ save(s/"CAUSAL_REPORT.json",dict(slots=result,slot1_weight=weight,weight_rule="0.75 if forced-first sequential next-token accuracy <25%, else 0.5; slot1 is parallel proxy, not identical task",oracle=dict(n=len(oracle),exact=sum(r["exact"] for r in oracle),second_correct=sum(r["second_correct"] for r in oracle),eos=sum(r["raw_eos"] for r in oracle)),limits="Ablations are local causal effects at fixed hidden states, not proof of global component dysfunction. Forced first token is diagnostic only; not counted as free generation."))
+def calibration_loss(z,nz,g,slot1_weight):
  loss=0.
  for k,y in enumerate(g[:2]):
   rivals=nz[k].copy();rivals[y]=-np.inf;r=int(rivals.argmax());gap=z[k,r]-z[k,y]
-  loss+=(1. if k==0 else .5)*(F.softplus(gap+1.)+.5*(z[k].logsumexp(0)-z[k,y]))
+  loss+=(1. if k==0 else slot1_weight)*(F.softplus(gap+1.)+.5*(z[k].logsumexp(0)-z[k,y]))
  return loss
