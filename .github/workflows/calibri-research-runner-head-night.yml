@@ -21,6 +21,8 @@ jobs:
     env:
       NIGHT_STAGE: '1'
     steps:
+      - name: Establish job start before setup
+        run: echo "NIGHT_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -34,12 +36,14 @@ jobs:
           python -m py_compile research/calibri3/runner/{head_night_restore,head_night_worker,head_direct_worker}.py
           python research/calibri3/runner/head_night_restore.py
       - name: Pinned CPU dependencies
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 12
         run: |
           python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
           python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
           pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
       - name: Verify native backend and exact physical inputs
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 12
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,6 +53,7 @@ jobs:
           python "$RUNNER_TEMP/calibri/head_night_worker.py" --selftest
       - name: Night stage 1 adaptive window 1
         id: w1
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -74,6 +79,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 2
         id: w2
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -99,6 +105,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 3
         id: w3
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -124,6 +131,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 4
         id: w4
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -149,6 +157,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 5
         id: w5
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -174,6 +183,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 6
         id: w6
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -199,6 +209,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 7
         id: w7
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -224,6 +235,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 8
         id: w8
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -249,6 +261,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 9
         id: w9
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -274,6 +287,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 10
         id: w10
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -299,6 +313,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 11
         id: w11
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -324,6 +339,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 12
         id: w12
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -349,6 +365,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 13
         id: w13
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -374,6 +391,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 14
         id: w14
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -399,6 +417,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 15
         id: w15
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -424,6 +443,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 16
         id: w16
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -449,6 +469,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 17
         id: w17
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -474,6 +495,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 18
         id: w18
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -499,6 +521,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 19
         id: w19
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -524,6 +547,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 20
         id: w20
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -549,6 +573,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 21
         id: w21
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -574,6 +599,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 22
         id: w22
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -599,6 +625,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 23
         id: w23
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -624,6 +651,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 24
         id: w24
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -649,6 +677,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 25
         id: w25
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -674,6 +703,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 26
         id: w26
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -699,6 +729,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 27
         id: w27
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -724,6 +755,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 28
         id: w28
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -749,6 +781,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 29
         id: w29
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -774,6 +807,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 30
         id: w30
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -799,6 +833,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 31
         id: w31
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -824,6 +859,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 32
         id: w32
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -849,6 +885,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 33
         id: w33
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -874,6 +911,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 34
         id: w34
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -899,6 +937,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 35
         id: w35
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -924,6 +963,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 36
         id: w36
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -949,6 +989,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 37
         id: w37
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -974,6 +1015,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 1 adaptive window 38
         id: w38
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1017,6 +1059,8 @@ jobs:
     env:
       NIGHT_STAGE: '2'
     steps:
+      - name: Establish job start before setup
+        run: echo "NIGHT_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -1030,12 +1074,14 @@ jobs:
           python -m py_compile research/calibri3/runner/{head_night_restore,head_night_worker,head_direct_worker}.py
           python research/calibri3/runner/head_night_restore.py
       - name: Pinned CPU dependencies
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 12
         run: |
           python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
           python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
           pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
       - name: Verify native backend and exact physical inputs
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 12
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1045,6 +1091,7 @@ jobs:
           python "$RUNNER_TEMP/calibri/head_night_worker.py" --selftest
       - name: Night stage 2 adaptive window 1
         id: w1
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1070,6 +1117,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 2
         id: w2
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1095,6 +1143,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 3
         id: w3
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1120,6 +1169,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 4
         id: w4
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1145,6 +1195,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 5
         id: w5
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1170,6 +1221,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 6
         id: w6
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1195,6 +1247,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 7
         id: w7
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1220,6 +1273,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 8
         id: w8
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1245,6 +1299,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 9
         id: w9
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1270,6 +1325,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 10
         id: w10
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1295,6 +1351,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 11
         id: w11
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1320,6 +1377,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 12
         id: w12
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1345,6 +1403,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 13
         id: w13
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1370,6 +1429,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 14
         id: w14
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1395,6 +1455,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 15
         id: w15
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1420,6 +1481,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 16
         id: w16
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1445,6 +1507,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 17
         id: w17
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1470,6 +1533,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 18
         id: w18
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1495,6 +1559,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 19
         id: w19
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1520,6 +1585,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 20
         id: w20
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1545,6 +1611,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 21
         id: w21
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1570,6 +1637,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 22
         id: w22
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1595,6 +1663,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 23
         id: w23
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1620,6 +1689,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 24
         id: w24
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1645,6 +1715,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 25
         id: w25
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1670,6 +1741,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 26
         id: w26
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1695,6 +1767,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 27
         id: w27
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1720,6 +1793,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 28
         id: w28
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1745,6 +1819,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 29
         id: w29
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1770,6 +1845,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 30
         id: w30
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1795,6 +1871,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 31
         id: w31
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1820,6 +1897,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 32
         id: w32
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1845,6 +1923,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 33
         id: w33
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1870,6 +1949,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 34
         id: w34
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1895,6 +1975,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 35
         id: w35
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1920,6 +2001,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 36
         id: w36
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1945,6 +2027,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 37
         id: w37
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
@@ -1970,6 +2053,7 @@ jobs:
           if-no-files-found: error
       - name: Night stage 2 adaptive window 38
         id: w38
+        if: steps.restore.outputs.work == 'true'
         timeout-minutes: 15
         run: |
           if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi

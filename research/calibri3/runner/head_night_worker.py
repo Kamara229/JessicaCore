@@ -7,8 +7,18 @@ from pathlib import Path
 import collections
 NIGHT=O/"night";NIGHT.mkdir(exist_ok=True)
 NI=read(O/"NIGHT_IDENTITY.json")
+# Exact native read batching is associative across independent prefixes. Subdivide only
+# a timed-out native call; never weaken parity, guard thresholds, or source verification.
+_native_read=h.native_read
+def resilient_read(bank,ps,head=None):
+ try:return _native_read(bank,ps,head)
+ except subprocess.TimeoutExpired:
+  if len(ps)<=1 or left()<180:raise
+  m=len(ps)//2;print("NIGHT_SUBDIVIDE_NATIVE_BATCH",len(ps),flush=True)
+  return resilient_read(bank,ps[:m],head)+resilient_read(bank,ps[m:],head)
+h.native_read=resilient_read
 def state():
- return read(NIGHT/"STATE.json",dict(epochs=0,events=[],interruptions=[],attempts={},selected=None,master=None,stop=None,source_parent=None,round=0))
+ return read(NIGHT/"STATE.json",dict(epochs=0,events=[],interruptions=[],attempts={},selected=None,master=None,stop=None,source_parent=None,round=0,quarantined={},ad5_unfinished=False))
 def persist(s):save(NIGHT/"STATE.json",s)
 def paired(out,other):
  def get(d):
@@ -51,6 +61,7 @@ def select(s,tag,bank):
  v=evidence(tag,bank);base=gen_summary(O/(tag+"_generation"))
  options=[q for q in v if q["native_guard_pass"] and q["generation"]["full"] and not any(q["paired"][k] for k in ("lost_exact","lost_first","lost_utf8","extra_special")) and (q["generation"]["first"]>base["first"] or q["generation"]["exact"]>base["exact"])]
  # Choose only a confirmed paired language gain; noncanonical changes remain provisional.
+ options=[q for q in options if q["proposal"]["sha"] not in s.get("quarantined",{})]
  if not options:return
  q=max(options,key=rank);old=s.get("selected")
  if old and old["proposal"]["sha"]==q["proposal"]["sha"]:return
@@ -112,7 +123,11 @@ def train(s,tag,bank):
  for offset in range(0,len(perm),96):
   if left()<150:return False
   ix=perm[offset:offset+96];iy=T.randint(len(a[0]),(96,),generator=rng);x=tuple(v[ix] for v in b);y=tuple(v[iy] for v in a)
-  cs,ms=ce_margin(x,d,z);cl,ml=ce_margin(y,d,z);w=x[8]*(1.+first_weight*x[11].float())
+  cs,ms=ce_margin(x,d,z);cl,ml=ce_margin(y,d,z)
+  # Strengthen difficult continuation and EOS positions in separate curriculum phases;
+  # use only correct existing TRAIN targets, never invent a label for an erroneous prefix.
+  difficult=(x[12]<0).float();continuation=(~x[11]).float();eos=(x[7]==UM[2]).float()
+  w=x[8]*(1.+first_weight*x[11].float()+(.75 if phase==1 else 0.)*difficult*continuation+(2. if phase==2 else 0.)*eos)
   def loss_guard(m,q):
    t=F.relu(q[10]+.005-m)*q[9].float();return t.mean()+t.square().mean()+t.max()
   loss=(cs*w).sum()/w.sum()+.4*(F.softplus(1-ms)*w).sum()/w.sum()+2.*(cl*y[8]).sum()/y[8].sum()+pressure*(loss_guard(ms,x)+loss_guard(ml,y))+20.*F.relu((cl*y[8]).sum()/y[8].sum()-(y[13]*y[8]).sum()/y[8].sum())+.001*((d-pd).square().mean()+(z-pz).square().mean())
@@ -143,8 +158,9 @@ def train(s,tag,bank):
  return True
 def next_task(s):
  if not (O/"PREPARED.json").exists():return ("prepare",)
- for b in range(71):
-  if not (O/"AD5_generation"/f"batch_{b:03d}.json").exists():return ("ad5",b)
+ if not s.get("ad5_unfinished"):
+  for b in range(71):
+   if not (O/"AD5_generation"/f"batch_{b:03d}.json").exists():return ("ad5",b)
  tag,bank=choose_bank()
  if s["source_parent"] is None:s["source_parent"]=tag;persist(s)
  assert s["source_parent"]==tag
@@ -156,10 +172,10 @@ def next_task(s):
  cand=[]
  for p in (O/"candidates").glob("*/PROPOSAL.json"):
   q=read(p)
-  if q["bank"]==tag:cand.append(q)
+  if q["bank"]==tag and q["sha"] not in s.get("quarantined",{}):cand.append(q)
  # Complete a promising candidate before making more. Rejected candidates only
  # receive small native screens. Do not spend the remaining budget screening dozens of failures.
- cand.sort(key=lambda q:(q["shadow_feasible"],q.get("night_epoch",False),q["rank"]),reverse=True)
+ cand.sort(key=lambda q:(q["shadow_feasible"],q["rank"]),reverse=True)
  feasible=[q for q in cand if q["shadow_feasible"]]
  # Prioritize the best shadow-feasible candidate that has not been resolved;
  # cap diagnostic challenger effort to one per four epochs.
@@ -179,6 +195,7 @@ def next_task(s):
 def report(s,terminal=False):
  h.report(terminal)
  r=read(O/"FINAL_REPORT.json");r.update(night=True,night_epochs=s["epochs"],rounds=s["round"],completed_operations=len(s["events"]),interruptions=s["interruptions"],night_selected=s["selected"],accepted_research=bool(s["selected"] and s["selected"]["research_status"]=="accepted_research_only"),deadline=NI["deadline"],remaining_global_seconds=max(0,int(NI["deadline"]-time.time())),stop_reason=s["stop"],work_seconds=sum(x["seconds"] for x in s["events"]),technical_limits="No external teacher or prompt rules; HEAD only; all language tests TRAIN; no guarantee of independent generalization.")
+ r["previous_generic_selection"]=r.get("selected");r["selected"]=s["selected"];r["quarantined"]=s.get("quarantined",{});r["ad5_unfinished"]=s.get("ad5_unfinished",False)
  save(O/"NIGHT_REPORT.json",r)
 def selftest():
  assert len(IDS)==189 and len(EXPANDED)==len(RAW)+7128
@@ -187,11 +204,17 @@ def selftest():
  print("NIGHT_PREFLIGHT_OK",flush=True)
 def run_slice(seconds):
  s=state();limit=min(DEADLINE,time.time()+seconds)
+ if s.get("stop")=="stage_boundary":s["stop"]=None;persist(s)
  while min(left(),limit-time.time())>160:
   t=next_task(s);key=json.dumps(t,separators=(",",":"))
   if t[0]=="train":key+=f':{s["epochs"]}'
   if s["attempts"].get(key,0)>=2:
-   s["stop"]="repeated_unit_timeout";persist(s);report(s);raise RuntimeError("repeated unit interruption; fail closed")
+   if t[0] in ("guard","generate"):
+    s.setdefault("quarantined",{})[t[2]]="repeated native timeout: incomplete attestation, never eligible"
+    s["interruptions"].append(dict(task=t,reason="quarantined_after_two_interruptions"));persist(s);continue
+   if t[0]=="ad5":
+    s["ad5_unfinished"]=True;s["interruptions"].append(dict(task=t,reason="AD5 incomplete; retain AD4"));persist(s);continue
+   s["stop"]="repeated_unit_timeout";persist(s);report(s);raise RuntimeError("essential unit interrupted twice; fail closed")
   s["attempts"][key]=s["attempts"].get(key,0)+1;persist(s)
   save(NIGHT/"PLAN.json",dict(task=t,epoch=s["epochs"],round=s["round"],remaining_seconds=int(left()),global_remaining=int(NI["deadline"]-time.time())))
   start=time.monotonic();done=True
@@ -217,5 +240,5 @@ if __name__=="__main__":
  elif a.final:
   s=state();tag,bank=choose_bank()
   if gen_summary(O/(tag+"_generation"))["full"]:select(s,tag,bank)
-  s["stop"]=s["stop"] or "stage_or_global_budget";persist(s);report(s,True)
+  s["stop"]=s["stop"] or ("global_budget" if time.time()+180>=NI["deadline"] else "stage_boundary");persist(s);report(s,True)
  else:run_slice(a.slice)

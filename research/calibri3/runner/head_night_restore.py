@@ -86,7 +86,8 @@ def main():
  else:raise RuntimeError("No verified durable checkpoint; fail closed")
  # Same previous state, only the execution deadline changes. Preserve source identity.
  i=read(out/"IDENTITY.json");i["deadline"]=soft;(out/"IDENTITY.json").write_text(json.dumps(i,sort_keys=True)+"\n")
- stage_deadline=min(soft,int(time.time())+215*60)
+ stage_deadline=min(soft,int(os.environ["NIGHT_JOB_STARTED"])+220*60)
  with open(os.environ["GITHUB_ENV"],"a") as f:f.write(f"DIRECT_DEADLINE={stage_deadline}\nNIGHT_HARD={hard}\nNIGHT_GLOBAL_SOFT={soft}\n")
  print("NIGHT_DEADLINES",start,soft,stage_deadline,flush=True)
+ with open(os.environ["GITHUB_OUTPUT"],"a") as f:f.write("work="+("true" if stage_deadline-int(time.time())>=360 else "false")+"\n")
 if __name__=="__main__":main()
