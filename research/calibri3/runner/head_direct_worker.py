@@ -137,10 +137,15 @@ def training(tag,bank,cycle,epochs):
  parent_ce=I["ad4_ce"] if tag=="AD4" else I["ad5_ce"]
  rng=T.Generator();history=read(out/"HISTORY.json",[])
  for ep in range(start,min(epochs,start+cycle)):
+  # Adapt constraint pressure to actual measured full-set violations, not fixed loss alone.
+  last=history[-1] if history else {}
+  violations=sum(last.get(k,{}).get("reserve_fail",0) for k in ("legacy","school"))
+  pressure=30.+min(300.,5.*violations)
+  old_mask=T.tensor([[v in set(old[0]) for v in IDS] for old in OLD],dtype=T.bool)
   if left()<180:break
   rng.manual_seed(20261210+ep);perm=T.randperm(len(school[0]),generator=rng)
   for offset in range(0,len(perm),96):
-   if left()<150:break
+   if left()<150:return
    ix=perm[offset:offset+96];iy=T.randint(len(legacy[0]),(96,),generator=rng)
    a=tuple(v[ix] for v in school);b=tuple(v[iy] for v in legacy)
    cs,ms=ce_margin(a,d,z);cl,ml=ce_margin(b,d,z)
@@ -148,14 +153,32 @@ def training(tag,bank,cycle,epochs):
    ws=a[8]*(1.+3.*a[11].float());ls=(cs*ws).sum()/ws.sum()+.35*(F.softplus(1-ms)*ws).sum()/ws.sum()
    def violation(m,x):
     v=F.relu(x[10]+.005-m)*x[9].float();return v.mean()+v.square().mean()+v.max()
-   loss=ls+2.*(cl*b[8]).sum()/b[8].sum()+30.*(violation(ms,a)+violation(ml,b))+20.*F.relu((cl*b[8]).sum()/b[8].sum()-(b[13]*b[8]).sum()/b[8].sum())
+   loss=ls+2.*(cl*b[8]).sum()/b[8].sum()+pressure*(violation(ms,a)+violation(ml,b))+20.*F.relu((cl*b[8]).sum()/b[8].sum()-(b[13]*b[8]).sum()/b[8].sum())
    loss+=.001*((d-D0).square().mean()+(z-Z0).square().mean())
-   opt.zero_grad();loss.backward();T.nn.utils.clip_grad_norm_([d,z],5.);opt.step()
+   opt.zero_grad();loss.backward()
+   # Two-epoch coverage warmup: only genuinely new output rows. No change to original head.
+   if ep<2:
+    d.grad.zero_();z.grad[old_mask]=0
+   T.nn.utils.clip_grad_norm_([d,z],5.);opt.step()
+  # Full constraint repair of the current physical candidate. Concentrate gradients
+  # on actually endangered protected rows, plus full weighted CE, without changing architecture.
+  if ep>=2:
+   for repair in range(3):
+    with T.no_grad():
+     lc,lm=ce_margin(legacy,d,z);sc,sm=ce_margin(school,d,z)
+     bad0=T.where(legacy[9] & (lm<legacy[10]+.005))[0]
+     bad1=T.where(school[9] & (sm<school[10]+.005))[0]
+    if not len(bad0) and not len(bad1):break
+    for ds,ix in ((legacy,bad0),(school,bad1)):
+     for off in range(0,len(ix),96):
+      a=tuple(v[ix[off:off+96]] for v in ds);cc,mm=ce_margin(a,d,z)
+      repair_loss=F.relu(a[10]+.015-mm).square().mean()+.1*(cc*a[8]).sum()/a[8].sum()
+      opt.zero_grad();repair_loss.backward();T.nn.utils.clip_grad_norm_([d,z],2.);opt.step()
   # Full exact compact objective, all 5016 target rows. Native independent guard follows.
   with T.no_grad():
    l=inspect(legacy,d,z);s=inspect(school,d,z)
    # Export measured interpolation candidates on actual FP16 bytes, not just float master.
-   for alpha in (1.,.5,.25,.125):
+   for alpha in (1.,.5,.25,.125,.0625,.03125):
     dd=D0+(d-D0)*alpha;zz=Z0+(z-Z0)*alpha;aa=inspect(legacy,dd,zz);bb=inspect(school,dd,zz)
     feasible=aa["lost"]==aa["reserve_fail"]==bb["lost"]==bb["reserve_fail"]==0 and aa["ce"]<=parent_ce[0] and bb["ce"]<=parent_ce[1]
     raw=head_bytes(dd,zz);t=sha(raw);dest=O/"candidates"/t
@@ -168,7 +191,7 @@ def training(tag,bank,cycle,epochs):
      dest.mkdir(parents=True,exist_ok=True);atomic(dest/"HEAD",raw)
      rec=dict(sha=t,bank=tag,bank_sha=digest(bank),epoch=ep+1,alpha=alpha,legacy=aa,school=bb,shadow_feasible=feasible,rank=list(rank),head_bytes=len(raw),added_bytes=len(raw)-len(RAW),candidate_accepted=False)
      save(dest/"PROPOSAL.json",rec);previous[bucket]=rec;save(out/"BEST.json",previous)
-   history.append(dict(epoch=ep+1,legacy=l,school=s));save(out/"HISTORY.json",history)
+   history.append(dict(epoch=ep+1,legacy=l,school=s,guard_penalty=pressure));save(out/"HISTORY.json",history)
    np_save(state,d=d.detach().numpy(),z=z.detach().numpy());save(j,dict(sha=digest(state),epochs=ep+1,bank=digest(bank)))
   print("DIRECT_TRAIN_EPOCH",tag,ep+1,l,s,flush=True)
 def generation(bank,head,out,b):
@@ -278,6 +301,11 @@ def run_slice(seconds):
     if work:break
    # A failed guard can still inform diagnosis; screen 24 actual native prompts only, never promote.
    n=6 if rejected else 71
+   if rejected:
+    summary=gen_summary(d/"generation")
+    # Full free-generation diagnosis only when the rejected candidate has a material
+    # actual gain on the original 24 prompts. Never allow this to bypass native guards.
+    if summary["rows"]>=48 and (summary["exact"]>0 or summary["first"]>=12):n=71
    missing=[j for j in range(n) if not (d/"generation"/f"batch_{j:03d}.json").exists()]
    if missing:generation(bank,h,d/"generation",missing[0]);work=True;break
   if work:continue

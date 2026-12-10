@@ -58,9 +58,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-1
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 2
@@ -75,9 +73,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-2
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 3
@@ -92,9 +88,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-3
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 4
@@ -109,9 +103,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-4
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 5
@@ -126,9 +118,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-5
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 6
@@ -143,9 +133,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-6
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 7
@@ -160,9 +148,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-7
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 8
@@ -177,9 +163,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-8
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 9
@@ -194,9 +178,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-9
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 10
@@ -211,9 +193,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-10
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 11
@@ -228,9 +208,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-11
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 12
@@ -245,9 +223,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-12
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 13
@@ -262,9 +238,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-13
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 14
@@ -279,9 +253,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-14
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 15
@@ -296,9 +268,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-15
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 16
@@ -313,9 +283,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-16
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 17
@@ -330,9 +298,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-17
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 18
@@ -347,9 +313,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-18
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 19
@@ -364,9 +328,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-19
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 20
@@ -381,9 +343,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-20
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 21
@@ -398,9 +358,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-21
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 22
@@ -415,9 +373,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-22
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 23
@@ -432,9 +388,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-23
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 24
@@ -449,9 +403,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-24
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 25
@@ -466,9 +418,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-25
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 26
@@ -483,9 +433,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-26
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 27
@@ -500,9 +448,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-27
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 28
@@ -517,9 +463,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-28
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 29
@@ -534,9 +478,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-29
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 30
@@ -551,9 +493,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-30
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 31
@@ -568,9 +508,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-31
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 32
@@ -585,9 +523,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-32
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 33
@@ -602,9 +538,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-33
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 34
@@ -619,9 +553,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-34
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 35
@@ -636,9 +568,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-35
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 36
@@ -653,9 +583,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-36
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 37
@@ -670,9 +598,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-37
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Direct head adaptive window 38
@@ -687,9 +613,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: direct-${{ github.run_attempt }}-38
-          path: |
-            direct-state/
-            !direct-state/cache/**/*.npz
+          path: direct-state/
           retention-days: 90
           if-no-files-found: error
       - name: Final native evidence report
