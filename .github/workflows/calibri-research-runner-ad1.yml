@@ -1,0 +1,805 @@
+name: Calibri AD1 sequential continuation
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths: ['research/calibri3/runner/AD1_REQUEST.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri3-research-runner-exclusive
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OMP_DYNAMIC: 'FALSE'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  continuation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Establish global deadline
+        run: echo "AD1_DEADLINE=$(($(date +%s) + 112*60))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify pinned artifacts and lineage
+        id: restore
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m py_compile research/calibri3/runner/{ad1_restore,ad1_worker}.py
+          python research/calibri3/runner/ad1_restore.py
+      - name: Pinned CPU dependencies
+        timeout-minutes: 12
+        run: |
+          python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+      - name: Verify native backend
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,fco_worker,ad1_worker}.py "$RUNNER_TEMP/calibri/"
+      - name: Restore AD1 exact bytes and validate old coverage
+        id: p1
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" prepare || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 1
+        if: always() && steps.restore.outcome == 'success' && steps.p1.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-1
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Complete AD1 free generation 54
+        id: p2
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gen --first 54 --last 60 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 2
+        if: always() && steps.restore.outcome == 'success' && steps.p2.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-2
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Complete AD1 free generation 60
+        id: p3
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gen --first 60 --last 66 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 3
+        if: always() && steps.restore.outcome == 'success' && steps.p3.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-3
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Complete AD1 free generation 66
+        id: p4
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gen --first 66 --last 71 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 4
+        if: always() && steps.restore.outcome == 'success' && steps.p4.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-4
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Recompute Legacy gradient at exact AD1 0
+        id: p5
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gradient --group 0 --first 0 --last 12 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 5
+        if: always() && steps.restore.outcome == 'success' && steps.p5.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-5
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Recompute Legacy gradient at exact AD1 12
+        id: p6
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gradient --group 0 --first 12 --last 24 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 6
+        if: always() && steps.restore.outcome == 'success' && steps.p6.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-6
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Recompute Legacy gradient at exact AD1 24
+        id: p7
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gradient --group 0 --first 24 --last 36 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 7
+        if: always() && steps.restore.outcome == 'success' && steps.p7.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-7
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Recompute School gradient at exact AD1 0
+        id: p8
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gradient --group 1 --first 0 --last 12 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 8
+        if: always() && steps.restore.outcome == 'success' && steps.p8.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-8
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Recompute School gradient at exact AD1 12
+        id: p9
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gradient --group 1 --first 12 --last 24 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 9
+        if: always() && steps.restore.outcome == 'success' && steps.p9.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-9
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Recompute School gradient at exact AD1 24
+        id: p10
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gradient --group 1 --first 24 --last 36 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 10
+        if: always() && steps.restore.outcome == 'success' && steps.p10.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-10
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Recompute School gradient at exact AD1 36
+        id: p11
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gradient --group 1 --first 36 --last 48 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 11
+        if: always() && steps.restore.outcome == 'success' && steps.p11.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-11
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Recompute School gradient at exact AD1 48
+        id: p12
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gradient --group 1 --first 48 --last 60 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 12
+        if: always() && steps.restore.outcome == 'success' && steps.p12.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-12
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Recompute School gradient at exact AD1 60
+        id: p13
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gradient --group 1 --first 60 --last 72 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 13
+        if: always() && steps.restore.outcome == 'success' && steps.p13.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-13
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Recompute School gradient at exact AD1 72
+        id: p14
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gradient --group 1 --first 72 --last 84 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 14
+        if: always() && steps.restore.outcome == 'success' && steps.p14.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-14
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Recompute School gradient at exact AD1 84
+        id: p15
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gradient --group 1 --first 84 --last 96 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 15
+        if: always() && steps.restore.outcome == 'success' && steps.p15.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-15
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Recompute School gradient at exact AD1 96
+        id: p16
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" gradient --group 1 --first 96 --last 108 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 16
+        if: always() && steps.restore.outcome == 'success' && steps.p16.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-16
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Fresh full gradients and protected anchors
+        id: p17
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" objectives || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 17
+        if: always() && steps.restore.outcome == 'success' && steps.p17.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-17
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Compensating descendant AD2 radius 1
+        id: p18
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" propose --first 1 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 18
+        if: always() && steps.restore.outcome == 'success' && steps.p18.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-18
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Compensating descendant AD2 radius 2
+        id: p19
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" propose --first 2 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 19
+        if: always() && steps.restore.outcome == 'success' && steps.p19.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-19
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Compensating descendant AD2 radius 4
+        id: p20
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" propose --first 4 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 20
+        if: always() && steps.restore.outcome == 'success' && steps.p20.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-20
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Compensating descendant AD2 radius 8
+        id: p21
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" propose --first 8 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 21
+        if: always() && steps.restore.outcome == 'success' && steps.p21.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-21
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Prioritized full guard and generation 1
+        id: p22
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" continue || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 22
+        if: always() && steps.restore.outcome == 'success' && steps.p22.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-22
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Prioritized full guard and generation 2
+        id: p23
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" continue || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 23
+        if: always() && steps.restore.outcome == 'success' && steps.p23.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-23
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Prioritized full guard and generation 3
+        id: p24
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" continue || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 24
+        if: always() && steps.restore.outcome == 'success' && steps.p24.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-24
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Prioritized full guard and generation 4
+        id: p25
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" continue || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 25
+        if: always() && steps.restore.outcome == 'success' && steps.p25.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-25
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Prioritized full guard and generation 5
+        id: p26
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" continue || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 26
+        if: always() && steps.restore.outcome == 'success' && steps.p26.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-26
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Prioritized full guard and generation 6
+        id: p27
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" continue || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 27
+        if: always() && steps.restore.outcome == 'success' && steps.p27.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-27
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Prioritized full guard and generation 7
+        id: p28
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" continue || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 28
+        if: always() && steps.restore.outcome == 'success' && steps.p28.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-28
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Prioritized full guard and generation 8
+        id: p29
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" continue || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 29
+        if: always() && steps.restore.outcome == 'success' && steps.p29.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-29
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Prioritized full guard and generation 9
+        id: p30
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" continue || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 30
+        if: always() && steps.restore.outcome == 'success' && steps.p30.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-30
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Prioritized full guard and generation 10
+        id: p31
+        timeout-minutes: 17
+        run: |
+          if (( $(date +%s) + 150 >= AD1_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( AD1_DEADLINE - $(date +%s) ))
+            if (( remaining < 150 )); then exit 0; fi
+            limit=$(( remaining < 720 ? remaining : 720 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/ad1_worker.py" continue || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated native timeout; checkpoint preserved"; exit "$rc"; fi
+          done
+      - name: Persist checkpoint 31
+        if: always() && steps.restore.outcome == 'success' && steps.p31.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-31
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Terminal lineage decision report
+        if: always() && steps.restore.outcome == 'success'
+        timeout-minutes: 4
+        run: |
+          if [[ -f "$RUNNER_TEMP/calibri/ad1_worker.py" ]]; then python -u "$RUNNER_TEMP/calibri/ad1_worker.py" final; fi
+      - name: Persist terminal research state
+        if: always() && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ad1-${{ github.run_attempt }}-99
+          path: ad1-state/
+          retention-days: 90
+          if-no-files-found: error

@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "request_id": "AD1-sequential-20261210",
+  "budget_minutes": 120,
+  "ad1_sha": "a48578979b610595eb307aad7f74ba96712662cbc2aaf2d3054618036f4b394d",
+  "parent_sha": "efd4ab9c67d339fce5b7d1957dcecb0492dbeaf8b0d3049ac9ed9554662bdbdd",
+  "seed_sha": "fb5286431b017715997e640268d461cb4810757a5bea4cdd5eb1080458c4c759",
+  "train_only": true,
+  "allow_production_promotion": false,
+  "objective": "Resume missing AD1 generation then fresh full gradients at AD1; compensate legacy loss to E3 without erasing AD1 school improvement; qualify best descendant and record decision. No historical A10.17 replay."
+}
