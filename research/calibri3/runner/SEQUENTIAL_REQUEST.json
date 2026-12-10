@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "request_id": "sequential-adaptive-240-20261210",
+  "budget_minutes": 240,
+  "source_artifact": 16404352062,
+  "ad1_sha": "a48578979b610595eb307aad7f74ba96712662cbc2aaf2d3054618036f4b394d",
+  "parent_sha": "efd4ab9c67d339fce5b7d1957dcecb0492dbeaf8b0d3049ac9ed9554662bdbdd",
+  "seed_sha": "fb5286431b017715997e640268d461cb4810757a5bea4cdd5eb1080458c4c759",
+  "train_only": true,
+  "allow_production_promotion": false,
+  "allow_research_successor": true,
+  "policy": "Resume four AD2 proposals from verified checkpoint. Fix guard string-index bug; choose fully qualified successor; automatically accept research-only when all original and incumbent-relative gates pass and altered free outputs are exact reference corrections, otherwise provisional challenger with explicit review. Rebase exact weights, recompute gradients, adapt residual and physical radius. Reserve diagnostic tasks. Preserve immutable F55/E3. No DEV/EXAM."
+}
