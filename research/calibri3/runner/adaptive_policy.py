@@ -9,7 +9,7 @@ def rank_config(config,history,sensitivity):
  for h in relevant:
   if h["status"]=="dual_pass":score+=.6 if step<=2*h["step"] else -.4
   elif h["status"] in ("rejected_reserve","rejected_ce"):score-=1.5 if step>=h["step"] else -.15
-  elif h["status"] in ("screen_negative","no_candidate","duplicate"):score-=.65 if step>=h["step"] else .05
+  elif h["status"] in ("screen_negative","no_candidate","duplicate","infra_blocked"):score-=.65 if step>=h["step"] else .05
   if h.get("screen_gain") is not None:score+=max(-.5,min(.5,h["screen_gain"]*2))
   score-=.2
  return score

@@ -160,6 +160,7 @@ def head_probe(b):
    v.append(dict(index=i,tied_rank=1+int((tied[0]>tied[0,y]).sum()),final_rank=1+int((nz[0]>nz[0,y]).sum()),tied_margin=m0,final_margin=m1,margin_delta=m1-m0))
  save(dest,dict(sha=E,rows=v))
 def status(h):
+ if h.get("blocked"):return "infra_blocked"
  p,d=trial((h["group"],h["step"],h["budget"]));a=read(d/"PROPOSAL.json",{})
  if a.get("status") in ("duplicate","no_candidate"):return a["status"]
  if not a:return "pending_proposal"
@@ -175,7 +176,7 @@ def update(h):
  if h["status"]=="dual_pass":h["generation"]=gen_summary(c)
  return h
 def state():
- return read(O/"SCHEDULER.json",dict(history=[],events=[],timing={},stop_reason=None))
+ return read(O/"SCHEDULER.json",dict(history=[],events=[],timing={},attempts={},interruptions=[],blocked_probes={},stop_reason=None))
 def estimate(st,name,default):
  a=st["timing"].get(name,[])
  return max(default,float(np.median(a[-8:])*1.5)) if a else default
@@ -199,7 +200,7 @@ def choose(st,remaining,local):
     if missing:return ("guard",c,(0 if k=="legacy" else 1,missing[0]),"Continue exact cumulative native guard; no relaxation",estimate(st,"guard",22))
     # recover interrupted summary from completed native batches
     return ("guard",c,(0 if k=="legacy" else 1,n-1),"Reconcile complete batch ledger",estimate(st,"guard",22))
-  if h["status"]=="dual_pass":
+  if h["status"]=="dual_pass" and not h.get("generation_blocked"):
    n=completed_batches(p/"generation","batch_*.json")
    gs=gen_summary(c)
    # Always first 24; expand if a genuine improvement occurs, not just numerical margin.
@@ -207,34 +208,35 @@ def choose(st,remaining,local):
    if n<goal:return ("generate",c,next(j for j in range(goal) if not (p/"generation"/f"batch_{j:03d}.json").exists()),"Measure native free generation after complete dual guard",estimate(st,"generate",22))
  # First reserve diagnostic probes establish failure modes, then new hypotheses as time permits.
  probe_counts={k:completed_batches(O/k,"batch_*.json") for k in ("head_probe","prefix_probe")}
+ probe_missing={k:[i for i in range(71) if i not in st["blocked_probes"].get(k,[]) and not (O/k/f"batch_{i:03d}.json").exists()] for k in probe_counts}
  for k in ("head_probe","prefix_probe"):
-  if probe_counts[k]<6:return (k,None,probe_counts[k],"Establish readout/own-prefix diagnostic baseline",estimate(st,k,18))
+  if probe_missing[k] and probe_missing[k][0]<6:return (k,None,probe_missing[k][0],"Establish readout/own-prefix diagnostic baseline",estimate(st,k,18))
  # Replan using outcomes, normalized physical sensitivity, and available time.
  config=select_config(POOL,hist,SENS)
  if config and remaining>max(360,estimate(st,"propose",90)+4*estimate(st,"screen",22)+120):
-  if remaining>72*estimate(st,"guard",22)+600 or (probe_counts["head_probe"]>=71 and probe_counts["prefix_probe"]>=71):
+  if remaining>72*estimate(st,"guard",22)+600 or not any(probe_missing.values()):
    c=config[1];return ("new",c,0,"Select next untested group/radius/budget from measured sensitivity and prior pass/rejection history",estimate(st,"propose",90))
  # Fill residual time with distinct actual readout and prefix diagnostic blocks rather than idle/wait.
  for k in sorted(probe_counts,key=lambda k:(probe_counts[k],k)):
-  if probe_counts[k]<71:return (k,None,probe_counts[k],"Use remaining budget for unmeasured TRAIN diagnostic rows",estimate(st,k,18))
+  if probe_missing[k]:return (k,None,probe_missing[k][0],"Use remaining budget for unmeasured TRAIN diagnostic rows",estimate(st,k,18))
  if config and remaining>max(360,estimate(st,"propose",90)+4*estimate(st,"screen",22)+120):
   return ("new",config[1],0,"Run a new screening-only hypothesis; insufficient time for guaranteed full guard",estimate(st,"propose",90))
  # Expand already-qualified generation on remaining TRAIN prompts if no cheaper novel work remains.
  for h in hist:
-  if h["status"]=="dual_pass":
+  if h["status"]=="dual_pass" and not h.get("generation_blocked"):
    c=(h["group"],h["step"],h["budget"]);p,d=trial(c)
    missing=[j for j in range(71) if not (p/"generation"/f"batch_{j:03d}.json").exists()]
    if missing:return ("generate",c,missing[0],"Use spare time to complete qualified generation coverage",estimate(st,"generate",22))
  return None
-def final():
+def final(terminal=False):
  st=state();hist=[update(h) for h in st["history"]];guards=[]
  for h in hist:
-  p,d=trial((h["group"],h["step"],h["budget"]));guards.append(dict(config=[h["group"],h["step"],h["budget"]],proposal=read(d/"PROPOSAL.json"),screen=h.get("screen"),legacy=progress(p,"legacy"),school=progress(p,"school"),generation=h.get("generation"),decision=h.get("decision"),status=h["status"]))
+  p,d=trial((h["group"],h["step"],h["budget"]));guards.append(dict(config=[h["group"],h["step"],h["budget"]],proposal=read(d/"PROPOSAL.json"),screen=h.get("screen"),legacy=progress(p,"legacy"),school=progress(p,"school"),generation=h.get("generation"),decision=h.get("decision"),status=h["status"],blocked=h.get("blocked"),generation_blocked=h.get("generation_blocked")))
  probes={}
  for k in ("head_probe","prefix_probe"):
   batches=[read(p) for p in (O/k).glob("batch_*.json")];r=[v for b in batches for v in b["rows"]]
   probes[k]=dict(batches=len(batches),rows=len(r),median_delta=float(np.median([v["margin_delta" if k=="head_probe" else "delta"] for v in r])) if r else None)
- save(O/"FINAL_REPORT.json",dict(status="budget_checkpoint" if time.time()+60>=DEADLINE else ("queue_exhausted" if st.get("stop_reason")=="no_novel_task" else "intermediate"),deadline=DEADLINE,remaining_seconds=max(0,int(DEADLINE-time.time())),elapsed_research_seconds=sum(e.get("seconds",0) for e in st["events"]),completed_tasks=len(st["events"]),plan_revisions=len(st["events"]),history=guards,probes=probes,candidate_accepted=False,train_only=True,notes="Source gradients pinned to E3; physical L8 pilots only. Screens and probes are not qualification; semantic correctness and held-out evaluation unmeasured. No automatic promotion."))
+ save(O/"FINAL_REPORT.json",dict(status="queue_exhausted" if st.get("stop_reason")=="no_novel_task" else ("budget_checkpoint" if terminal or time.time()+60>=DEADLINE else "intermediate"),terminal=terminal,stop_reason=st.get("stop_reason"),interruptions=st["interruptions"],blocked_probes=st["blocked_probes"],deadline=DEADLINE,remaining_seconds=max(0,int(DEADLINE-time.time())),elapsed_research_seconds=sum(e.get("seconds",0) for e in st["events"]),completed_tasks=len(st["events"]),plan_revisions=len(st["events"]),history=guards,probes=probes,candidate_accepted=False,train_only=True,notes="Source gradients pinned to E3; physical L8 pilots only. Screens and probes are not qualification; semantic correctness and held-out evaluation unmeasured. No automatic promotion."))
 def run_slice(seconds):
  st=state();limit=min(DEADLINE,time.time()+seconds)
  while True:
@@ -244,11 +246,29 @@ def run_slice(seconds):
   if task is None:
    st["stop_reason"]="no_novel_task";save(O/"SCHEDULER.json",st);break
   name,c,arg,why,eta=task
-  if eta+20>min(remaining,local):break
+  if eta+20>min(remaining,local):
+   # Fit a short useful remaining diagnostic, without silently starting a long task.
+   alternatives=[]
+   for k in ("head_probe","prefix_probe"):
+    missing=[i for i in range(71) if i not in st["blocked_probes"].get(k,[]) and not (O/k/f"batch_{i:03d}.json").exists()]
+    if missing and estimate(st,k,18)+20<=min(remaining,local):alternatives.append((k,None,missing[0],"Pack a smaller diagnostic into remaining time",estimate(st,k,18)))
+   if not alternatives:break
+   name,c,arg,why,eta=min(alternatives,key=lambda a:a[-1])
   st["stop_reason"]=None
   if name=="new":
    h=dict(group=c[0],step=c[1],budget=c[2],status="pending_proposal");st["history"].append(h);name="propose"
-  # Write actual selection before execution; if killed, resume the same unfinished trial.
+  # Count interrupted attempts before execution, including a process killed by the outer watchdog.
+  key=json.dumps([name,c,arg],separators=(",",":"))
+  if st["attempts"].get(key,0)>=2:
+   st["interruptions"].append(dict(task=name,config=c,unit=arg,reason="two_interrupted_attempts",quarantined=True))
+   if c is None:st["blocked_probes"].setdefault(name,[]).append(arg)
+   else:
+    h=next(h for h in st["history"] if (h["group"],h["step"],h["budget"])==c)
+    if name=="generate":h["generation_blocked"]=True
+    else:h["blocked"]="two_interrupted_attempts"
+   save(O/"SCHEDULER.json",st);continue
+  st["attempts"][key]=st["attempts"].get(key,0)+1
+  if st["attempts"][key]>1:st["interruptions"].append(dict(task=name,config=c,unit=arg,reason="resume_interrupted_task",quarantined=False))
   save(O/"SCHEDULER.json",st);save(O/"PLAN.json",dict(selected=name,config=c,unit=arg,reason=why,remaining_seconds=int(remaining),estimated_seconds=eta,history_count=len(st["history"]),revision=len(st["events"])+1,created_at=int(time.time())))
   print("ADAPTIVE_PLAN", (O/"PLAN.json").read_text(),flush=True)
   start=time.monotonic()
@@ -260,6 +280,7 @@ def run_slice(seconds):
   elif name=="prefix_probe":prefix_probe(arg)
   else:raise ValueError(name)
   sec=time.monotonic()-start
+  st["attempts"].pop(key,None)
   st["events"].append(dict(task=name,config=c,unit=arg,reason=why,seconds=sec,remaining_seconds=max(0,int(DEADLINE-time.time()))))
   st["timing"].setdefault(name,[]).append(sec)
   for h in st["history"]:update(h)
@@ -269,7 +290,7 @@ def run_slice(seconds):
 if __name__=="__main__":
  p=argparse.ArgumentParser();p.add_argument("--slice",type=int,default=540);p.add_argument("--final",action="store_true");a=p.parse_args()
  try:
-  if a.final:final()
+  if a.final:final(terminal=True)
   else:run_slice(a.slice)
  except subprocess.TimeoutExpired as e:
   print("ADAPTIVE_NATIVE_TIMEOUT",e.timeout,flush=True);sys.exit(75)
