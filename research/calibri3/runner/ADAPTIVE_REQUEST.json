@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "request_id": "adaptive-budget-20261210-120",
+  "budget_minutes": 120,
+  "soft_deadline_minutes": 113,
+  "source_artifact": 16346680419,
+  "parent_sha": "efd4ab9c67d339fce5b7d1957dcecb0492dbeaf8b0d3049ac9ed9554662bdbdd",
+  "seed_sha": "fb5286431b017715997e640268d461cb4810757a5bea4cdd5eb1080458c4c759",
+  "train_only": true,
+  "allow_promotion": false,
+  "policy": "Replan after each committed task using actual measured outcomes, normalized physical sensitivity, remaining time and measured duration. Complete full guard before candidate generation; reject any loss/reserve/CE regression. Fill residual budget with distinct readout and own-prefix diagnostics; no artificial waiting, stop if all useful registered work exhausted."
+}

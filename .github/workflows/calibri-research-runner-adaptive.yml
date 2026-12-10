@@ -1,0 +1,528 @@
+name: Calibri adaptive research budget test
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths: ['research/calibri3/runner/ADAPTIVE_REQUEST.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri3-research-runner-exclusive
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OMP_DYNAMIC: 'FALSE'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  adaptive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Establish single wall-time budget and reserve
+        run: echo "ADAPTIVE_DEADLINE=$(($(date +%s) + 113*60))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Policy preflight and pinned research restoration
+        id: restore
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m py_compile research/calibri3/runner/{adaptive_policy,adaptive_restore,adaptive_fco}.py
+          python research/calibri3/runner/adaptive_policy.py
+          python research/calibri3/runner/adaptive_restore.py
+      - name: Pinned CPU dependencies
+        timeout-minutes: 10
+        run: |
+          python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+      - name: Verify native backend and immutable inputs
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,fco_worker,adaptive_policy,adaptive_fco}.py "$RUNNER_TEMP/calibri/"
+      - name: Adaptive planning and research window 1
+        id: part1
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 1
+        if: always() && steps.restore.outcome == 'success' && steps.part1.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-1
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 2
+        id: part2
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 2
+        if: always() && steps.restore.outcome == 'success' && steps.part2.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-2
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 3
+        id: part3
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 3
+        if: always() && steps.restore.outcome == 'success' && steps.part3.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-3
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 4
+        id: part4
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 4
+        if: always() && steps.restore.outcome == 'success' && steps.part4.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-4
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 5
+        id: part5
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 5
+        if: always() && steps.restore.outcome == 'success' && steps.part5.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-5
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 6
+        id: part6
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 6
+        if: always() && steps.restore.outcome == 'success' && steps.part6.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-6
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 7
+        id: part7
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 7
+        if: always() && steps.restore.outcome == 'success' && steps.part7.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-7
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 8
+        id: part8
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 8
+        if: always() && steps.restore.outcome == 'success' && steps.part8.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-8
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 9
+        id: part9
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 9
+        if: always() && steps.restore.outcome == 'success' && steps.part9.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-9
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 10
+        id: part10
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 10
+        if: always() && steps.restore.outcome == 'success' && steps.part10.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-10
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 11
+        id: part11
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 11
+        if: always() && steps.restore.outcome == 'success' && steps.part11.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-11
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 12
+        id: part12
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 12
+        if: always() && steps.restore.outcome == 'success' && steps.part12.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-12
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 13
+        id: part13
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 13
+        if: always() && steps.restore.outcome == 'success' && steps.part13.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-13
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 14
+        id: part14
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 14
+        if: always() && steps.restore.outcome == 'success' && steps.part14.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-14
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 15
+        id: part15
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 15
+        if: always() && steps.restore.outcome == 'success' && steps.part15.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-15
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Adaptive planning and research window 16
+        id: part16
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 35 >= ADAPTIVE_DEADLINE )); then exit 0; fi
+          if [[ -f adaptive-state/SCHEDULER.json ]] && python -c 'import json,sys;sys.exit(0 if json.load(open("adaptive-state/SCHEDULER.json")).get("stop_reason")=="no_novel_task" else 1)'; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( ADAPTIVE_DEADLINE - $(date +%s) ))
+            if (( remaining < 35 )); then exit 0; fi
+            limit=$(( remaining < 625 ? remaining : 625 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "ADAPTIVE_RETRYABLE_INTERRUPTION $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then
+              echo "::warning::Research window interrupted twice; preserve state and continue within global budget"
+              exit 0
+            fi
+          done
+      - name: Durable adaptive checkpoint 16
+        if: always() && steps.restore.outcome == 'success' && steps.part16.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-16
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Final scientific and budget report
+        if: always() && steps.restore.outcome == 'success'
+        timeout-minutes: 3
+        run: |
+          if [[ -f "$RUNNER_TEMP/calibri/adaptive_fco.py" ]]; then
+            python -u "$RUNNER_TEMP/calibri/adaptive_fco.py" --final
+          fi
+      - name: Persist final report and decisions
+        if: always() && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-${{ github.run_attempt }}-99
+          path: adaptive-state/
+          retention-days: 90
+          if-no-files-found: error
