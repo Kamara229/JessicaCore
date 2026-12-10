@@ -94,7 +94,7 @@ def anchor_objectives(r):
  bind(r);ad.objectives()
 def first_calibration(r,b):
  d=directory(r);out=d/"first_calibration";out.mkdir(exist_ok=True);p=out/f"batch_{b:03d}.npz";j=p.with_suffix(".json")
- ix=list(np.linspace(0,283,48,dtype=int))[b*4:(b+1)*4];rows=[PLAN[i] for i in ix]
+ ix=np.linspace(0,283,48,dtype=int).tolist()[b*4:(b+1)*4];rows=[PLAN[i] for i in ix]
  if j.exists():
   q=read(j);assert q["sha"]==digest(p) and q["parent"]==r["parent"] and q["indices"]==ix;return
  bank=parent_bank(r);net=net_at(bank);sfl.B=bank
@@ -108,7 +108,7 @@ def first_calibration(r,b):
 def first_objective(r):
  d=directory(r);o=d/"first_calibration";gs=[];ms=[]
  for b in range(12):
-  p=o/f"batch_{b:03d}.npz";q=read(p.with_suffix(".json"));assert q["sha"]==digest(p) and q["parent"]==r["parent"] and q["indices"]==list(np.linspace(0,283,48,dtype=int))[b*4:(b+1)*4]
+  p=o/f"batch_{b:03d}.npz";q=read(p.with_suffix(".json"));assert q["sha"]==digest(p) and q["parent"]==r["parent"] and q["indices"]==np.linspace(0,283,48,dtype=int).tolist()[b*4:(b+1)*4]
   with np.load(p,allow_pickle=False) as a:gs.extend(a["grad"]);ms.extend(a["margins"])
  g=np.stack(gs);m=np.array(ms);assert g.shape==(48,N) and np.isfinite(g).all() and (m<0).any()
  return g[m<0].mean(0),np.mean(g*g,axis=0)
@@ -199,7 +199,7 @@ def choose(st):
  r=st["rounds"][-1];d=directory(r);d.mkdir(parents=True,exist_ok=True);remaining=left()
  if r["phase"]=="done":
   # Full gradient plus guard is expensive; residual budget goes to bounded distinct diagnostic work.
-  if remaining<2400 or len(st["rounds"])>=5:return ("diagnostic",r,None,None,"Remaining time is too short for a safe new full lineage round",15)
+  if remaining<2400 or (r["id"]>0 and not r.get("configs") and not r.get("decision",{}).get("selected")):return ("diagnostic",r,None,None,"Remaining time too short or registered same-parent hypotheses exhausted; use distinct probes",15)
   new_round(st,r);return choose(st)
  if r["phase"]=="prepare":
   for k,name in enumerate(("legacy","school")):load_parent_ledger(r,k)
@@ -211,6 +211,13 @@ def choose(st):
    for f in ("OBJECTIVES.npz","REPORT.json"):
     if (target/f).exists():assert digest(target/f)==digest(old/"objectives"/f)
     else:shutil.copy2(old/"objectives"/f,target/f)
+   # Reuse first-token gradients only if parent and exact sampling identity match.
+   src=old/"first_calibration";dst=d/"first_calibration"
+   if src.exists() and len(list(src.glob("batch_*.json")))==12:
+    for b in range(12):
+     p=src/f"batch_{b:03d}.npz";q=read(p.with_suffix(".json"))
+     assert q["parent"]==r["parent"] and q["sha"]==digest(p) and q["indices"]==np.linspace(0,283,48,dtype=int).tolist()[b*4:(b+1)*4]
+    shutil.copytree(src,dst,dirs_exist_ok=True)
    r["phase"]="first_calibration"
   else:r["phase"]="calibration"
   put(st);return choose(st)
@@ -304,7 +311,11 @@ def run_slice(seconds):
  st=state();limit=min(DEADLINE,time.time()+seconds)
  while left()>35 and limit-time.time()>25:
   name,r,x,y,why,eta=choose(st)
-  if eta+20>min(left(),limit-time.time()):break
+  packed=False
+  if eta+20>min(left(),limit-time.time()):
+   if name!="diagnostic" and min(left(),limit-time.time())>estimate(st,"diagnostic",15)+20:
+    name,x,y,why,eta="diagnostic",None,None,"Fit a small unmeasured diagnostic into residual time",estimate(st,"diagnostic",15);packed=True
+   else:break
   key=json.dumps([name,r["id"],x,y],sort_keys=True,separators=(",",":"))
   if st["attempts"].get(key,0)>=2:
    st["stop_reason"]="repeated_native_interruption";st["interruptions"].append(dict(task=key,reason="two interrupted attempts"));put(st);report(st);raise RuntimeError("repeated native interruption; fail closed")
@@ -321,7 +332,9 @@ def run_slice(seconds):
   elif name=="first":first_calibration(r,x)
   elif name=="propose":proposal(r,x)
   elif name=="diagnostic":
-   if not diagnostic(st,r):st["stop_reason"]="registered_diagnostics_exhausted";st["attempts"].pop(key,None);put(st);break
+   if not diagnostic(st,r):
+    if not packed:st["stop_reason"]="registered_diagnostics_exhausted"
+    st["attempts"].pop(key,None);put(st);break
   else:raise ValueError(name)
   sec=time.monotonic()-start;st["attempts"].pop(key,None);st["events"].append(dict(task=name,round=r["id"],unit=[x,y],reason=why,seconds=sec,remaining_seconds=int(left())));st["timing"].setdefault(name,[]).append(sec);put(st);report(st)
   print("SEQ_COMMITTED",name,r["id"],sec,flush=True)
@@ -336,6 +349,8 @@ def finalize():
     v=qualified_report(r,p)
     if v["full"]:ready.append(v)
   if ready:decision(st,r,ready)
+  else:r["terminal_decision"]=dict(status="retain_previous_selection_pending_full_qualification",parent=r["parent"],retained=st.get("selected"),reason="No completed dual guard and 568-row generation candidate in this round")
+ elif r["phase"]!="done":r["terminal_decision"]=dict(status="retain_previous_selection_pending_work",parent=r["parent"],retained=st.get("selected"),phase=r["phase"])
  if st["stop_reason"] is None:st["stop_reason"]="wall_time_budget_or_remaining_task_does_not_fit"
  put(st);report(st,True);assert_inputs();assert digest(AD1)==ADSHA and digest(B)==E
 if __name__=="__main__":
