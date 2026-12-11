@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "request_id": "CFL01-90-20261211",
+  "budget_minutes": 90,
+  "source_artifact": 16487308655,
+  "source_sha": "66a16c730320139a9d0b53f729c79d8888be7e57687cdf5478d980505838c377",
+  "train_only": true,
+  "production_promotion": false,
+  "objective": "AD4 anchored gradient-direction trust-region LP projection using all protected historical plus AD4 targets and strict Legacy/School CE, selected nightly HEAD directions, actual FP16 candidates and independent full native guard followed by full native free-generation checks. No new CORE changes or DEV/EXAM."
+}
