@@ -85,11 +85,32 @@ def candidate_report():
   out.append(row)
  return out
 def parent():
- # A fully tested strict improvement can serve as research successor; otherwise
- # continue from unchanged AD4, not a rejected nightly model.
- opts=[q for q in candidate_report() if q["native_guard_pass"] and q["generation"]["full"] and not any(q["paired"][k] for k in ("lost_exact","lost_first","lost_utf8","extra_special")) and (q["paired"]["gained_first"] or q["paired"]["gained_exact"])]
+ # Persist the selected lineage. A successor must preserve every positive target
+ # and actual language success of the immediate predecessor, not only AD4.
+ rows=candidate_report()
+ old=read(C/"SELECTED.json")
+ opts=[q for q in rows if q["native_guard_pass"] and q["generation"]["full"] and not any(q["paired"][k] for k in ("lost_exact","lost_first","lost_utf8","extra_special")) and (q["paired"]["gained_first"] or q["paired"]["gained_exact"])]
+ rank=lambda x:(x["generation"]["exact"],x["generation"]["first"],x["generation"]["mean_lcp"],-x["native_school"]["ce"])
+ if old:
+  matches=[q for q in opts if q["proposal"]["sha"]==old["proposal"]["sha"]];assert len(matches)==1
+  old=matches[0]
+  for q in sorted(opts,key=rank,reverse=True):
+   if rank(q)<=rank(old) or q["proposal"]["parent_head"]!=old["proposal"]["sha"]:continue
+   if q["native_legacy"]["ce"]>old["native_legacy"]["ce"] or q["native_school"]["ce"]>old["native_school"]["ce"]:continue
+   qd=C/"candidates"/q["proposal"]["sha"];od=C/"candidates"/old["proposal"]["sha"]
+   diff=paired(qd/"generation",od/"generation")
+   if any(diff[k] for k in ("lost_exact","lost_first","lost_utf8","extra_special")):continue
+   preserved=True
+   for name in ("legacy","school"):
+    a={r[0]:r for p in (od/"native_guard"/name).glob("batch_*.json") for r in read(p)["rows"]}
+    b={r[0]:r for p in (qd/"native_guard"/name).glob("batch_*.json") for r in read(p)["rows"]}
+    assert set(a)==set(b)
+    if any(v[3]>0 and b[j][3]<min(v[3]*.5,.02) for j,v in a.items()):preserved=False
+   if not preserved:continue
+   old=q;save(C/"SELECTED.json",old);break
+  return C/"candidates"/old["proposal"]["sha"]/"HEAD",old
  if not opts:return O/"EXPANDED_HEAD",None
- q=max(opts,key=lambda x:(x["generation"]["exact"],x["generation"]["first"],x["generation"]["mean_lcp"],-x["native_school"]["ce"]))
+ q=max(opts,key=rank);save(C/"SELECTED.json",q)
  return C/"candidates"/q["proposal"]["sha"]/"HEAD",q
 def propose(rnd):
  out=C/f"round_{rnd:02d}";out.mkdir(exist_ok=True)
@@ -196,7 +217,9 @@ def run_slice(seconds):
  if not (C/"PREPARED.json").exists():prepare()
  while min(left(),limit-time.time())>150:
   work=False
+  pp,selected=parent();parent_sha=digest(pp)
   for q in sorted(candidate_report(),key=lambda x:x["proposal"]["rank"],reverse=True):
+   if q["proposal"]["parent_head"]!=parent_sha:continue
    p=q["proposal"];d=C/"candidates"/p["sha"];a,b=q["native_legacy"],q["native_school"]
    rejected=any(v["lost"] or v["reserve_fail"] or (v["full"] and v["ce"]>v["parent_ce"]) for v in (a,b))
    if rejected:continue
