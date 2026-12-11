@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "request_id": "CFL03-240-20261211",
+  "budget_minutes": 240,
+  "source_artifact": 16487308655,
+  "source_sha": "66a16c730320139a9d0b53f729c79d8888be7e57687cdf5478d980505838c377",
+  "cfl01_artifact": 16500513896,
+  "cfl01_sha": "2faf82d96bd4c221ff536d98cf98973ced27d4ccc2ce2d97361b6425e359564c",
+  "cfl02_artifact": 16529131434,
+  "cfl02_sha": "ee47ed9595c30a1141c2c26775c7ccee7c61a9bf4e4a93a48fd03ddf15108b00",
+  "train_only": true,
+  "production_promotion": false,
+  "objective": "Resume CFL-10, preserve CFL-9 immediate native constraints, role-aware complete-word objectives with strict structured free-generation scoring, alternating CORE L8 and compensating HEAD constrained projection using refreshed native features. All physical candidates verified independently, no decoder rules or external model; TRAIN only."
+}
