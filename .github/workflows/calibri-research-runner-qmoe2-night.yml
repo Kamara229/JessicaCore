@@ -8,7 +8,7 @@ permissions:
   actions: read
 concurrency:
   group: calibri-qmoe2-night-single-lineage
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   stage1:
     uses: ./.github/workflows/calibri-qmoe2-night-stage.yml

@@ -46,7 +46,7 @@ def restore():
  assert STAGE in range(1,5) and int(os.environ["GITHUB_RUN_ATTEMPT"])==1
  if STAGE==1:
   raw=download(AID,DIG,RUN,COMMIT)
-  with zipfile.ZipFile(io.BytesIO(raw)) as z:b=z.read("qmoe2-recovery/head-recovered.qm2");old=json.loads(z.read("qmoe2-recovery/REPORT.json"))
+  with zipfile.ZipFile(io.BytesIO(raw)) as z:b=z.read("head-recovered.qm2");old=json.loads(z.read("REPORT.json"))
   assert sha(b)==SEED==old["final_archive"]["sha256"]
   history=[];parent=SEED
  else:
