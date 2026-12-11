@@ -1,0 +1,1308 @@
+name: Calibri CFL-02 four-hour protected language research
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths: ['research/calibri3/runner/CFL02_REQUEST.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri3-research-runner-exclusive
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OMP_DYNAMIC: 'FALSE'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  cfl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Establish single wall-time budget
+        run: echo "DIRECT_DEADLINE=$(($(date +%s) + 232*60))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore exact night and CFL-01 checkpoints
+        id: restore
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m py_compile research/calibri3/runner/{cfl02_restore,cfl02_worker}.py
+          python research/calibri3/runner/cfl02_restore.py
+      - name: Pinned CPU dependencies
+        timeout-minutes: 10
+        run: |
+          python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+      - name: Verify native backend
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,head_direct_worker,cfl02_worker}.py "$RUNNER_TEMP/calibri/"
+      - name: CFL-02 budget-aware research window 1
+        id: w1
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 1
+        if: always() && steps.restore.outcome == 'success' && steps.w1.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-1
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 2
+        id: w2
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 2
+        if: always() && steps.restore.outcome == 'success' && steps.w2.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-2
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 3
+        id: w3
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 3
+        if: always() && steps.restore.outcome == 'success' && steps.w3.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-3
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 4
+        id: w4
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 4
+        if: always() && steps.restore.outcome == 'success' && steps.w4.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-4
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 5
+        id: w5
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 5
+        if: always() && steps.restore.outcome == 'success' && steps.w5.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-5
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 6
+        id: w6
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 6
+        if: always() && steps.restore.outcome == 'success' && steps.w6.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-6
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 7
+        id: w7
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 7
+        if: always() && steps.restore.outcome == 'success' && steps.w7.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-7
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 8
+        id: w8
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 8
+        if: always() && steps.restore.outcome == 'success' && steps.w8.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-8
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 9
+        id: w9
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 9
+        if: always() && steps.restore.outcome == 'success' && steps.w9.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-9
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 10
+        id: w10
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 10
+        if: always() && steps.restore.outcome == 'success' && steps.w10.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-10
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 11
+        id: w11
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 11
+        if: always() && steps.restore.outcome == 'success' && steps.w11.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-11
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 12
+        id: w12
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 12
+        if: always() && steps.restore.outcome == 'success' && steps.w12.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-12
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 13
+        id: w13
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 13
+        if: always() && steps.restore.outcome == 'success' && steps.w13.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-13
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 14
+        id: w14
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 14
+        if: always() && steps.restore.outcome == 'success' && steps.w14.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-14
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 15
+        id: w15
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 15
+        if: always() && steps.restore.outcome == 'success' && steps.w15.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-15
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 16
+        id: w16
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 16
+        if: always() && steps.restore.outcome == 'success' && steps.w16.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-16
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 17
+        id: w17
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 17
+        if: always() && steps.restore.outcome == 'success' && steps.w17.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-17
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 18
+        id: w18
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 18
+        if: always() && steps.restore.outcome == 'success' && steps.w18.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-18
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 19
+        id: w19
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 19
+        if: always() && steps.restore.outcome == 'success' && steps.w19.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-19
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 20
+        id: w20
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 20
+        if: always() && steps.restore.outcome == 'success' && steps.w20.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-20
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 21
+        id: w21
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 21
+        if: always() && steps.restore.outcome == 'success' && steps.w21.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-21
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 22
+        id: w22
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 22
+        if: always() && steps.restore.outcome == 'success' && steps.w22.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-22
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 23
+        id: w23
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 23
+        if: always() && steps.restore.outcome == 'success' && steps.w23.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-23
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 24
+        id: w24
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 24
+        if: always() && steps.restore.outcome == 'success' && steps.w24.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-24
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 25
+        id: w25
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 25
+        if: always() && steps.restore.outcome == 'success' && steps.w25.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-25
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 26
+        id: w26
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 26
+        if: always() && steps.restore.outcome == 'success' && steps.w26.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-26
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 27
+        id: w27
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 27
+        if: always() && steps.restore.outcome == 'success' && steps.w27.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-27
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 28
+        id: w28
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 28
+        if: always() && steps.restore.outcome == 'success' && steps.w28.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-28
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 29
+        id: w29
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 29
+        if: always() && steps.restore.outcome == 'success' && steps.w29.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-29
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 30
+        id: w30
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 30
+        if: always() && steps.restore.outcome == 'success' && steps.w30.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-30
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 31
+        id: w31
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 31
+        if: always() && steps.restore.outcome == 'success' && steps.w31.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-31
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 32
+        id: w32
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 32
+        if: always() && steps.restore.outcome == 'success' && steps.w32.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-32
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 33
+        id: w33
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 33
+        if: always() && steps.restore.outcome == 'success' && steps.w33.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-33
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 34
+        id: w34
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 34
+        if: always() && steps.restore.outcome == 'success' && steps.w34.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-34
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 35
+        id: w35
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 35
+        if: always() && steps.restore.outcome == 'success' && steps.w35.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-35
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 36
+        id: w36
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 36
+        if: always() && steps.restore.outcome == 'success' && steps.w36.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-36
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 37
+        id: w37
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 37
+        if: always() && steps.restore.outcome == 'success' && steps.w37.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-37
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 38
+        id: w38
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 38
+        if: always() && steps.restore.outcome == 'success' && steps.w38.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-38
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 39
+        id: w39
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 39
+        if: always() && steps.restore.outcome == 'success' && steps.w39.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-39
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 40
+        id: w40
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 40
+        if: always() && steps.restore.outcome == 'success' && steps.w40.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-40
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 41
+        id: w41
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 41
+        if: always() && steps.restore.outcome == 'success' && steps.w41.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-41
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 42
+        id: w42
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 42
+        if: always() && steps.restore.outcome == 'success' && steps.w42.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-42
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 43
+        id: w43
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 43
+        if: always() && steps.restore.outcome == 'success' && steps.w43.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-43
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 44
+        id: w44
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 44
+        if: always() && steps.restore.outcome == 'success' && steps.w44.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-44
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 45
+        id: w45
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 45
+        if: always() && steps.restore.outcome == 'success' && steps.w45.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-45
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 46
+        id: w46
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 46
+        if: always() && steps.restore.outcome == 'success' && steps.w46.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-46
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 47
+        id: w47
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 47
+        if: always() && steps.restore.outcome == 'success' && steps.w47.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-47
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 48
+        id: w48
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 48
+        if: always() && steps.restore.outcome == 'success' && steps.w48.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-48
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 49
+        id: w49
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 49
+        if: always() && steps.restore.outcome == 'success' && steps.w49.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-49
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 50
+        id: w50
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 50
+        if: always() && steps.restore.outcome == 'success' && steps.w50.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-50
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 51
+        id: w51
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 51
+        if: always() && steps.restore.outcome == 'success' && steps.w51.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-51
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 52
+        id: w52
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 52
+        if: always() && steps.restore.outcome == 'success' && steps.w52.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-52
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 53
+        id: w53
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 53
+        if: always() && steps.restore.outcome == 'success' && steps.w53.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-53
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: CFL-02 budget-aware research window 54
+        id: w54
+        timeout-minutes: 13
+        run: |
+          if (( $(date +%s) + 160 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          limit=$(( remaining < 690 ? remaining : 690 ))
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --slice 530 || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "CFL02_WINDOW_INTERRUPTED_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Save CFL-02 checkpoint 54
+        if: always() && steps.restore.outcome == 'success' && steps.w54.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-54
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: Final candidate selection
+        if: always() && steps.restore.outcome == 'success'
+        timeout-minutes: 4
+        run: |
+          if [[ -f "$RUNNER_TEMP/calibri/cfl02_worker.py" ]]; then python -u "$RUNNER_TEMP/calibri/cfl02_worker.py" --final; fi
+      - name: Preserve final evidence
+        if: always() && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfl02-${{ github.run_attempt }}-99
+          path: |
+            direct-state/cfl/
+            direct-state/CFL_IDENTITY.json
+            direct-state/CFL02_SOURCE.json
+            direct-state/AD4/PATCH.json
+            direct-state/PREPARED.json
+          retention-days: 90
+          if-no-files-found: error
