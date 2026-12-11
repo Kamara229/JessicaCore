@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "request_id": "QMOE-REFERENCE-134M-20261211",
+  "budget_minutes": 15,
+  "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+  "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+  "target_bpp": 0.8,
+  "source_blobs": {
+    "gptq.py": "697fda925729f05b58399167157bf6e39bab3611",
+    "quant.py": "4f54a98cbd7962ff20e4747592ef2347aad3f95b",
+    "sub1.py": "165597a6ac4108341d21674163ac049e864a3d2e",
+    "LICENSE": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+  },
+  "train_only": true,
+  "production_promotion": false,
+  "objective": "Original QMoE GPTQ 1.5-bit asymmetric rowwise quantizer and original 65536-entry dictionary. CPU adaptation, full dense model physical size and before/after generation; do not claim 0.8 unless measured."
+}
