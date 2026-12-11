@@ -73,7 +73,7 @@ def loss_lang(a,c,m,mode):
  hard=1.+.5*T.sigmoid(-m.detach()/2.)
  return (w*hard*(c+.45*F.softplus(1.-m))).sum()/(w*hard).sum()
 def word_marks(r):
- ref=re.findall(r"[а-яё]+",r["reference"].casefold());out=re.findall(r"[а-яё]+",r["text"].casefold())
+ ref=re.findall(r"[а-яё]+",r["reference"].casefold());out=re.findall(r"[а-яё]+",r["text"].casefold()) if r["utf8_strict"] and not r["unexpected_special"] else []
  if len(ref)==1:
   return dict(kind="class",subject=False,action=False,object=False,complete=bool(out==ref and r["utf8_strict"] and r["raw_eos"] and not r["unexpected_special"] and r["text"].strip().casefold()==ref[0]),ordered=0)
  assert len(ref)==3
@@ -148,7 +148,7 @@ def candidate_report():
   a,b=[guard_summary(d/"native_guard",k) for k in (0,1)]
   g=gen_summary(d/"generation")
   ok=a["full"] and b["full"] and a["lost"]==a["reserve_fail"]==b["lost"]==b["reserve_fail"]==0 and a["ce"]<=min(a["parent_ce"],I["ad4_ce"][0]) and b["ce"]<=min(b["parent_ce"],I["ad4_ce"][1])
-  row=dict(proposal=q,native_legacy=a,native_school=b,native_guard_pass=bool(ok),generation=g,semantic=semantic(d/"generation"))
+  row=dict(proposal=q,native_legacy=a,native_school=b,native_guard_pass=bool(ok),generation=g,semantic=semantic(d/"generation"),quarantine=read(d/"QUARANTINED.json"))
   if g["rows"]:row["paired"]=paired(d/"generation",O/"AD4_generation")
   out.append(row)
  return out
@@ -156,7 +156,7 @@ def parent():
  rows=candidate_report();old=read(C/"SELECTED.json");assert old
  matches=[q for q in rows if q["proposal"]["sha"]==old["proposal"]["sha"]];assert len(matches)==1
  old=matches[0];assert old["native_guard_pass"] and old["generation"]["full"]
- opts=[q for q in rows if q["native_guard_pass"] and q["generation"]["full"] and q["proposal"]["parent_head"]==old["proposal"]["sha"] and not any(q["paired"][k] for k in ("lost_exact","lost_first","lost_utf8","extra_special"))]
+ opts=[q for q in rows if not q["quarantine"] and q["native_guard_pass"] and q["generation"]["full"] and q["proposal"]["parent_head"]==old["proposal"]["sha"] and not any(q["paired"][k] for k in ("lost_exact","lost_first","lost_utf8","extra_special"))]
  for q in sorted(opts,key=semkey,reverse=True):
   if semkey(q)<=semkey(old) or not semantic_preserved(q,old):continue
   if q["native_legacy"]["ce"]>old["native_legacy"]["ce"] or q["native_school"]["ce"]>old["native_school"]["ce"]:continue
@@ -465,7 +465,7 @@ def joint_next(head,selected):
  if not selected or (JDIR/"PAUSED.json").exists():return False
  # First finish CFL-10, even if it is not chosen by the stronger word-based gate.
  pending=C/"candidates"/SOURCE3["pending"];a,b=[guard_summary(pending/"native_guard",k) for k in (0,1)]
- if not (a["full"] and b["full"] and gen_summary(pending/"generation")["full"]) and not any(x["lost"] or x["reserve_fail"] or (x["full"] and x["ce"]>x["parent_ce"]) for x in (a,b)):return False
+ if not (pending/"QUARANTINED.json").exists() and not (a["full"] and b["full"] and gen_summary(pending/"generation")["full"]) and not any(x["lost"] or x["reserve_fail"] or (x["full"] and x["ce"]>x["parent_ce"]) for x in (a,b)):return False
  if not (JDIR/"ANCHOR.json").exists():
   if left()<2700:return False
   save(JDIR/"START.json",dict(start=time.time(),parent_head=digest(head)))
@@ -503,10 +503,22 @@ def joint_next(head,selected):
   save(JDIR/"PAUSED.json",dict(reason="joint branch evaluated"));return False
  except (AssertionError,subprocess.TimeoutExpired) as e:
   save(JDIR/"PAUSED.json",dict(reason="joint branch stopped; strict check or timeout",detail=str(e)));return False
+
+def safe_unit(task,fn):
+ # Preserve successful work; a repeated timeout cannot make a partial candidate eligible.
+ p=C/"candidates"/task[1];r=p/"RETRIES.json";v=read(r,{})
+ key=":".join(map(str,task))
+ try:fn();return True
+ except subprocess.TimeoutExpired as e:
+  v[key]=v.get(key,0)+1;save(r,v)
+  if v[key]>=2:save(p/"QUARANTINED.json",dict(task=task,reason="two native timeouts",seconds=e.timeout))
+  print("CFL03_TIMEOUT",task,v[key],flush=True);return False
 def run_slice(seconds):
  limit=min(DEADLINE,time.time()+seconds)
  if not (C/"PREPARED.json").exists():prepare()
- role_rows()
+ roles,ends=role_rows()
+ if not (C/"SEMANTIC_PROTOCOL.json").exists():
+  save(C/"SEMANTIC_PROTOCOL.json",dict(train_only=True,role_targets={str(k):int((roles==k).sum()) for k in range(5)},word_end_targets=int(ends.sum()),roles=["subject","action","object","classification","punctuation_EOS"],strict_sentence="canonical three complete words and period, valid UTF8, native EOS; no decoder rules",baseline=semantic(C/"candidates"/SOURCE3["selected"]/"generation"),limitations="Partial role matches and canonical completion are structured TRAIN proxies, not independent linguistic evaluation."))
  while min(left(),limit-time.time())>150:
   work=False
   pp,selected=parent();parent_sha=digest(pp)
@@ -515,6 +527,7 @@ def run_slice(seconds):
   for q in sorted(candidate_report(),key=lambda x:(x["proposal"]["sha"]==SOURCE3["pending"],x["proposal"]["rank"]),reverse=True):
    if q["proposal"]["parent_head"]!=parent_sha:continue
    p=q["proposal"];d=C/"candidates"/p["sha"];a,b=q["native_legacy"],q["native_school"]
+   if (d/"QUARANTINED.json").exists():continue
    rejected=any(v["lost"] or v["reserve_fail"] or (v["full"] and v["ce"]>v["parent_ce"]) for v in (a,b))
    if rejected:continue
    # Guard before language claim. Complete one leading candidate rather than screen all.
@@ -522,11 +535,16 @@ def run_slice(seconds):
     if (a,b)[k]["full"]:continue
     dest=d/"native_guard"/("legacy","school")[k]
     i=next(i for i in range(n) if not (dest/f"batch_{i:03d}.json").exists())
-    fast_guard(A4,d/"HEAD",d/"native_guard",k,i);work=True;break
+    # Retry a transient native timeout once per unit; isolate a repeated failure.
+    if not safe_unit(("guard",p["sha"],k,i),lambda:fast_guard(A4,d/"HEAD",d/"native_guard",k,i)):work=True;break
+    work=True;break
    if work:break
    if q["native_guard_pass"]:
+    if selected and (a["ce"]>selected["native_legacy"]["ce"] or b["ce"]>selected["native_school"]["ce"] or not preserve_native(d,C/"candidates"/selected["proposal"]["sha"])):
+     save(d/"QUARANTINED.json",dict(reason="immediate parent native gate not passed"));continue
     g=d/"generation";missing=[i for i in range(71) if not (g/f"batch_{i:03d}.json").exists()]
-    if missing:generation(A4,d/"HEAD",g,missing[0]);work=True;break
+    if missing:
+     safe_unit(("generate",p["sha"],missing[0]),lambda:generation(A4,d/"HEAD",g,missing[0]));work=True;break
   if work:continue
   rnd=len(list(C.glob("round_*/REPORT.json")))
   propose(rnd)
