@@ -134,6 +134,11 @@ def propose(rnd):
   v=v*(.02/v.abs().max());directions.append(v);labels.append(label)
  for mode in ("first","continuation","eos"):
   add(-grad(loss_lang(aa[1],*v0[1],mode),d,z),"gradient_"+mode)
+ # Target difficult initial predictions rather than optimizing only the mean.
+ a=aa[1];ce,ma=v0[1]
+ for label,mask in (("initial_wrong",a[11]&(ma.detach()<0)),("initial_near_boundary",a[11]&(ma.detach()<0)&(ma.detach()>-8)),("continuation_wrong",(~a[11])&(ma.detach()<0))):
+  if mask.any():
+   add(-grad((ce[mask]+.5*F.softplus(1-ma[mask])).mean(),d,z),"target_"+label)
  for k in (0,1):add(-grad(wc(aa[k],v0[k][0]),d,z),"gradient_ce_"+str(k))
  # Most vulnerable protected rows: paired gradient directions, not a penalty-only update.
  for k,a in enumerate(aa):
@@ -323,9 +328,11 @@ def joint_report():
     native_ok=bool(native_ok and v["ce"]<=pc and all(r[3]<=0 or actual[j][3]>=min(r[3]*.5,.02) for j,r in parent_rows.items()))
   diff=paired(d/"generation",pa/"generation") if g["rows"] else None
   rows.append(dict(proposal=q,native_legacy=a,native_school=b,native_guard_pass=bool(native_ok),generation=g,paired=diff))
- return dict(setup=read(JDIR/"setup/REPORT.json"),candidates=rows,selected=None)
+ eligible=[v for v in rows if v["native_guard_pass"] and v["generation"]["full"] and v["paired"] and not any(v["paired"][k] for k in ("lost_exact","lost_first","lost_utf8","extra_special")) and (v["paired"]["gained_first"] or v["paired"]["gained_exact"])]
+ sel=max(eligible,key=lambda v:(v["generation"]["exact"],v["generation"]["first"],v["generation"]["mean_lcp"],-v["native_school"]["ce"])) if eligible else None
+ return dict(setup=read(JDIR/"setup/REPORT.json"),candidates=rows,selected=sel,research_only=True,paused=read(JDIR/"PAUSED.json"))
 def joint_next(head,selected):
- if not selected:return False
+ if not selected or (JDIR/"PAUSED.json").exists():return False
  # Complete the recovered CFL-3 before allocating time to CORE. Then run one
  # bounded exploratory CORE+HEAD experiment, preserving the main HEAD lineage.
  pending=C/"candidates"/SOURCE["pending"]
@@ -334,7 +341,16 @@ def joint_next(head,selected):
   return False
  if not (JDIR/"setup/REPORT.json").exists():
   if left()<1500:return False
-  joint_setup(head,selected);return True
+  save(JDIR/"START.json",dict(start=time.time(),parent_head=digest(head)))
+  try:joint_setup(head,selected)
+  except subprocess.TimeoutExpired as e:
+   save(JDIR/"PAUSED.json",dict(reason="joint setup timeout",seconds=e.timeout));return False
+  except AssertionError as e:
+   # Failed parity or anchor checks invalidate this exploratory branch, not the verified HEAD lineage.
+   save(JDIR/"PAUSED.json",dict(reason="joint preflight rejected",detail=str(e)));return False
+  return True
+ if time.time()-read(JDIR/"START.json")["start"]>40*60 or left()<900:
+  save(JDIR/"PAUSED.json",dict(reason="bounded joint allocation exhausted; preserve partial evidence"));return False
  # Qualify the strongest discrete CORE move first; if it fails, smaller steps.
  for q in sorted(joint_report()["candidates"],key=lambda x:x["proposal"]["estimated_objective_delta"]):
   d=JDIR/q["proposal"]["bank_sha"];a,b=q["native_legacy"],q["native_school"]
@@ -358,7 +374,7 @@ def run_slice(seconds):
   pp,selected=parent();parent_sha=digest(pp)
   # Resume exact unfinished CFL-3 first; joint probe gets a bounded turn after its disposition.
   if joint_next(pp,selected):continue
-  for q in sorted(candidate_report(),key=lambda x:x["proposal"]["rank"],reverse=True):
+  for q in sorted(candidate_report(),key=lambda x:(x["proposal"]["sha"]==SOURCE["pending"],x["proposal"]["rank"]),reverse=True):
    if q["proposal"]["parent_head"]!=parent_sha:continue
    p=q["proposal"];d=C/"candidates"/p["sha"];a,b=q["native_legacy"],q["native_school"]
    rejected=any(v["lost"] or v["reserve_fail"] or (v["full"] and v["ce"]>v["parent_ce"]) for v in (a,b))
