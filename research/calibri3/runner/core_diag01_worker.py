@@ -156,14 +156,14 @@ def main():
   save(O2/"VARIANTS.json",vs)
   # Reproduce unmodified native control first. Then round-robin identical
   # representative batches across every intervention, preserving matched rows.
-  for b in (0,7,18,35,52,70):
-   if left()<160:break
+  for b in (0,35,70):
+   if left()<40:break
    generation(A4,S/"HEAD",O2/"native_control"/"generation",b);report(vs)
-  priority=[0,7,18,35,52,70];order=priority+[i for i in range(71) if i not in priority]
+  order=[0,35,70]
   for b in order:
-   if left()<200:break
+   if left()<50:break
    for name,hs in vs.items():
-    if left()<160:break
+    if left()<40:break
     try:generation(A4,O2/name/"HEAD",O2/name/"generation",b)
     except subprocess.TimeoutExpired as e:
      save(O2/"TIMEOUT.json",dict(name=name,batch=b,seconds=e.timeout));report(vs,True);return

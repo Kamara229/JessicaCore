@@ -1,4 +1,4 @@
-name: Calibri CORE-DIAG-01 independent causal readout
+name: Calibri CORE-DIAG-01 short causal readout
 on:
   push:
     branches: [research/calibri3-language-baseline-20261129]
@@ -8,7 +8,7 @@ permissions:
   actions: read
 concurrency:
   group: calibri3-core-diagnostic-independent
-  cancel-in-progress: false
+  cancel-in-progress: true
 env:
   OMP_NUM_THREADS: '2'
   OMP_DYNAMIC: 'FALSE'
@@ -17,10 +17,10 @@ env:
 jobs:
   diagnostic:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 8
     steps:
       - name: Establish independent diagnostic budget
-        run: echo "DIRECT_DEADLINE=$(($(date +%s) + 55*60))" >> "$GITHUB_ENV"
+        run: echo "DIRECT_DEADLINE=$(($(date +%s) + 6*60+30))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
