@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "request_id": "PRIMARY-STRENGTHENED-NIGHT-12H-20261212",
+  "total_budget_minutes": 720,
+  "stages": 3,
+  "stage_budget_minutes": 240,
+  "source_run": 48987115362,
+  "source_artifact": 16632576426,
+  "source_zip_sha256": "3c61e34e3dd4f2b8d90f28f0d0b76266f477832fd1e13d536442e6d6230609ce",
+  "head": "afa460311496c2efbd1cb76e6f9c9c7f666703128031b886c42979e98f598000",
+  "bank": "99ef9cde620ab3cc89c950185d065acbe4bf77427d8da3727c095342e035b40a",
+  "train_only": true,
+  "production_promotion": false,
+  "hard_bpp_limit": 0.7,
+  "objective": "Strengthened true joint CORE HEAD whole-word loss, native CORE pre-HEAD auxiliary target loss, 2 passes on larger grouped TRAIN samples, explicit observed wrong-token correction, physical paired line search, stage-wise expansion to existing attention output and selected expert gate/value codebooks/scales, preserve completed answers and total meaningful words, single sequential lineage."
+}
