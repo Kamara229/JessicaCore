@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "model": "Calibri 3.0",
+  "active_primary": "C3-AD4-FP16-ef2a9940",
+  "status": "primary_research_use",
+  "decision": "2026-12-12: user selected the exact AD4 + ef2a9940 FP16 HEAD as the sole active development lineage. Suspend QMoE2. Preserve accepted historical and rollback baselines. This is not a production release or retroactive independent acceptance.",
+  "architecture": "Native compressed CORE + GT + NRA3 + CONTEXT + original C3L2 FP16 residual HEAD; no separate language model.",
+  "core_bank_sha256": "b33e521a630631318453ad1d7600a2b685c2162fb7e453173916701714ac4d59",
+  "head_sha256": "ef2a9940eab8dcc49dcf49e0c6c3abb4dba4c4399b4ad859d533782e8c3679be",
+  "head_bytes": 131828,
+  "head_parameters": 65530,
+  "source": {
+    "run_id": 48647005433,
+    "artifact_id": 16487308655,
+    "zip_sha256": "66a16c730320139a9d0b53f729c79d8888be7e57687cdf5478d980505838c377",
+    "bank_patch": "AD4/PATCH.json",
+    "head": "candidates/ef2a9940eab8dcc49dcf49e0c6c3abb4dba4c4399b4ad859d533782e8c3679be/HEAD",
+    "native_base_artifact": 16080209600,
+    "native_base_zip_sha256": "620436c407093b9b380348568316d7aed0f12260f0b23f17b00f6ab578180ae0"
+  },
+  "causal_diagnostic": {
+    "run_id": 48867112632,
+    "artifact_id": 16565503865,
+    "zip_sha256": "6d16ad823d9bcb008475af059fdd845d8e5b82e428a6e58d34150f72713184c5",
+    "school_targets": 3784,
+    "correct_full": 1512,
+    "correct_without_head": 850,
+    "correct_head_only_real_core_vectors": 1268,
+    "correct_constant_head_input": 556,
+    "correct_shuffled_head_input_mean_5": 512.2,
+    "correct_shuffled_all_core_outputs_mean_5": 182.4,
+    "first_targets": 284,
+    "first_full": 152,
+    "first_shuffled_head_input_mean_5": 35.4,
+    "native_paired_rows": 24,
+    "native_first_full": 12,
+    "native_first_fixed_or_random_head_input": 0,
+    "interpretation": "Real CORE signals matter. Neither arbitrary vectors nor fixed HEAD input can reproduce the baseline. HEAD-only means removal of base/context logits while retaining CORE features, not a standalone HEAD model. TRAIN counterfactual dependence is not independent semantic generalization."
+  },
+  "baseline_generation": {
+    "rows": 568,
+    "first_correct": 304,
+    "exact_tokens": 16,
+    "complete_sentences": 0,
+    "subject": 54,
+    "action": 89,
+    "object": 27,
+    "repeat": 29,
+    "utf8": 555
+  },
+  "known_limitations": [
+    "No complete correct sentence in the 528 sentence generation rows.",
+    "Historical protected-token regressions (84 legacy and 20 school) on cached teacher-forced scores; full native guard not passed.",
+    "No independent DEV/EXAM or fresh semantic transfer test."
+  ],
+  "policy": {
+    "single_lineage": true,
+    "qmoe2": "paused; retained for research rollback",
+    "production_promotion": false,
+    "train_only": true,
+    "train_head_without_core": false,
+    "require_joint_gain": true,
+    "require_counterfactual_role_binding": true,
+    "require_free_generation": true,
+    "avoid_growing_head_into_external_model": true,
+    "immutable_seed": true,
+    "legacy_baselines_unchanged": true
+  }
+}
