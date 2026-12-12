@@ -1,0 +1,43 @@
+name: QMoE2 R2C intermediate scale calibration
+on:
+  push:
+    branches: [research/qmoe2-layerwise-restart-20261212]
+    paths: ['research/qmoe2/r2_scale_calibration.py', '.github/workflows/qmoe2-r2-calibration.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qmoe2-r2-calibration
+  cancel-in-progress: false
+jobs:
+  calibrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore exact R2 archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 48961320246 --name qmoe2-r2-int6 --dir r2-source
+      - name: Install pinned CPU dependencies
+        run: |
+          python -m py_compile research/qmoe2/r2_scale_calibration.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Calibrate fixed-code INT6 scales and measure held-out generation
+        run: python -u research/qmoe2/r2_scale_calibration.py r2-source
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe2-r2-calibration
+          path: qmoe2-r2-calibration/
+          retention-days: 90
+          if-no-files-found: warn
