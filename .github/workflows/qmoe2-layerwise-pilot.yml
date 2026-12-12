@@ -1,0 +1,42 @@
+name: QMoE2 clean layerwise pilot
+on:
+  push:
+    branches: [research/qmoe2-layerwise-restart-20261212]
+    paths:
+      - 'research/qmoe2/layerwise_pilot.py'
+      - '.github/workflows/qmoe2-layerwise-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qmoe2-clean-layerwise-pilot
+  cancel-in-progress: false
+jobs:
+  pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU dependencies
+        run: |
+          python -m py_compile research/qmoe2/layerwise_pilot.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Run original model and sequential gated INT8 pilot
+        run: python -u research/qmoe2/layerwise_pilot.py
+      - name: Preserve reports and actual packed layer archives
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qmoe2-clean-layerwise-pilot
+          path: qmoe2-layerwise/
+          retention-days: 90
+          if-no-files-found: warn
