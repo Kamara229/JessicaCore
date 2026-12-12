@@ -1,0 +1,71 @@
+name: CALIBRI 3.0 A11.55 frozen guard ledger audit
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths:
+      - .github/workflows/calibri3-a1155-frozen-history.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONPATH: .:research:research/calibri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v4
+        with:
+          python-version: '3.12'
+      - name: Install audit dependencies
+        run: |
+          python -m pip install 'torch==2.5.1' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'numpy==1.26.4' 'scipy==1.14.1' 'transformers==4.46.3' 'datasets==2.21.0' 'pyarrow==17.0.0' 'pandas==2.2.3' 'python-dateutil==2.9.0.post0' 'safetensors==0.4.5' 'huggingface_hub==0.27.1' 'accelerate==1.1.1' 'protobuf==5.28.3' 'Jinja2==3.1.6' 'wordfreq==3.1.1'
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-guard-cache-a1015
+          run-id: 47892095472
+          path: inputs/guard_history/a1015
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-guard-cache-b54
+          run-id: 47892095472
+          path: inputs/guard_history/b54
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-guard-cache-f54
+          run-id: 47892095472
+          path: inputs/guard_history/f54
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-guard-cache-h54
+          run-id: 47892095472
+          path: inputs/guard_history/h54
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-guard-cache-b55
+          run-id: 47892095472
+          path: inputs/guard_history/b55
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-guard-cache-f55
+          run-id: 47892095472
+          path: inputs/guard_history/f55
+          github-token: ${{ github.token }}
+      - name: Verify all pinned target arrays and exact cumulative reserve
+        run: python -u -m research.calibri3.language.native_frozen_guard_history
+      - uses: actions/upload-artifact@v4
+        with:
+          name: calibri3-a1155-frozen-history-audit
+          path: frozen_guard_audit/REPORT.json
+          retention-days: 30
+          if-no-files-found: error

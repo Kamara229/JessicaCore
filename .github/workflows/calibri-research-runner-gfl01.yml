@@ -1,0 +1,62 @@
+name: Calibri GFL-01 ten-minute direct HEAD continuation
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths: ['research/calibri3/runner/GFL01_REQUEST.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri3-research-runner-exclusive
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OMP_DYNAMIC: 'FALSE'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  gfl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Establish ten-minute budget
+        run: echo "DIRECT_DEADLINE=$(($(date +%s) + 540))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore one exact candidate and cached TRAIN data
+        id: restore
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m py_compile research/calibri3/runner/{gfl01_restore,gfl01_worker}.py
+          python research/calibri3/runner/gfl01_restore.py
+      - name: Install pinned CPU dependencies and bootstrap native
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install --retries 1 --timeout 30 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 1 --timeout 30 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,head_direct_worker,gfl01_worker}.py "$RUNNER_TEMP/calibri/"
+      - name: Direct train single HEAD and test native generation
+        run: |
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          if (( remaining <= 0 )); then echo 'Budget exhausted during setup'; exit 0; fi
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$remaining" python -u "$RUNNER_TEMP/calibri/gfl01_worker.py" || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "GFL_DEADLINE_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Preserve exact seed identity and experiment evidence
+        if: always() && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gfl01-${{ github.run_attempt }}-99
+          path: |
+            direct-state/gfl/
+            direct-state/GFL_IDENTITY.json
+            direct-state/PREPARED.json
+          retention-days: 90
+          if-no-files-found: error

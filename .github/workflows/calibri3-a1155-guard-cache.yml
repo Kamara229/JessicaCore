@@ -1,0 +1,165 @@
+name: CALIBRI 3.0 A11.55 exact historical guard cache
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths:
+      - research/calibri3/language/native_a1155_guard_cache_build.py
+      - .github/workflows/calibri3-a1155-guard-cache.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri3-a1155-guard-cache
+  cancel-in-progress: false
+jobs:
+  course:
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        checkpoint: [a1015, b54, f54, h54, b55, f55]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GUARD_CHECKPOINT: ${{ matrix.checkpoint }}
+      PYTHONPATH: .:research:research/calibri
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      HF_HUB_OFFLINE: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      TOKENIZERS_PARALLELISM: 'false'
+    steps:
+      - name: Record diagnostic start
+        run: echo "C3_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v4
+        with:
+          python-version: '3.12'
+      - name: Install pinned research dependencies
+        run: |
+          python -m pip install 'torch==2.5.1' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'numpy==1.26.4' 'scipy==1.14.1' 'transformers==4.46.3' 'datasets==2.21.0' 'pyarrow==17.0.0' 'pandas==2.2.3' 'python-dateutil==2.9.0.post0' 'safetensors==0.4.5' 'huggingface_hub==0.27.1' 'accelerate==1.1.1' 'protobuf==5.28.3' 'Jinja2==3.1.6' 'wordfreq==3.1.1'
+          sudo apt-get update -qq && sudo apt-get install -y libpcre2-dev zlib1g-dev
+          python -m py_compile research/calibri3/language/native_a1155_guard_cache_build.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri-fusion-growth-f08-runtime-budget-G0
+          run-id: 45671309936
+          path: inputs/f08
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-legacy-64
+          run-id: 46260077148
+          path: inputs/prior
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-integrated-tokenizer-sweep
+          run-id: 46245763485
+          path: inputs/sweep
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-vocab-4096
+          run-id: 46264426027
+          path: inputs/vocab
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-tokenizer-4096
+          run-id: 46266225127
+          path: inputs/tokenizer
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-extended-full-coverage
+          run-id: 46316372353
+          path: inputs/parent
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-extended-context-residual
+          run-id: 46331990131
+          path: inputs/c3p4
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a62m-combined
+          run-id: 46477286815
+          path: inputs/a62m
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a73-six-layer-joint
+          run-id: 46509263403
+          path: inputs/a73
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a913-pair-margin
+          run-id: 46547581249
+          path: inputs/a913
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a115-cached-chain
+          run-id: 46915812838
+          path: inputs/a115
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a1154b-sequence
+          run-id: 47569311782
+          path: inputs/b54
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a1154f-ce-feasible
+          run-id: 47589538001
+          path: inputs/f54
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a1154h-ce-repair
+          run-id: 47610136279
+          path: inputs/h54
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a1155b-component-search
+          run-id: 47637657585
+          path: inputs/joint55
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a1155f-acquisition-joint
+          run-id: 47686586429
+          path: inputs/f55
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a1155g-attestation
+          run-id: 47758411170
+          path: inputs/g55
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a1155h-focus-reinforce
+          run-id: 47778315868
+          path: inputs/h55
+          github-token: ${{ github.token }}
+      - name: Build exact native target metrics for one frozen checkpoint
+        run: python -u -m research.calibri3.language.native_a1155_guard_cache_build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: calibri3-guard-cache-${{ matrix.checkpoint }}
+          path: |
+            guard_cache_results/entries/
+            guard_cache_results/CACHE_REPORT.json
+          retention-days: 30
+          if-no-files-found: error

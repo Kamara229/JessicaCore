@@ -1,0 +1,53 @@
+name: Calibri original QMoE dense 134M reference
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths: ['research/calibri3/runner/QMOE_EXACT_REQUEST.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri-qmoe-exact-reference
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+  HF_HUB_DISABLE_XET: '1'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+jobs:
+  qmoe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Set budget
+        run: echo "DIRECT_DEADLINE=$(($(date +%s) + 13*60))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install --retries 1 --timeout 40 numpy==2.3.5
+          python -m pip install --retries 1 --timeout 40 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 1 --timeout 40 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Execute original QMoE quantization and physical dictionary encoding
+        run: |
+          python -m py_compile research/calibri3/runner/qmoe_reference/*.py
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          if (( remaining <= 0 )); then exit 0; fi
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$remaining" python -u research/calibri3/runner/qmoe_reference/worker.py || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "REFERENCE_BUDGET_EXHAUSTED"; exit 0; fi
+          exit "$rc"
+      - name: Preserve packed matrices and actual quality evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qmoe-exact-${{ github.run_attempt }}
+          path: |
+            qmoe-exact-result/REPORT.json
+            qmoe-exact-result/model.qmoe
+            qmoe-exact-result/packed/
+          retention-days: 90
+          if-no-files-found: warn

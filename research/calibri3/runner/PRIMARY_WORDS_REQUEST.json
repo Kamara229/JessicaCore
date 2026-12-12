@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "request_id": "PRIMARY-WORDS-4H-20261212",
+  "budget_minutes": 240,
+  "seed_head": "ef2a9940eab8dcc49dcf49e0c6c3abb4dba4c4399b4ad859d533782e8c3679be",
+  "bank": "b33e521a630631318453ad1d7600a2b685c2162fb7e453173916701714ac4d59",
+  "previous_run": 48941635089,
+  "previous_artifact": 16610983727,
+  "previous_artifact_sha256": "f896e964e9b22a6d7a30e913ae9a8ec4cf7aca90a2ba82043669dc40c6ea45a9",
+  "train_only": true,
+  "production_promotion": false,
+  "objective": "Whole-word curriculum: subject, action, object, full sentence. Word-group margin, true rollout first divergence, conservative FP16 updates, targeted physical CORE updates, real 568-row generation, CORE counterfactual and legacy gates. One active lineage.",
+  "word_target": 0.95,
+  "sentence_target": 0.9,
+  "hard_bpp_limit": 0.7
+}

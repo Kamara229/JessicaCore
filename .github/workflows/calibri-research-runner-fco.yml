@@ -1,0 +1,1168 @@
+name: Calibri FCO overnight functional research
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths: ['research/calibri3/runner/FCO_REQUEST.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri3-research-runner-exclusive
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OMP_DYNAMIC: 'FALSE'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  calibration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Set bounded stage deadline
+        run: echo "FCO_DEADLINE=$(($(date +%s) + 82*60))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify source and restore latest durable checkpoint
+        id: restore
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m py_compile research/calibri3/runner/{fco_worker,fco_restore}.py
+          bash -n research/calibri3/runner/fco_bounded.sh
+          python research/calibri3/runner/fco_restore.py 1
+      - name: Pinned CPU dependencies
+        timeout-minutes: 12
+        run: |
+          python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+      - name: Restore and verify immutable native inputs
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,fco_worker}.py "$RUNNER_TEMP/calibri/"
+      - name: Functional gradient and curvature calibration 0
+        id: part1
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh calibrate --first 0 --last 24
+      - name: Save stage 1 checkpoint 1
+        if: always() && steps.restore.outcome == 'success' && steps.part1.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-1-1
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Functional gradient and curvature calibration 24
+        id: part2
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh calibrate --first 24 --last 48
+      - name: Save stage 1 checkpoint 2
+        if: always() && steps.restore.outcome == 'success' && steps.part2.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-1-2
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Functional gradient and curvature calibration 48
+        id: part3
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh calibrate --first 48 --last 72
+      - name: Save stage 1 checkpoint 3
+        if: always() && steps.restore.outcome == 'success' && steps.part3.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-1-3
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Functional gradient and curvature calibration 72
+        id: part4
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh calibrate --first 72 --last 96
+      - name: Save stage 1 checkpoint 4
+        if: always() && steps.restore.outcome == 'success' && steps.part4.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-1-4
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Functional gradient and curvature calibration 96
+        id: part5
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh calibrate --first 96 --last 120
+      - name: Save stage 1 checkpoint 5
+        if: always() && steps.restore.outcome == 'success' && steps.part5.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-1-5
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Functional gradient and curvature calibration 120
+        id: part6
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh calibrate --first 120 --last 144
+      - name: Save stage 1 checkpoint 6
+        if: always() && steps.restore.outcome == 'success' && steps.part6.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-1-6
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Functional gradient and curvature calibration 144
+        id: part7
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh calibrate --first 144 --last 168
+      - name: Save stage 1 checkpoint 7
+        if: always() && steps.restore.outcome == 'success' && steps.part7.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-1-7
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Functional gradient and curvature calibration 168
+        id: part8
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh calibrate --first 168 --last 192
+      - name: Save stage 1 checkpoint 8
+        if: always() && steps.restore.outcome == 'success' && steps.part8.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-1-8
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Functional gradient and curvature calibration 192
+        id: part9
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh calibrate --first 192 --last 216
+      - name: Save stage 1 checkpoint 9
+        if: always() && steps.restore.outcome == 'success' && steps.part9.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-1-9
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Functional gradient and curvature calibration 216
+        id: part10
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh calibrate --first 216 --last 240
+      - name: Save stage 1 checkpoint 10
+        if: always() && steps.restore.outcome == 'success' && steps.part10.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-1-10
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Functional gradient and curvature calibration 240
+        id: part11
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh calibrate --first 240 --last 264
+      - name: Save stage 1 checkpoint 11
+        if: always() && steps.restore.outcome == 'success' && steps.part11.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-1-11
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Functional gradient and curvature calibration 264
+        id: part12
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh calibrate --first 264 --last 284
+      - name: Save stage 1 checkpoint 12
+        if: always() && steps.restore.outcome == 'success' && steps.part12.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-1-12
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Verify full calibration and group sensitivity
+        id: part13
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh calibration-report
+      - name: Save stage 1 checkpoint 13
+        if: always() && steps.restore.outcome == 'success' && steps.part13.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-1-13
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Save final stage 1 state
+        if: always() && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-1-99
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+  proposals:
+    needs: calibration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Set bounded stage deadline
+        run: echo "FCO_DEADLINE=$(($(date +%s) + 82*60))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify source and restore latest durable checkpoint
+        id: restore
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m py_compile research/calibri3/runner/{fco_worker,fco_restore}.py
+          bash -n research/calibri3/runner/fco_bounded.sh
+          python research/calibri3/runner/fco_restore.py 2
+      - name: Pinned CPU dependencies
+        timeout-minutes: 12
+        run: |
+          python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+      - name: Restore and verify immutable native inputs
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,fco_worker}.py "$RUNNER_TEMP/calibri/"
+      - name: Matched physical proposal 0
+        id: part1
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh propose --first 0
+      - name: Save stage 2 checkpoint 1
+        if: always() && steps.restore.outcome == 'success' && steps.part1.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-1
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Native TRAIN screen 0
+        id: part2
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh screen --first 0
+      - name: Save stage 2 checkpoint 2
+        if: always() && steps.restore.outcome == 'success' && steps.part2.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-2
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Matched physical proposal 1
+        id: part3
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh propose --first 1
+      - name: Save stage 2 checkpoint 3
+        if: always() && steps.restore.outcome == 'success' && steps.part3.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-3
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Native TRAIN screen 1
+        id: part4
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh screen --first 1
+      - name: Save stage 2 checkpoint 4
+        if: always() && steps.restore.outcome == 'success' && steps.part4.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-4
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Matched physical proposal 2
+        id: part5
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh propose --first 2
+      - name: Save stage 2 checkpoint 5
+        if: always() && steps.restore.outcome == 'success' && steps.part5.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-5
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Native TRAIN screen 2
+        id: part6
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh screen --first 2
+      - name: Save stage 2 checkpoint 6
+        if: always() && steps.restore.outcome == 'success' && steps.part6.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-6
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Matched physical proposal 3
+        id: part7
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh propose --first 3
+      - name: Save stage 2 checkpoint 7
+        if: always() && steps.restore.outcome == 'success' && steps.part7.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-7
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Native TRAIN screen 3
+        id: part8
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh screen --first 3
+      - name: Save stage 2 checkpoint 8
+        if: always() && steps.restore.outcome == 'success' && steps.part8.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-8
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Matched physical proposal 4
+        id: part9
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh propose --first 4
+      - name: Save stage 2 checkpoint 9
+        if: always() && steps.restore.outcome == 'success' && steps.part9.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-9
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Native TRAIN screen 4
+        id: part10
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh screen --first 4
+      - name: Save stage 2 checkpoint 10
+        if: always() && steps.restore.outcome == 'success' && steps.part10.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-10
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Matched physical proposal 5
+        id: part11
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh propose --first 5
+      - name: Save stage 2 checkpoint 11
+        if: always() && steps.restore.outcome == 'success' && steps.part11.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-11
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Native TRAIN screen 5
+        id: part12
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh screen --first 5
+      - name: Save stage 2 checkpoint 12
+        if: always() && steps.restore.outcome == 'success' && steps.part12.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-12
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Matched physical proposal 6
+        id: part13
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh propose --first 6
+      - name: Save stage 2 checkpoint 13
+        if: always() && steps.restore.outcome == 'success' && steps.part13.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-13
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Native TRAIN screen 6
+        id: part14
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh screen --first 6
+      - name: Save stage 2 checkpoint 14
+        if: always() && steps.restore.outcome == 'success' && steps.part14.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-14
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Matched physical proposal 7
+        id: part15
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh propose --first 7
+      - name: Save stage 2 checkpoint 15
+        if: always() && steps.restore.outcome == 'success' && steps.part15.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-15
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Native TRAIN screen 7
+        id: part16
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh screen --first 7
+      - name: Save stage 2 checkpoint 16
+        if: always() && steps.restore.outcome == 'success' && steps.part16.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-16
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Verify physical candidate inventory
+        id: part17
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh proposal-report
+      - name: Save stage 2 checkpoint 17
+        if: always() && steps.restore.outcome == 'success' && steps.part17.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-17
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Save final stage 2 state
+        if: always() && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-2-99
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+  guards:
+    needs: proposals
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    steps:
+      - name: Set bounded stage deadline
+        run: echo "FCO_DEADLINE=$(($(date +%s) + 202*60))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify source and restore latest durable checkpoint
+        id: restore
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m py_compile research/calibri3/runner/{fco_worker,fco_restore}.py
+          bash -n research/calibri3/runner/fco_bounded.sh
+          python research/calibri3/runner/fco_restore.py 3
+      - name: Pinned CPU dependencies
+        timeout-minutes: 12
+        run: |
+          python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+      - name: Restore and verify immutable native inputs
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,fco_worker}.py "$RUNNER_TEMP/calibri/"
+      - name: Legacy full guard batches 0 to 2
+        id: part1
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 0 --first 0 --last 3
+      - name: Save stage 3 checkpoint 1
+        if: always() && steps.restore.outcome == 'success' && steps.part1.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-1
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Legacy full guard batches 3 to 5
+        id: part2
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 0 --first 3 --last 6
+      - name: Save stage 3 checkpoint 2
+        if: always() && steps.restore.outcome == 'success' && steps.part2.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-2
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Legacy full guard batches 6 to 8
+        id: part3
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 0 --first 6 --last 9
+      - name: Save stage 3 checkpoint 3
+        if: always() && steps.restore.outcome == 'success' && steps.part3.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-3
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Legacy full guard batches 9 to 11
+        id: part4
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 0 --first 9 --last 12
+      - name: Save stage 3 checkpoint 4
+        if: always() && steps.restore.outcome == 'success' && steps.part4.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-4
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Legacy full guard batches 12 to 14
+        id: part5
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 0 --first 12 --last 15
+      - name: Save stage 3 checkpoint 5
+        if: always() && steps.restore.outcome == 'success' && steps.part5.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-5
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Legacy full guard batches 15 to 17
+        id: part6
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 0 --first 15 --last 18
+      - name: Save stage 3 checkpoint 6
+        if: always() && steps.restore.outcome == 'success' && steps.part6.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-6
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 0 to 2
+        id: part7
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 0 --last 3
+      - name: Save stage 3 checkpoint 7
+        if: always() && steps.restore.outcome == 'success' && steps.part7.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-7
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 3 to 5
+        id: part8
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 3 --last 6
+      - name: Save stage 3 checkpoint 8
+        if: always() && steps.restore.outcome == 'success' && steps.part8.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-8
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 6 to 8
+        id: part9
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 6 --last 9
+      - name: Save stage 3 checkpoint 9
+        if: always() && steps.restore.outcome == 'success' && steps.part9.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-9
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 9 to 11
+        id: part10
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 9 --last 12
+      - name: Save stage 3 checkpoint 10
+        if: always() && steps.restore.outcome == 'success' && steps.part10.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-10
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 12 to 14
+        id: part11
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 12 --last 15
+      - name: Save stage 3 checkpoint 11
+        if: always() && steps.restore.outcome == 'success' && steps.part11.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-11
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 15 to 17
+        id: part12
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 15 --last 18
+      - name: Save stage 3 checkpoint 12
+        if: always() && steps.restore.outcome == 'success' && steps.part12.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-12
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 18 to 20
+        id: part13
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 18 --last 21
+      - name: Save stage 3 checkpoint 13
+        if: always() && steps.restore.outcome == 'success' && steps.part13.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-13
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 21 to 23
+        id: part14
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 21 --last 24
+      - name: Save stage 3 checkpoint 14
+        if: always() && steps.restore.outcome == 'success' && steps.part14.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-14
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 24 to 26
+        id: part15
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 24 --last 27
+      - name: Save stage 3 checkpoint 15
+        if: always() && steps.restore.outcome == 'success' && steps.part15.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-15
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 27 to 29
+        id: part16
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 27 --last 30
+      - name: Save stage 3 checkpoint 16
+        if: always() && steps.restore.outcome == 'success' && steps.part16.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-16
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 30 to 32
+        id: part17
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 30 --last 33
+      - name: Save stage 3 checkpoint 17
+        if: always() && steps.restore.outcome == 'success' && steps.part17.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-17
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 33 to 35
+        id: part18
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 33 --last 36
+      - name: Save stage 3 checkpoint 18
+        if: always() && steps.restore.outcome == 'success' && steps.part18.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-18
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 36 to 38
+        id: part19
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 36 --last 39
+      - name: Save stage 3 checkpoint 19
+        if: always() && steps.restore.outcome == 'success' && steps.part19.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-19
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 39 to 41
+        id: part20
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 39 --last 42
+      - name: Save stage 3 checkpoint 20
+        if: always() && steps.restore.outcome == 'success' && steps.part20.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-20
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 42 to 44
+        id: part21
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 42 --last 45
+      - name: Save stage 3 checkpoint 21
+        if: always() && steps.restore.outcome == 'success' && steps.part21.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-21
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 45 to 47
+        id: part22
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 45 --last 48
+      - name: Save stage 3 checkpoint 22
+        if: always() && steps.restore.outcome == 'success' && steps.part22.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-22
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 48 to 50
+        id: part23
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 48 --last 51
+      - name: Save stage 3 checkpoint 23
+        if: always() && steps.restore.outcome == 'success' && steps.part23.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-23
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: School full guard batches 51 to 53
+        id: part24
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard --group 1 --first 51 --last 54
+      - name: Save stage 3 checkpoint 24
+        if: always() && steps.restore.outcome == 'success' && steps.part24.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-24
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Require full terminal protection evidence
+        id: part25
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh guard-report
+      - name: Save stage 3 checkpoint 25
+        if: always() && steps.restore.outcome == 'success' && steps.part25.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-25
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Save final stage 3 state
+        if: always() && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-3-99
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+  generation:
+    needs: guards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Set bounded stage deadline
+        run: echo "FCO_DEADLINE=$(($(date +%s) + 82*60))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify source and restore latest durable checkpoint
+        id: restore
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m py_compile research/calibri3/runner/{fco_worker,fco_restore}.py
+          bash -n research/calibri3/runner/fco_bounded.sh
+          python research/calibri3/runner/fco_restore.py 4
+      - name: Pinned CPU dependencies
+        timeout-minutes: 12
+        run: |
+          python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+      - name: Restore and verify immutable native inputs
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,fco_worker}.py "$RUNNER_TEMP/calibri/"
+      - name: GQM native diagnostics 0
+        id: part1
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 0 --last 16
+      - name: Save stage 4 checkpoint 1
+        if: always() && steps.restore.outcome == 'success' && steps.part1.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-1
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 16
+        id: part2
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 16 --last 32
+      - name: Save stage 4 checkpoint 2
+        if: always() && steps.restore.outcome == 'success' && steps.part2.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-2
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 32
+        id: part3
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 32 --last 48
+      - name: Save stage 4 checkpoint 3
+        if: always() && steps.restore.outcome == 'success' && steps.part3.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-3
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 48
+        id: part4
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 48 --last 64
+      - name: Save stage 4 checkpoint 4
+        if: always() && steps.restore.outcome == 'success' && steps.part4.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-4
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 64
+        id: part5
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 64 --last 80
+      - name: Save stage 4 checkpoint 5
+        if: always() && steps.restore.outcome == 'success' && steps.part5.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-5
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 80
+        id: part6
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 80 --last 96
+      - name: Save stage 4 checkpoint 6
+        if: always() && steps.restore.outcome == 'success' && steps.part6.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-6
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 96
+        id: part7
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 96 --last 112
+      - name: Save stage 4 checkpoint 7
+        if: always() && steps.restore.outcome == 'success' && steps.part7.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-7
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 112
+        id: part8
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 112 --last 128
+      - name: Save stage 4 checkpoint 8
+        if: always() && steps.restore.outcome == 'success' && steps.part8.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-8
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 128
+        id: part9
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 128 --last 144
+      - name: Save stage 4 checkpoint 9
+        if: always() && steps.restore.outcome == 'success' && steps.part9.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-9
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 144
+        id: part10
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 144 --last 160
+      - name: Save stage 4 checkpoint 10
+        if: always() && steps.restore.outcome == 'success' && steps.part10.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-10
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 160
+        id: part11
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 160 --last 176
+      - name: Save stage 4 checkpoint 11
+        if: always() && steps.restore.outcome == 'success' && steps.part11.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-11
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 176
+        id: part12
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 176 --last 192
+      - name: Save stage 4 checkpoint 12
+        if: always() && steps.restore.outcome == 'success' && steps.part12.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-12
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 192
+        id: part13
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 192 --last 208
+      - name: Save stage 4 checkpoint 13
+        if: always() && steps.restore.outcome == 'success' && steps.part13.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-13
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 208
+        id: part14
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 208 --last 224
+      - name: Save stage 4 checkpoint 14
+        if: always() && steps.restore.outcome == 'success' && steps.part14.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-14
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 224
+        id: part15
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 224 --last 240
+      - name: Save stage 4 checkpoint 15
+        if: always() && steps.restore.outcome == 'success' && steps.part15.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-15
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 240
+        id: part16
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 240 --last 256
+      - name: Save stage 4 checkpoint 16
+        if: always() && steps.restore.outcome == 'success' && steps.part16.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-16
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 256
+        id: part17
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 256 --last 272
+      - name: Save stage 4 checkpoint 17
+        if: always() && steps.restore.outcome == 'success' && steps.part17.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-17
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native diagnostics 272
+        id: part18
+        timeout-minutes: 47
+        run: |
+          if (( $(date +%s) + 240 > FCO_DEADLINE )); then echo "FCO budget reached"; exit 0; fi
+          bash research/calibri3/runner/fco_bounded.sh gqm --first 272 --last 284
+      - name: Save stage 4 checkpoint 18
+        if: always() && steps.restore.outcome == 'success' && steps.part18.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-18
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Report actual coverage and scientific evidence
+        id: part19
+        timeout-minutes: 47
+        run: |
+          bash research/calibri3/runner/fco_bounded.sh final-report
+      - name: Save stage 4 checkpoint 19
+        if: always() && steps.restore.outcome == 'success' && steps.part19.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-19
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Save final stage 4 state
+        if: always() && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fco-${{ github.run_attempt }}-4-99
+          path: fco-state/
+          retention-days: 90
+          if-no-files-found: error

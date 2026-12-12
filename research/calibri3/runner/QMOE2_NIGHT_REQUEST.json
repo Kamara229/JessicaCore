@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "request_id": "QMOE2-CALIBRI-NIGHT-20261212-verified-zip-root",
+  "total_budget_minutes": 480,
+  "stages": 4,
+  "stage_budget_minutes": 120,
+  "source_artifact": 16568497070,
+  "source_artifact_sha": "c8006072c4b5f42df43c812953bf90a1c64c346eaa43af6d0c2b531db9284c93",
+  "seed_head": "aff516030b7f92a22acd149cfe656ef682ceea031ee12f882ca2f66f943f13e2",
+  "bank": "b33e521a630631318453ad1d7600a2b685c2162fb7e453173916701714ac4d59",
+  "train_only": true,
+  "production_promotion": false,
+  "objective": "Eight-hour sequential recovery and conditioned generation. Frozen AD4 CORE; exact recovered QMoE2 compressed decoder and quantized bridge. Teacher activation local repair, bounded direct discrete learning, best generated text rollback, physical archive, standalone and shuffled/zero CORE controls. No external runtime changes."
+}

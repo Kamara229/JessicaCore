@@ -1,0 +1,75 @@
+"""A7.1 joint physical candidate search with exact native guards."""
+import time
+import numpy as np
+import torch
+from .native_a65_nra_boundary import capture
+from .native_a71_joint_gradient import joint_gradients,physical_candidates
+import shutil
+from .native_a64_relation_plan import pair_rank,rank_key
+from .native_a61_joint_learning import score_rows
+from .native_route_learning import train_values,sha
+from .native_text_bridge import TextRuntime
+from .native_experiment_parallel import ordered
+
+def fit_joint(plans,recipe,tokenizer,head,copy,prefixes,samples,pairs,
+                 fast,out,workers,base_ce,base_m,reserve,*,warm,early,first_layer=12):
+    start=time.perf_counter()
+    weights=np.asarray([s[3] for s in samples]);anchor=base_m>0
+    before=pair_rank(base_ce,base_m,pairs,weights)
+    focus=set(pairs.ravel().tolist())
+    rng=np.random.default_rng(20270301)
+    replay=sorted({i for i,s,y,w in samples if w>=4})
+    near=sorted(np.where(anchor)[0],key=lambda j:float(base_m[j]-reserve[j]))[:16]
+    hard=sorted({i for (i,s,y,w),m in zip(samples,base_m) if m<=0 and w<4})
+    take=lambda p,n:set(map(int,rng.choice(p,min(n,len(p)),replace=False)))
+    chosen=sorted({samples[j][0] for j in focus|set(near)}|take(replay,12)|take(hard,8))
+    ix={i:j for j,i in enumerate(chosen)}
+    mask=np.array([i in ix for i,s,y,w in samples]);inds=np.where(mask)[0]
+    remap={int(j):i for i,j in enumerate(inds)}
+    local=np.asarray([[remap[int(j)] for j in pair] for pair in pairs])
+    ss=[(ix[i],s,y,w) for i,s,y,w in samples if i in ix];ps=[prefixes[i] for i in chosen]
+    sw=weights[mask];screen_before=pair_rank(base_ce[mask],base_m[mask],local,sw)
+    boundary,native,meta=capture(plans,recipe,tokenizer,head,copy,ps,fast,early,out)
+    c,m=score_rows(native,ss)
+    assert np.array_equal(c,base_ce[mask]) and np.array_equal(m,base_m[mask])
+    torch.set_num_threads(workers)
+    t=time.perf_counter()
+    dg,gg,guards,grad,state=joint_gradients(plans,recipe,warm,copy,ps,ss,local,boundary,native,reserve[mask],first_layer=first_layer)
+    grad['seconds']=time.perf_counter()-t
+    print('A71_GRADIENT',grad,flush=True)
+    jobs=physical_candidates(plans,out,dg,gg,guards,state);del boundary,native,dg,gg,guards,state
+    print('A71_PROPOSALS',len(jobs),flush=True)
+    def evaluate(item,full):
+        label,candidate,details=item
+        name='a71_'+('full_' if full else 'screen_')+label
+        return train_values(TextRuntime(fast,candidate,out),name,
+            prefixes if full else ps,samples if full else ss,tokenizer,recipe,head,copy)
+    def improved(q,ref):
+        return q['both_correct']>=ref['both_correct'] and q['first_correct']>=ref['first_correct'] and q['global_ce']<ref['global_ce']-1e-7 and rank_key(q)<rank_key(ref)
+    rows=[];eligible=[]
+    for item,(c,m) in zip(jobs,ordered(lambda x:evaluate(x,False),jobs,workers)):
+        label,candidate,details=item;q=pair_rank(c,m,local,sw)
+        lost=int((anchor[mask]&(m<=0)).sum());fail=int((anchor[mask]&(m<reserve[mask])).sum())
+        rows.append({'label':label,'physical_update':details,'metrics':q,'lost':lost,'reserve_fail':fail})
+        if not lost and not fail and improved(q,screen_before):eligible.append((rank_key(q),label,item))
+    best=before;best_plans=plans;selected=None;final_m=base_m;final_ce=base_ce
+    shortlist=sorted(eligible,key=lambda v:v[:2])[:3]
+    for v,(c,m) in zip(shortlist,ordered(lambda x:evaluate(x[2],True),shortlist,workers)):
+        q=pair_rank(c,m,pairs,weights);lost=int((anchor&(m<=0)).sum());fail=int((anchor&(m<reserve)).sum())
+        next(x for x in rows if x['label']==v[1]).update(full=q,full_lost=lost,full_reserve_fail=fail)
+        if not lost and not fail and improved(q,before) and rank_key(q)<rank_key(best):
+            best=q;best_plans=v[2][1];selected=v[1];final_m=m;final_ce=c
+    candidate=list(best_plans)
+    tag={7:'A73',9:'A72',12:'A71'}[first_layer]
+    for i,name in ((0,tag+'_BANK.c3pk'),(2,tag+'_GT.bin'),(5,tag+'_NRA_GRAPH.bin')):
+        dest=out/name;shutil.copyfile(candidate[i],dest)
+        assert sha(dest)==sha(candidate[i]) and dest.stat().st_size==plans[i].stat().st_size
+        candidate[i]=dest
+    for _,trial,_ in jobs:
+        for i in (0,2,5):trial[i].unlink(missing_ok=True)
+    fit={'before':before,'after':best,'selected':selected,'gradient':grad,
+         'boundary_cache':meta,'proposals':rows,'screen_prefixes':len(ps),
+         'full_samples':len(samples),'full_candidates':len(shortlist),
+         'selected_update':next((row['physical_update'] for row in rows if row['label']==selected),None),
+         'parent_graph_sha':sha(plans[5]),'graph_sha':sha(candidate[5]),'fit_seconds':time.perf_counter()-start}
+    return candidate,fit,final_ce,final_m

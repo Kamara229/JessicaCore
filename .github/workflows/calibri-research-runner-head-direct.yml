@@ -1,0 +1,631 @@
+name: Calibri direct generation HEAD breakthrough research
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths: ['research/calibri3/runner/HEAD_DIRECT_REQUEST.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri3-research-runner-exclusive
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OMP_DYNAMIC: 'FALSE'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  head:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Establish single wall-time budget
+        run: echo "DIRECT_DEADLINE=$(($(date +%s) + 230*60))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore exact AD4 and AD5 evidence
+        id: restore
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m py_compile research/calibri3/runner/{head_direct_restore,head_direct_worker}.py
+          python research/calibri3/runner/head_direct_restore.py
+      - name: Pinned CPU dependencies
+        timeout-minutes: 12
+        run: |
+          python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+      - name: Verify native backend
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,head_direct_worker}.py "$RUNNER_TEMP/calibri/"
+      - name: Direct head adaptive window 1
+        id: w1
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 1
+        if: always() && steps.restore.outcome == 'success' && steps.w1.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-1
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 2
+        id: w2
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 2
+        if: always() && steps.restore.outcome == 'success' && steps.w2.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-2
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 3
+        id: w3
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 3
+        if: always() && steps.restore.outcome == 'success' && steps.w3.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-3
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 4
+        id: w4
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 4
+        if: always() && steps.restore.outcome == 'success' && steps.w4.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-4
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 5
+        id: w5
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 5
+        if: always() && steps.restore.outcome == 'success' && steps.w5.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-5
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 6
+        id: w6
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 6
+        if: always() && steps.restore.outcome == 'success' && steps.w6.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-6
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 7
+        id: w7
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 7
+        if: always() && steps.restore.outcome == 'success' && steps.w7.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-7
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 8
+        id: w8
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 8
+        if: always() && steps.restore.outcome == 'success' && steps.w8.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-8
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 9
+        id: w9
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 9
+        if: always() && steps.restore.outcome == 'success' && steps.w9.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-9
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 10
+        id: w10
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 10
+        if: always() && steps.restore.outcome == 'success' && steps.w10.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-10
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 11
+        id: w11
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 11
+        if: always() && steps.restore.outcome == 'success' && steps.w11.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-11
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 12
+        id: w12
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 12
+        if: always() && steps.restore.outcome == 'success' && steps.w12.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-12
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 13
+        id: w13
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 13
+        if: always() && steps.restore.outcome == 'success' && steps.w13.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-13
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 14
+        id: w14
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 14
+        if: always() && steps.restore.outcome == 'success' && steps.w14.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-14
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 15
+        id: w15
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 15
+        if: always() && steps.restore.outcome == 'success' && steps.w15.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-15
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 16
+        id: w16
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 16
+        if: always() && steps.restore.outcome == 'success' && steps.w16.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-16
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 17
+        id: w17
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 17
+        if: always() && steps.restore.outcome == 'success' && steps.w17.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-17
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 18
+        id: w18
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 18
+        if: always() && steps.restore.outcome == 'success' && steps.w18.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-18
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 19
+        id: w19
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 19
+        if: always() && steps.restore.outcome == 'success' && steps.w19.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-19
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 20
+        id: w20
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 20
+        if: always() && steps.restore.outcome == 'success' && steps.w20.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-20
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 21
+        id: w21
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 21
+        if: always() && steps.restore.outcome == 'success' && steps.w21.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-21
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 22
+        id: w22
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 22
+        if: always() && steps.restore.outcome == 'success' && steps.w22.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-22
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 23
+        id: w23
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 23
+        if: always() && steps.restore.outcome == 'success' && steps.w23.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-23
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 24
+        id: w24
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 24
+        if: always() && steps.restore.outcome == 'success' && steps.w24.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-24
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 25
+        id: w25
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 25
+        if: always() && steps.restore.outcome == 'success' && steps.w25.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-25
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 26
+        id: w26
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 26
+        if: always() && steps.restore.outcome == 'success' && steps.w26.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-26
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 27
+        id: w27
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 27
+        if: always() && steps.restore.outcome == 'success' && steps.w27.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-27
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 28
+        id: w28
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 28
+        if: always() && steps.restore.outcome == 'success' && steps.w28.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-28
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 29
+        id: w29
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 29
+        if: always() && steps.restore.outcome == 'success' && steps.w29.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-29
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 30
+        id: w30
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 30
+        if: always() && steps.restore.outcome == 'success' && steps.w30.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-30
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 31
+        id: w31
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 31
+        if: always() && steps.restore.outcome == 'success' && steps.w31.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-31
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 32
+        id: w32
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 32
+        if: always() && steps.restore.outcome == 'success' && steps.w32.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-32
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 33
+        id: w33
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 33
+        if: always() && steps.restore.outcome == 'success' && steps.w33.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-33
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 34
+        id: w34
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 34
+        if: always() && steps.restore.outcome == 'success' && steps.w34.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-34
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 35
+        id: w35
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 35
+        if: always() && steps.restore.outcome == 'success' && steps.w35.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-35
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 36
+        id: w36
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 36
+        if: always() && steps.restore.outcome == 'success' && steps.w36.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-36
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 37
+        id: w37
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 37
+        if: always() && steps.restore.outcome == 'success' && steps.w37.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-37
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Direct head adaptive window 38
+        id: w38
+        timeout-minutes: 14
+        run: |
+          if (( $(date +%s) + 180 >= DIRECT_DEADLINE )) || [[ -f direct-state/STOP.json ]]; then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          timeout --signal=TERM --kill-after=5s 780 python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --slice 540
+      - name: Save durable direct checkpoint 38
+        if: always() && steps.restore.outcome == 'success' && steps.w38.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-38
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Final native evidence report
+        if: always() && steps.restore.outcome == 'success'
+        timeout-minutes: 4
+        run: |
+          if [[ -f "$RUNNER_TEMP/calibri/head_direct_worker.py" ]]; then python -u "$RUNNER_TEMP/calibri/head_direct_worker.py" --final; fi
+      - name: Preserve terminal checkpoint including feature caches
+        if: always() && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: direct-${{ github.run_attempt }}-99
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error

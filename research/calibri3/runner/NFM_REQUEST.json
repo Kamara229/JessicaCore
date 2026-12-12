@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "request_id": "ad3-nfm-fco-180-20261210",
+  "budget_minutes": 180,
+  "source_artifact": 16428595077,
+  "ad3_sha": "0d83630b7edca233abf37201903c54a6fceb3a42fb757b69b4b4e7a0d59d0df9",
+  "parent_sha": "efd4ab9c67d339fce5b7d1957dcecb0492dbeaf8b0d3049ac9ed9554662bdbdd",
+  "seed_sha": "fb5286431b017715997e640268d461cb4810757a5bea4cdd5eb1080458c4c759",
+  "train_only": true,
+  "allow_production_promotion": false,
+  "allow_research_successor": true,
+  "objective": "Read-only paired AD3 output component ablations and native forced-first diagnostic; recompute full AD3 gradients and NFM first/slot1 margin gradients; optimize L8 existing physical coordinates with hard F55 and AD3 guard; rank native free generation gains first; continue sequentially on selected challenger with strict acceptance only on confirmed gain and conservative language gate. Checkpoint partial next-generation work; no DEV/EXAM."
+}
