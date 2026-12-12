@@ -1,4 +1,4 @@
-"""QMoE2 restart: cumulative single-layer INT8 pilot, no legacy weights."""
+"""QMoE2 clean cumulative INT8 sweep: verify pilot L1, defer L2, evaluate L3-L30."""
 import hashlib, json, os, re, time
 from pathlib import Path
 import numpy as np
@@ -38,6 +38,8 @@ def save_json(path, obj):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2))
     tmp.replace(path)
+def json_digest(obj):
+    return hashlib.sha256(json.dumps(obj,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 def digest(t):
     return hashlib.sha256(t.detach().cpu().contiguous().view(torch.uint8).numpy().tobytes()).hexdigest()
 def match_answer(s, expected):
@@ -100,16 +102,23 @@ seqs=[tok(t,return_tensors="pt").input_ids for t in REFS]
 baseline_hashes=layer_hashes()
 base=generate()
 base_logits=logits_for(seqs)
+assert n==134515008
+assert json_digest(baseline_hashes)=="29a2d250f42180aa406777fac8bfd1ddb04f5e5137036fe0c68e0af318484766", "original model differs from pilot"
+assert json_digest(base)=="32d85b9bd319cecb4dca5c7f92d24cf21e79fe3e1964f28dd2d3bc8b5c1c6d44", "baseline generation differs from pilot"
 report={"model":MODEL,"revision":REV,"parameters_unique":n,"source_storage_bits":16,
         "backend":"CPU float32; dequantized candidate weights, not native INT8 execution",
         "baseline":{"generation":base,"task_counts":counts(base),"layer_sha256":baseline_hashes},
         "gates":{"mean_kl_max":0.02,"max_sequence_mean_kl_max":0.10,"top1_agreement_min":0.90,
                  "delta_nll_max":0.05,"baseline_correct_regressions_max":0,"english_exact_text_agreement_min":0.70},
-        "steps":[]}
+        "prior_pilot_run":48947823042,"prior_pilot_artifact":16605442256,
+        "deferred_layers":[2],"deferred_reason":"L2 INT8 group64 rejected in pilot; leave source weights unchanged",
+        "planned_layers":[1]+list(range(3,31)), "complete":False,"steps":[]}
 save_json(OUT/"report.json",report)
 print("BASELINE",json.dumps(counts(base)),flush=True)
-# Pilot: only L1-L3 at 8 bits, each cumulative, rollback and stop on failure.
-for idx in range(3):
+# Reproduce exact accepted L1; never re-quantize L2 during this sweep.
+# Each next candidate is tested on the cumulative accepted state.
+last_accepted=base
+for idx in [0]+list(range(2,30)):
     start=time.monotonic()
     layer=model.model.layers[idx]
     before=layer_hashes()
@@ -137,6 +146,9 @@ for idx in range(3):
         assert torch.equal(p,rebuilt)
     reopened.close()
     cand=generate()
+    if idx==0:
+        assert hashlib.sha256(path.read_bytes()).hexdigest()=="457f42dbb5c3b9209fe3a7424deffc20c46cb8f80c9d4bf403aa1bc6e0b5d513", "L1 packed bytes differ from pilot"
+        assert json_digest(cand)=="32d85b9bd319cecb4dca5c7f92d24cf21e79fe3e1964f28dd2d3bc8b5c1c6d44", "L1 generation differs from pilot"
     metrics=compare(base_logits,logits_for(seqs),seqs)
     regressions=[a["id"] for a,b in zip(base,cand) if a["correct"] is True and b["correct"] is not True]
     en_pairs=[(a,b) for a,b in zip(base,cand) if a["id"].startswith("en")]
@@ -148,6 +160,9 @@ for idx in range(3):
           "dense_source_matrix_bytes":dense_bytes,"packed_archive_bytes":path.stat().st_size,
           "archive_sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"tensors":descriptions,
           "other_layers_unchanged":True,"seconds":time.monotonic()-start}
+    if idx==0:
+        assert accepted, "previously accepted L1 failed reproduction"
+        step["prior_pilot_reproduced"]=True
     if not accepted:
         with torch.no_grad():
             for name,p in layer.named_parameters():
@@ -155,10 +170,23 @@ for idx in range(3):
         assert layer_hashes()==before
         step["rollback_verified"]=True
         path.rename(OUT/f"L{idx+1:02d}-rejected-int8.npz")
+    else:
+        last_accepted=cand
+    assert layer_hashes()[1]==baseline_hashes[1], "deferred L2 modified"
     report["steps"].append(step)
     accepted_steps=[x for x in report["steps"] if x["accepted"]]
     report["effective_mixed_weight_bytes"]=2*n-sum(x["dense_source_matrix_bytes"]-x["packed_archive_bytes"] for x in accepted_steps)
     report["effective_mixed_bpp"]=8*report["effective_mixed_weight_bytes"]/n
     save_json(OUT/"report.json",report)
-    print("STEP",idx+1,accepted,json.dumps(metrics),flush=True)
-    if not accepted: break
+    report["accepted_layers"]=[x["layer"] for x in accepted_steps]
+    report["rejected_layers"]=[x["layer"] for x in report["steps"] if not x["accepted"]]
+    report["complete"]=idx==29
+    save_json(OUT/"report.json",report)
+    print("STEP",idx+1,accepted,json.dumps({"metrics":metrics,"regressions":regressions,"english_exact":exact,"mixed_bpp":report["effective_mixed_bpp"],"mixed_bytes":report["effective_mixed_weight_bytes"],"rollback_verified":step.get("rollback_verified",False)}),flush=True)
+    # Continue after rollback; never stop the sweep merely because a layer failed.
+assert report["complete"]
+report["final_generation"]=last_accepted
+report["final_layer_sha256"]=layer_hashes()
+report["final_task_counts"]=counts(last_accepted)
+save_json(OUT/"report.json",report)
+print("FINAL",json.dumps({k:report[k] for k in ("accepted_layers","rejected_layers","deferred_layers","effective_mixed_bpp","effective_mixed_weight_bytes","final_task_counts")}),flush=True)
