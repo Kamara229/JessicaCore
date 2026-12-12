@@ -1,0 +1,43 @@
+name: QMoE2 G1 global calibration and L2 INT6
+on:
+  push:
+    branches: [research/qmoe2-layerwise-restart-20261212]
+    paths: ['research/qmoe2/g1_global_calibration_l2_int6.py', '.github/workflows/qmoe2-g1-l2-int6.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qmoe2-g1-l2-int6
+  cancel-in-progress: false
+jobs:
+  calibrate-compress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore exact ASC checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 48992360409 --name qmoe2-l2-adaptive --dir asc-source
+      - name: Install pinned CPU dependencies
+        run: |
+          python -m py_compile research/qmoe2/g1_global_calibration_l2_int6.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Global scale calibration and adaptive L2 INT6 compression
+        run: python -u research/qmoe2/g1_global_calibration_l2_int6.py asc-source
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe2-g1-l2-int6
+          path: qmoe2-g1-l2-int6/
+          retention-days: 90
+          if-no-files-found: warn
