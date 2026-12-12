@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "request_id": "PRIMARY-JOINT-4H-20261212",
+  "budget_minutes": 240,
+  "source_run": 48964569223,
+  "source_artifact": 16621228979,
+  "source_zip_sha256": "1de7d510872bef3d825ab74f66c81ab477ff52d666f9d5e4c6ee6e4a3256853c",
+  "head": "860b312c9ff64a94199355e9d0dd034b89862a7a03b4eccd59181b04f4627421",
+  "bank": "73800644fb1e52bd77e29733660e4f88e075bba1a91439aaed0cf7a963593bdc",
+  "train_only": true,
+  "production_promotion": false,
+  "hard_bpp_limit": 0.7,
+  "objective": "Single word-group loss, simultaneous CORE and FP16 HEAD gradients, physical FP16 projection, gradual L8-L12 down codebook/scale expansion, native free-generation and CORE dependence gates."
+}
