@@ -1,0 +1,232 @@
+name: Kaggle 2.0 K2-005 physical post-compression weight calibration
+on:
+  push:
+    branches:
+      - research/qwen-kaggle
+    paths:
+      - .github/workflows/kaggle2-k005-weight-calibration.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaggle2-k003b-physical-inventory
+          run-id: 49112347895
+          github-token: ${{ github.token }}
+          path: inventory
+      - run: python -m pip install --quiet "gguf @ git+https://github.com/ggml-org/llama.cpp.git@b12966#subdirectory=gguf-py" requests huggingface_hub numpy
+      - name: Physical sample encoding and independent decode
+        run: |
+          python - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          import numpy as np
+          import requests
+          from gguf import GGMLQuantizationType,GGML_QUANT_SIZES
+          from gguf.quants import dequantize
+          from huggingface_hub import hf_hub_url
+          m=json.loads(Path("inventory/inventory.json").read_text())
+          assert m["revision"]=="f5d175de2cf7f720d45d6064019a81fcf056e986"
+          assert m["total"]["parameters"]==176943899520 and m["file_bytes"]==66379180698
+          root=Path("calibration"); root.mkdir()
+          target=m["total"]["parameters"]*2//8
+          projected=m["file_bytes"]
+          for t in m["tensors"]:
+              if t["type"]=="IQ4_NL" and t["parameters"]>50_000_000_000: projected+=t["parameters"]*33//128-t["bytes"]
+              elif t["type"] in ("IQ2_S","IQ2_XXS","Q2_0"): projected+=t["parameters"]*27//128-t["bytes"]
+          print("BUDGET",json.dumps({"target_bytes":target,"baseline_bytes":m["file_bytes"],"theoretical_bytes_all_expert_ternary_and_ngram_2bit":projected,"target_bpp":2,"note":"excludes future runtime/container overhead; not an accepted model"}),flush=True)
+          def fit(x,levels):
+              scale=np.maximum(np.sqrt(np.mean(x*x,axis=1,keepdims=True))/np.sqrt(np.mean(levels*levels)),1e-12)
+              best=np.full((x.shape[0],1),np.inf); best_s=scale.copy(); best_c=np.zeros(x.shape,dtype=np.uint8)
+              for mul in (0.5,0.75,1,1.25,1.5,2):
+                  s=scale*mul
+                  for _ in range(5):
+                      codes=np.argmin(np.abs(x[:,:,None]-s[:,:,None]*levels[None,None,:]),axis=2)
+                      v=levels[codes]
+                      s=np.maximum(np.sum(x*v,axis=1,keepdims=True)/np.maximum(np.sum(v*v,axis=1,keepdims=True),1e-12),0)
+                  s=s.astype("<f2").astype(np.float32)
+                  codes=np.argmin(np.abs(x[:,:,None]-s[:,:,None]*levels[None,None,:]),axis=2)
+                  err=np.mean((x-s*levels[codes])**2,axis=1,keepdims=True)
+                  improve=err<best
+                  best=np.where(improve,err,best); best_s=np.where(improve,s,best_s); best_c=np.where(improve,codes,best_c)
+              return best_s.astype("<f2"),best_c.astype(np.uint8)
+          def encode(x,kind):
+              levels=np.array([-3,-1,1,3] if kind=="q4code" else [-1,0,1],np.float32)
+              s,c=fit(x.reshape(-1,256),levels)
+              if kind=="q4code":
+                  q=c.reshape(-1,64,4)
+                  packed=(q[:,:,0]|q[:,:,1]<<2|q[:,:,2]<<4|q[:,:,3]<<6).astype(np.uint8)
+              else:
+                  q=np.pad(c,((0,0),(0,4))).reshape(-1,52,5).astype(np.uint16)
+                  packed=np.sum(q*np.array([1,3,9,27,81]),axis=2).astype(np.uint8)
+              return np.concatenate([s.view(np.uint8).reshape(-1,2),packed],axis=1).tobytes()
+          def decode(blob,kind):
+              stride=66 if kind=="q4code" else 54
+              a=np.frombuffer(blob,np.uint8).reshape(-1,stride)
+              s=a[:,:2].copy().view("<f2").astype(np.float32)
+              p=a[:,2:]
+              if kind=="q4code":
+                  c=np.stack([(p>>v)&3 for v in (0,2,4,6)],axis=2).reshape(-1,256)
+                  levels=np.array([-3,-1,1,3],np.float32)
+              else:
+                  assert (p<243).all()
+                  c=np.stack([(p//v)%3 for v in (1,3,9,27,81)],axis=2).reshape(-1,260)[:,:256]
+                  levels=np.array([-1,0,1],np.float32)
+              return (s*levels[c]).ravel()
+          # Train a shared normalized codebook only on calibration windows.
+          # The held-out windows never participate in codebook selection.
+          def learn_levels(train,k):
+              a=train.reshape(-1,256)
+              norm=np.maximum(np.sqrt(np.mean(a*a,axis=1,keepdims=True)),1e-12)
+              z=(a/norm).ravel()
+              levels=np.quantile(z,np.linspace(.1,.9,k)).astype(np.float32)
+              for _ in range(30):
+                  labels=np.argmin(np.abs(z[:,None]-levels[None,:]),axis=1)
+                  new=np.array([z[labels==j].mean() if (labels==j).any() else levels[j] for j in range(k)],np.float32)
+                  if np.max(np.abs(new-levels))<1e-5: break
+                  levels=new
+              return np.sort(levels).astype("<f2")
+          def codepack(c,k):
+              c=c.reshape(-1,256).astype(np.uint8)
+              if k==4:
+                  q=c.reshape(-1,64,4)
+                  return (q[:,:,0]|q[:,:,1]<<2|q[:,:,2]<<4|q[:,:,3]<<6).astype(np.uint8)
+              q=np.pad(c,((0,0),(0,4))).reshape(-1,52,5).astype(np.uint16)
+              return np.sum(q*np.array([1,3,9,27,81]),axis=2).astype(np.uint8)
+          def codeunpack(p,k):
+              if k==4: return np.stack([(p>>v)&3 for v in (0,2,4,6)],axis=2).reshape(-1,256)
+              assert (p<243).all()
+              return np.stack([(p//v)%3 for v in (1,3,9,27,81)],axis=2).reshape(-1,260)[:,:256]
+          def affine_fit(x,v):
+              # Least-squares post-compression calibration with fixed code assignments.
+              xm=x.mean(1,keepdims=True); vm=v.mean(1,keepdims=True)
+              s=np.maximum(np.sum((x-xm)*(v-vm),1,keepdims=True)/np.maximum(np.sum((v-vm)**2,1,keepdims=True),1e-20),0)
+              s=s.astype("<f2").astype(np.float32)
+              b=(xm-s*vm).astype("<f2").astype(np.float32)
+              return s,b
+          def encode_calibrated(x,levels,groups,exceptions,refine):
+              k=len(levels); lv=levels.astype(np.float32); n=len(x)//256
+              a=x.reshape(-1,256//groups)
+              rms=np.maximum(np.sqrt(np.mean(a*a,1,keepdims=True)),1e-12)
+              best=np.full((a.shape[0],1),np.inf)
+              best_c=np.zeros(a.shape,np.uint8)
+              best_s=np.zeros_like(best,dtype=np.float32); best_b=best_s.copy()
+              for mul in (0.65,0.85,1.0,1.2,1.5):
+                  sc=rms*mul/max(float(np.sqrt(np.mean(lv*lv))),1e-8)
+                  bi=np.zeros_like(sc)
+                  for _ in range(6 if refine else 1):
+                      c=np.argmin(np.abs(a[:,:,None]-sc[:,:,None]*lv[None,None,:]-bi[:,:,None]),2)
+                      sc,bi=affine_fit(a,lv[c])
+                  c=np.argmin(np.abs(a[:,:,None]-sc[:,:,None]*lv[None,None,:]-bi[:,:,None]),2)
+                  # Freeze assignments; recalibrate the physically stored FP16 scale and bias.
+                  sc,bi=affine_fit(a,lv[c])
+                  err=np.mean((a-sc*lv[c]-bi)**2,1,keepdims=True)
+                  improve=err<best
+                  best=np.where(improve,err,best)
+                  best_c=np.where(improve,c,best_c).astype(np.uint8)
+                  best_s=np.where(improve,sc,best_s); best_b=np.where(improve,bi,best_b)
+              packed=codepack(best_c,k)
+              scales=best_s.astype("<f2").reshape(n,groups)
+              bias=best_b.astype("<f2").reshape(n,groups)
+              body=np.concatenate([scales.view(np.uint8),bias.view(np.uint8),packed],1)
+              if exceptions:
+                  approx=(best_s*lv[best_c]+best_b).reshape(n,256)
+                  original=x.reshape(n,256)
+                  ix=np.argmax(np.abs(original-approx),1).astype(np.uint8)
+                  value=original[np.arange(n),ix].astype("<f2")
+                  # Stored exception overwrites one reconstructed weight per 256.
+                  body=np.concatenate([body,ix[:,None],value.view(np.uint8).reshape(n,2)],1)
+              # Header includes group count, exception flag, k, and number of blocks,
+              # plus the shared FP16 codebook. All counted in file size.
+              import struct
+              return struct.pack("<4sBBBI",b"K2C1",groups,int(exceptions),k,n)+levels.tobytes()+body.tobytes()
+          def decode_calibrated(blob):
+              import struct
+              h=struct.calcsize("<4sBBBI")
+              magic,g,exc,k,n=struct.unpack("<4sBBBI",blob[:h])
+              assert magic==b"K2C1" and g in (1,2,4) and k in (3,4) and exc in (0,1)
+              lv=np.frombuffer(blob[h:h+2*k],dtype="<f2").astype(np.float32)
+              psize=64 if k==4 else 52
+              stride=4*g+psize+3*exc
+              assert len(blob)==h+2*k+n*stride
+              body=np.frombuffer(blob[h+2*k:],np.uint8).reshape(n,stride)
+              scales=body[:,:2*g].copy().view("<f2").astype(np.float32).reshape(n,g,1)
+              bias=body[:,2*g:4*g].copy().view("<f2").astype(np.float32).reshape(n,g,1)
+              codes=codeunpack(body[:,4*g:4*g+psize],k).reshape(n,g,256//g)
+              out=(scales*lv[codes]+bias).reshape(n,256)
+              if exc:
+                  ix=body[:,4*g+psize]
+                  values=body[:,4*g+psize+1:].copy().view("<f2").reshape(n)
+                  out[np.arange(n),ix]=values
+              return out.ravel()
+          def metrics(x,y):
+              a=x.astype(np.float64); b=y.astype(np.float64)
+              return {"cosine":float(a@b/max(np.linalg.norm(a)*np.linalg.norm(b),1e-30)),"relative_rmse":float(np.linalg.norm(a-b)/max(np.linalg.norm(a),1e-30))}
+          fixture=np.random.default_rng(741).normal(size=256*16).astype(np.float32)
+          for k in (3,4):
+              lv=learn_levels(fixture,k)
+              for g in (1,2,4):
+                  for exc in (False,True):
+                      z=encode_calibrated(fixture,lv,g,exc,True)
+                      out=decode_calibrated(z)
+                      assert len(out)==len(fixture) and np.isfinite(out).all()
+                      assert z==encode_calibrated(fixture,lv,g,exc,True)
+          print("CALIBRATION_CODEC_ROUNDTRIP_PASS",flush=True)
+          x=np.random.default_rng(20261213).normal(size=256*8).astype(np.float32)
+          for kind,bits in [("q4code",2.0625),("ternary",1.6875)]:
+              z=encode(x,kind); y=decode(z,kind)
+              assert len(z)*8/len(x)==bits and y.shape==x.shape and np.isfinite(y).all()
+              assert z==encode(x,kind)
+          print("CODEC_SYNTHETIC_PASS",flush=True)
+          shards={s["path"]:s for s in m["shards"]}
+          selected=[t for t in m["tensors"] if (t["layer"] in (4,6) and t["type"] in ("IQ2_S","IQ2_XXS","Q2_0")) or (t["type"]=="IQ4_NL" and t["parameters"]>50_000_000_000)]
+          assert len(selected)==7,len(selected)
+          session=requests.Session()
+          rows=[]
+          for ti,t in enumerate(selected):
+              typ=GGMLQuantizationType[t["type"]]; block,bs=GGML_QUANT_SIZES[typ]
+              count=16384; stride=count//block*bs
+              n=t["parameters"]//count
+              indices=[min(n-1,(2*k+1)*n//32) for k in range(16)]
+              assert len(set(indices))==16
+              shard=shards[t["shard"]]
+              url=hf_hub_url(m["repo"],t["shard"],revision=m["revision"])
+              windows=[]
+              for idx in indices:
+                  start=shard["data_start"]+t["offset"]+idx*stride; end=start+stride-1
+                  with session.get(url,headers={"Range":f"bytes={start}-{end}","Accept-Encoding":"identity"},stream=True,timeout=(20,60)) as resp:
+                      assert resp.status_code==206 and resp.headers.get("Content-Range")==f"bytes {start}-{end}/{shard['file_bytes']}"
+                      raw=resp.raw.read(stride)
+                  assert len(raw)==stride
+                  d=dequantize(np.frombuffer(raw,np.uint8).reshape(1,-1),typ).astype(np.float32).ravel()
+                  assert len(d)==count and np.isfinite(d).all()
+                  windows.append(d)
+              train=np.concatenate(windows[::2]); x=np.concatenate(windows[1::2])
+              assert len(train)==len(x)==131072
+              for kind,k in (("q4code",4),("ternary",3)):
+                  baseline=encode(x,kind)
+                  base_metrics=metrics(x,decode(baseline,kind))
+                  levels=learn_levels(train,k)
+                  for groups,exc in ((1,False),(2,False),(4,False),(1,True),(2,True)):
+                      blob=encode_calibrated(x,levels,groups,exc,True)
+                      fn=root/f"sample_{ti}_{kind}_g{groups}_e{int(exc)}.bin"; fn.write_bytes(blob)
+                      restored=decode_calibrated(fn.read_bytes())
+                      post=metrics(x,restored)
+                      row={"tensor":t["name"],"layer":t["layer"],"source_type":t["type"],"source_bpp":t["bpp"],"train_weights":len(train),"heldout_weights":len(x),"candidate":kind,"groups":groups,"exceptions_per_block":int(exc),"physical_bytes":len(blob),"bpp":len(blob)*8/len(x),"baseline_bpp":len(baseline)*8/len(x),"before":base_metrics,"after":post,"rmse_improvement_pct":100*(1-post["relative_rmse"]/max(base_metrics["relative_rmse"],1e-30)),"sha256":hashlib.sha256(blob).hexdigest(),"status":"weight_calibration_only"}
+                      rows.append(row); print("CALIBRATION",json.dumps(row),flush=True)
+          (root/"calibration.json").write_text(json.dumps(rows,indent=2))
+          print("CALIBRATION_RESULT",json.dumps({"tensor_count":len(selected),"candidate_count":len(rows),"physical_roundtrip":True,"calibration_weights":sum(len(train) for _ in selected),"heldout_weights":sum(len(x) for _ in selected),"model_inference_verified":False}),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaggle2-k005-weight-calibration
+          path: calibration/
+          retention-days: 30
