@@ -1,0 +1,60 @@
+name: QMoE2 Q1 native audit portable rebuild
+on:
+  push:
+    branches: [research/qmoe2-layerwise-restart-20261212]
+    paths: ['.github/workflows/qmoe2-q1-native-resume.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native-resume:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore verified candidate and completed reference results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49122291325 --name qmoe2-n1-native --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49149104473 --name qmoe2-q1-recovery --dir recovered
+          mv recovered/q1-candidate q1-candidate
+          mv recovered/q1-report q1-report
+          cp -a trained/q1-corpus q1-corpus
+          cmp trained/q1-report/training.json q1-report/training.json
+          test -f q1-report/candidate_reference.json
+          test -f q1-report/candidate_reference_logits.npz
+      - name: Install original pinned dependencies
+        run: |
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Verify recovered manifest and rebuild C kernel on this CPU
+        run: |
+          lscpu
+          python -c 'import json,hashlib,pathlib;p=pathlib.Path("q1-candidate");m=json.loads((p/"manifest.json").read_text());assert hashlib.sha256((p/"manifest.json").read_bytes()).hexdigest()=="37b5696d92daeb24d317313a00e77251ed66e943432ea1e46a81f6916d20a3f8";assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==h for n,h in m["files"].items());assert m["source_effective_bytes"]==162023108'
+          gcc -O3 -march=native -ffp-contract=off -fopenmp -shared -fPIC q1-candidate/n1_packed_kernel.c -o q1-candidate/n1_kernel.so
+          python -c 'import json,hashlib,pathlib;p=pathlib.Path("q1-candidate/manifest.json");m=json.loads(p.read_text());m["files"]["n1_kernel.so"]=hashlib.sha256((p.parent/"n1_kernel.so").read_bytes()).hexdigest();m["q1_native_rebuild"]={"weights_modified":False,"compiler":"gcc -O3 -march=native -ffp-contract=off -fopenmp","source_recovery_artifact":16691805228};p.write_text(json.dumps(m,indent=2))'
+      - name: Smoke test native generation on this CPU
+        run: python -u q1-candidate/n1_native_runtime.py chat --bundle q1-candidate --lib q1-candidate/n1_kernel.so --prompt 'Say hello.' --max-tokens 8
+      - name: Complete native audit only (offline)
+        run: python -u research/qmoe2/q1_scale_training.py candidate_native --bundle q1-source/n1-bundle --source-report q1-source/n1-report --candidate q1-candidate --corpus q1-corpus --out q1-report
+      - name: Compare numerical acceptance gates
+        run: python -u research/qmoe2/q1_scale_training.py compare --bundle q1-source/n1-bundle --source-report q1-source/n1-report --candidate q1-candidate --corpus q1-corpus --out q1-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe2-q1-native-resume
+          path: |
+            q1-candidate/
+            q1-report/
+          if-no-files-found: warn
+          retention-days: 90
