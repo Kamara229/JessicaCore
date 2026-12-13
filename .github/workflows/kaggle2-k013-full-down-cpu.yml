@@ -1,0 +1,107 @@
+name: Kaggle 2.0 K2-013 full L4 Down CPU exact compression
+on:
+  push:
+    branches:
+      - research/qwen-kaggle
+    paths:
+      - .github/workflows/kaggle2-k013-full-down-cpu.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  full_tensor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaggle2-k003b-physical-inventory
+          run-id: 49112347895
+          github-token: ${{ github.token }}
+          path: inventory
+      - run: python -m pip install --quiet requests huggingface_hub numpy
+      - name: Fetch complete physical matrix and independently verify archive
+        run: |
+          python - <<'PY'
+          import hashlib,json,struct,lzma,time
+          from pathlib import Path
+          import numpy as np
+          import requests
+          from huggingface_hub import hf_hub_url
+          root=Path("result");root.mkdir()
+          m=json.loads(Path("inventory/inventory.json").read_text())
+          assert m["revision"]=="f5d175de2cf7f720d45d6064019a81fcf056e986"
+          assert m["total"]["parameters"]==176943899520 and m["file_bytes"]==66379180698
+          t=next(t for t in m["tensors"] if t["name"]=="blk.4.ffn_down_exps.weight")
+          assert t["type"]=="Q2_0" and t["parameters"]==838860800 and t["bytes"]==235929600
+          shard=next(s for s in m["shards"] if s["path"]==t["shard"])
+          offset=shard["data_start"]+t["offset"]
+          url=hf_hub_url(m["repo"],t["shard"],revision=m["revision"])
+          bs=18;chunk=bs*65536; size=t["bytes"]; count=(size+chunk-1)//chunk
+          source=Path("source.bin"); src_hash=hashlib.sha256();session=requests.Session()
+          start=time.monotonic()
+          # One contiguous range fetch, verified by Content-Range and exact byte count.
+          with session.get(url,headers={"Range":f"bytes={offset}-{offset+size-1}","Accept-Encoding":"identity"},stream=True,timeout=(30,180)) as res:
+              assert res.status_code==206,res.status_code
+              assert res.headers.get("Content-Range")==f"bytes {offset}-{offset+size-1}/{shard['file_bytes']}"
+              with source.open("wb") as out:
+                  for data in res.iter_content(chunk_size=4*1024*1024):
+                      out.write(data);src_hash.update(data)
+          assert source.stat().st_size==size
+          download_seconds=round(time.monotonic()-start,3)
+          print("FULL_SOURCE_VERIFIED",json.dumps({"bytes":size,"sha256":src_hash.hexdigest(),"download_seconds":download_seconds}),flush=True)
+          # Header records original size, chunk size and original digest. Each
+          # record accounts for raw/compressed flag, physical length, and payload.
+          archive=root/"L4_down.k2plane"
+          start=time.monotonic();raw_count=0;compressed_count=0
+          with source.open("rb") as src,archive.open("wb") as out:
+              out.write(struct.pack("<4sQII32s",b"K2P1",size,chunk,count,src_hash.digest()))
+              for i in range(count):
+                  raw=src.read(chunk)
+                  assert len(raw)==min(chunk,size-i*chunk) and len(raw)%bs==0
+                  plane=np.frombuffer(raw,np.uint8).reshape(-1,bs).T.copy().tobytes()
+                  packed=lzma.compress(plane,preset=3)
+                  mode=int(len(packed)<len(raw));payload=packed if mode else raw
+                  out.write(struct.pack("<BI",mode,len(payload)));out.write(payload)
+                  compressed_count+=mode;raw_count+=1-mode
+                  if (i+1)%25==0:print("ENCODE_PROGRESS",i+1,count,flush=True)
+              assert not src.read(1)
+          encode_seconds=round(time.monotonic()-start,3)
+          # Independent decode from persisted archive. Compare all bytes against
+          # original and verify the source digest; no access to encoder state.
+          start=time.monotonic(); restored=hashlib.sha256(); restored_bytes=0
+          with archive.open("rb") as inp,source.open("rb") as ref:
+              magic,total,step,n,expected=struct.unpack("<4sQII32s",inp.read(52))
+              assert magic==b"K2P1" and total==size and step==chunk and n==count
+              for i in range(n):
+                  mode,length=struct.unpack("<BI",inp.read(5));assert mode in (0,1)
+                  payload=inp.read(length);assert len(payload)==length
+                  blocklen=min(step,total-i*step)
+                  if mode:
+                      planes=lzma.decompress(payload)
+                      assert len(planes)==blocklen
+                      decoded=np.frombuffer(planes,np.uint8).reshape(bs,-1).T.copy().tobytes()
+                  else: decoded=payload
+                  assert len(decoded)==blocklen and decoded==ref.read(blocklen)
+                  restored.update(decoded);restored_bytes+=len(decoded)
+              assert not inp.read(1) and not ref.read(1)
+          assert restored_bytes==size and restored.digest()==expected==src_hash.digest()
+          decode_seconds=round(time.monotonic()-start,3)
+          ah=hashlib.sha256()
+          with archive.open("rb") as af:
+              for data in iter(lambda:af.read(4*1024*1024),b""):ah.update(data)
+          packed=archive.stat().st_size
+          report={"tensor":t["name"],"revision":m["revision"],"parameters":t["parameters"],"original_bytes":size,"archive_bytes":packed,"source_bpp":8*size/t["parameters"],"archive_bpp":8*packed/t["parameters"],"saved_bytes":size-packed,"reduction_percent":100*(size-packed)/size,"byte_exact":True,"relative_rmse_vs_gguf":0,"original_sha256":src_hash.hexdigest(),"restored_sha256":restored.hexdigest(),"archive_sha256":ah.hexdigest(),"chunks":count,"compressed_chunks":compressed_count,"raw_chunks":raw_count,"download_seconds":download_seconds,"encode_seconds":encode_seconds,"decode_seconds":decode_seconds,"inference_verified":False,"direct_packed_execution_verified":False,"hypothetical_model_bytes_single_tensor_replacement":m["file_bytes"]-size+packed,"hypothetical_model_bpp_single_tensor_replacement":8*(m["file_bytes"]-size+packed)/m["total"]["parameters"],"note":"Archive only; full model unchanged. Full container integration overhead not measured."}
+          (root/"report.json").write_text(json.dumps(report,indent=2))
+          print("FULL_TENSOR_RESULT",json.dumps(report),flush=True)
+          source.unlink()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaggle2-k013-full-down-cpu
+          path: result/
+          compression-level: 0
+          retention-days: 30
