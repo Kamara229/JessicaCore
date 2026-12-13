@@ -24,15 +24,21 @@ def main(parent,src,dest,out):
     layerfiles={x["file"] for x in p["layers"]}
     assert set(p["files"])==set(c["files"])
     for name in set(p["files"])-layerfiles:assert p["files"][name]==c["files"][name],name
-    config=AutoConfig.from_pretrained(parent,local_files_only=True)
-    with torch.device("meta"):model=AutoModelForCausalLM.from_config(config)
+    # Use exactly the attested N1 loader, including its original full layer-hash assertion.
+    # This proves the trusted parent first, independently of our manual traversal.
+    model,_,info=N.load(parent,parent/"n1_kernel.so",False)
+    assert info["fp32_2d_parameters"]==134479872
+    print("Q1_PARENT_RUNTIME_HASH_OK",flush=True)
     oldorder=["self_attn.q_proj.weight","self_attn.k_proj.weight","self_attn.v_proj.weight","self_attn.o_proj.weight","mlp.gate_proj.weight","mlp.up_proj.weight","mlp.down_proj.weight","input_layernorm.weight","post_attention_layernorm.weight"]
-    parent_hashes=[];new_hashes=[];old_hashes=[];changed=0;total=0;records=[]
+    parent_hashes=[];new_hashes=[];old_hashes=[];changed=0;total=0;records=[];manual_parent_hashes=[]
     with np.load(parent/"side_bf16.npz",allow_pickle=False) as side:
         for lp,lc in zip(p["layers"],c["layers"]):
             i=lp["layer"]
             assert {k:v for k,v in lp.items() if k!="sha256"}=={k:v for k,v in lc.items() if k!="sha256"}
-            order=[n for n,_ in model.model.layers[i-1].named_parameters()]
+            layer=model.model.layers[i-1]
+            params=dict(layer.named_parameters())
+            order=list(params)
+            trusted={name:Q.digest(w) for name,w in params.items()}
             assert set(order)==set(oldorder)
             dp={};dc={}
             with np.load(parent/lp["file"],allow_pickle=False) as a,np.load(src/lc["file"],allow_pickle=False) as b:
@@ -48,15 +54,29 @@ def main(parent,src,dest,out):
                         changed+=int(np.count_nonzero(u!=v));total+=u.size
                     else:assert np.array_equal(u,v),(i,k)
                 for name,t in lp["tensors"].items():
-                    dp[name]=Q.digest(N.dense_reference(N.Handle(a,name,t,lp["bits"])))
-                    dc[name]=Q.digest(N.dense_reference(N.Handle(b,name,t,lp["bits"])))
+                    parent_w=N.dense_reference(N.Handle(a,name,t,lp["bits"]))
+                    candidate_w=N.dense_reference(N.Handle(b,name,t,lp["bits"]))
+                    dp[name]=Q.digest(parent_w)
+                    dc[name]=Q.digest(candidate_w)
+                    assert torch.equal(params[name],parent_w),(i,name,"parent runtime vs direct decode")
+                    with torch.no_grad():params[name].copy_(candidate_w)
+                    assert Q.digest(params[name])==dc[name],(i,name,"candidate copy")
             for name in set(order)-set(dp):
                 w=torch.from_numpy(side[f"model.layers.{i-1}.{name}"].copy()).view(torch.bfloat16).float()
                 dp[name]=dc[name]=Q.digest(w)
-            ph=layerhash(dp,order);ch=layerhash(dc,order);oh=layerhash(dc,oldorder)
+                assert torch.equal(params[name],w),(i,name,"norm mismatch")
+            ph=layerhash(trusted,order)
+            manual_parent_hashes.append(layerhash(dp,order))
+            actual={name:Q.digest(w) for name,w in layer.named_parameters()}
+            ch=layerhash(actual,order);oh=layerhash(dc,oldorder)
+            # All tensors must numerically equal decoded source; any manual byte-hash
+            # discrepancy is recorded rather than conflated with a changed payload.
+            mismatches=[name for name in order if trusted[name]!=dp[name]]
+            assert all(actual[name]==dc[name] for name in lp["tensors"])
             parent_hashes.append(ph);new_hashes.append(ch);old_hashes.append(oh)
+            print("Q1_LAYER_HASH",json.dumps({"layer":i,"parent_runtime_matches":ph==p["source_layer_sha256"][i-1],"manual_parent_byte_mismatches":mismatches,"candidate_runtime_matches":ch==c["source_layer_sha256"][i-1]}),flush=True)
             records.append({"layer":i,"actual_order":order,"stored_candidate_hash":c["source_layer_sha256"][i-1],"computed_candidate_hash":ch,"old_order_hash":oh})
-    report={"changed_scales":changed,"total_scales":total,"parent_hashes_match":parent_hashes==p["source_layer_sha256"],"old_candidate_hashes_match":old_hashes==c["source_layer_sha256"],"new_candidate_hashes_match":new_hashes==c["source_layer_sha256"],"records":records}
+    report={"changed_scales":changed,"total_scales":total,"parent_hashes_match":parent_hashes==p["source_layer_sha256"],"manual_parent_hashes_match":manual_parent_hashes==p["source_layer_sha256"],"old_candidate_hashes_match":old_hashes==c["source_layer_sha256"],"new_candidate_hashes_match":new_hashes==c["source_layer_sha256"],"records":records}
     N.dump(out/"hash_diagnosis.json",report)
     print("Q1_HASH_DIAG",json.dumps({k:v for k,v in report.items() if k!="records"}),flush=True)
     assert changed==tr["export"]["changed_scales"]==c["q1"]["changed_scales"]
@@ -68,5 +88,10 @@ def main(parent,src,dest,out):
     c["source_layer_sha256"]=new_hashes
     c["q1_hash_recovery"]={"method":"verified physical payload and architecture named parameter order","original_manifest_sha256":N.sha(src/"manifest.json"),"weights_modified":False}
     N.dump(dest/"manifest.json",c)
+    # Never skip the ordinary candidate loader assertion. Release temporary reference first.
+    del model,layer,params
+    import gc;gc.collect()
+    verified,_,_=N.load(dest,dest/"n1_kernel.so",False)
+    assert all(Q.digest(w)==dc[name] for name,w in verified.model.layers[-1].named_parameters() if name in lc["tensors"])
     print("Q1_HASH_REPAIRED",json.dumps({"layers":len(new_hashes),"weights_modified":False,"manifest_sha256":N.sha(dest/"manifest.json")}),flush=True)
 if __name__=="__main__":main(*(Path(x) for x in sys.argv[1:]))
