@@ -1,0 +1,78 @@
+name: QMoE2 Q1 quality recovery (2h active training)
+on:
+  push:
+    branches: [research/qmoe2-layerwise-restart-20261212]
+    paths: ['research/qmoe2/q1_corpus.py','research/qmoe2/q1_scale_training.py','.github/workflows/qmoe2-q1-quality.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  quality-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore exact N1 parent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49122291325 --name qmoe2-n1-native --dir q1-source
+          test -f q1-source/n1-bundle/manifest.json
+          test -f q1-source/n1-report/native.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/q1_corpus.py research/qmoe2/q1_scale_training.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Freeze disjoint bilingual corpus
+        run: python -u research/qmoe2/q1_corpus.py q1-corpus
+      - name: Active training for at least 7200 seconds, validation and physical re-encode
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          python -u research/qmoe2/q1_scale_training.py train --bundle q1-source/n1-bundle --source-report q1-source/n1-report --candidate q1-candidate --corpus q1-corpus --out q1-report --seconds 7200
+      - name: Save trained checkpoint before independent audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: qmoe2-q1-trained-candidate
+          path: |
+            q1-candidate/
+            q1-report/training.json
+            q1-report/training_trace.json
+            q1-corpus/
+          retention-days: 90
+      - name: Locked audit original pretrained model
+        run: python -u research/qmoe2/q1_scale_training.py original --bundle q1-source/n1-bundle --source-report q1-source/n1-report --candidate q1-candidate --corpus q1-corpus --out q1-report
+      - name: Locked audit parent and candidate reconstructed reference
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          for mode in parent candidate_reference; do
+            python -u research/qmoe2/q1_scale_training.py "$mode" --bundle q1-source/n1-bundle --source-report q1-source/n1-report --candidate q1-candidate --corpus q1-corpus --out q1-report
+          done
+      - name: Locked audit direct packed candidate (offline)
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: python -u research/qmoe2/q1_scale_training.py candidate_native --bundle q1-source/n1-bundle --source-report q1-source/n1-report --candidate q1-candidate --corpus q1-corpus --out q1-report
+      - name: Evaluate numerical pilot acceptance gates
+        run: python -u research/qmoe2/q1_scale_training.py compare --bundle q1-source/n1-bundle --source-report q1-source/n1-report --candidate q1-candidate --corpus q1-corpus --out q1-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe2-q1-quality-report
+          path: |
+            q1-report/
+            q1-corpus/
+          retention-days: 90
+          if-no-files-found: warn
