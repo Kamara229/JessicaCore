@@ -1,0 +1,162 @@
+name: Kaggle 2.0 K2-003 physical GGUF inventory
+on:
+  push:
+    branches:
+      - research/qwen-kaggle
+    paths:
+      - .github/workflows/kaggle2-k003-gguf-inventory.yml
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet gguf requests huggingface_hub
+      - name: Read verified GGUF headers by HTTP range
+        run: |
+          python - <<'PY'
+          import collections, csv, hashlib, json, math, os, re, struct
+          from pathlib import Path
+          import requests
+          from gguf import GGMLQuantizationType, GGML_QUANT_SIZES
+          from huggingface_hub import HfApi, hf_hub_url
+          REPO="unsloth/Qwen3.8-Flash-Next-GGUF"
+          REV="f5d175de2cf7f720d45d6064019a81fcf056e986"
+          BASE="Qwen/Qwen3.8-Flash-Next"
+          BASE_REV="812d96e10a0dd82b69d749e68693698cf6c36daa"
+          EXPECTED=66379180698
+          class NeedMore(Exception): pass
+          class Reader:
+              def __init__(self,data): self.data=data; self.p=0
+              def take(self,n):
+                  if n<0 or self.p+n>len(self.data): raise NeedMore()
+                  start=self.p; self.p+=n
+                  return self.data[start:self.p]
+              def scalar(self,fmt): return struct.unpack("<"+fmt,self.take(struct.calcsize("<"+fmt)))[0]
+              def string(self): return self.take(self.scalar("Q")).decode("utf-8")
+              def value(self,t,keep=False):
+                  fmt={0:"B",1:"b",2:"H",3:"h",4:"I",5:"i",6:"f",7:"?",10:"Q",11:"q",12:"d"}
+                  if t in fmt: return self.scalar(fmt[t])
+                  if t==8:
+                      n=self.scalar("Q"); raw=self.take(n)
+                      return raw.decode("utf-8") if keep else None
+                  if t==9:
+                      element=self.scalar("I"); n=self.scalar("Q")
+                      if n>100000000: raise ValueError("unreasonable array")
+                      if element in fmt and not keep:
+                          self.take(n*struct.calcsize("<"+fmt[element])); return None
+                      out=[] if keep else None
+                      for _ in range(n):
+                          v=self.value(element,keep)
+                          if keep: out.append(v)
+                      return out
+                  raise ValueError("unsupported metadata type "+str(t))
+          def parse(data,filesize):
+              r=Reader(data)
+              if r.take(4)!=b"GGUF": raise ValueError("invalid GGUF magic")
+              version=r.scalar("I")
+              if version not in (2,3): raise ValueError("unsupported GGUF version")
+              nt,nk=r.scalar("Q"),r.scalar("Q")
+              if nt>1000000 or nk>1000000: raise ValueError("unreasonable header count")
+              meta={}
+              for _ in range(nk):
+                  k=r.string(); t=r.scalar("I")
+                  keep=k.startswith(("general.","split.")) or (not k.startswith("tokenizer.") and k.endswith(("block_count","embedding_length","expert_count","expert_used_count","attention.head_count","attention.head_count_kv")))
+                  v=r.value(t,keep)
+                  if keep: meta[k]=v
+              alignment=int(meta.get("general.alignment",32))
+              if alignment<=0 or alignment>65536 or alignment&(alignment-1): raise ValueError("invalid alignment")
+              tensors=[]
+              for _ in range(nt):
+                  name=r.string(); ndim=r.scalar("I")
+                  if not 1<=ndim<=4: raise ValueError("invalid tensor rank")
+                  shape=[r.scalar("Q") for _ in range(ndim)]
+                  if not all(shape): raise ValueError("zero dimension")
+                  typ=GGMLQuantizationType(r.scalar("I")); offset=r.scalar("Q")
+                  block,sz=GGML_QUANT_SIZES[typ]
+                  if shape[0]%block: raise ValueError("invalid quantization row "+name)
+                  n=math.prod(shape); size=n//block*sz
+                  tensors.append({"name":name,"shape":shape,"type":typ.name,"parameters":n,"bytes":size,"offset":offset,"bpp":8*size/n})
+              data_start=(r.p+alignment-1)//alignment*alignment
+              intervals=sorted((x["offset"],x["offset"]+x["bytes"],x["name"]) for x in tensors)
+              last=0
+              for start,end,name in intervals:
+                  if start%alignment or start<last or data_start+end>filesize: raise ValueError("invalid tensor bounds "+name)
+                  last=end
+              return meta,tensors,data_start
+          # Synthetic independent fixture: one F32 tensor with known dimensions.
+          def st(x):
+              b=x.encode(); return struct.pack("<Q",len(b))+b
+          fixture=b"GGUF"+struct.pack("<IQQ",3,1,1)+st("general.alignment")+struct.pack("<II",4,32)+st("blk.0.test")+struct.pack("<IQQIQ",2,4,2,0,0)
+          aligned=(len(fixture)+31)//32*32
+          _,ts,ds=parse(fixture,aligned+32)
+          assert ds==aligned and ts[0]["bytes"]==32 and ts[0]["parameters"]==8 and ts[0]["bpp"]==32
+          try: parse(fixture[:-1],aligned+32)
+          except NeedMore: pass
+          else: raise AssertionError("truncation not detected")
+          print("SYNTHETIC_PARSER_TEST_PASS",flush=True)
+          api=HfApi()
+          info=api.model_info(REPO,revision=REV,files_metadata=True,timeout=45)
+          assert info.sha==REV
+          shards=sorted((x.rfilename,int(x.size)) for x in info.siblings if x.rfilename.endswith(".gguf") and "UD-IQ1_S/" in x.rfilename and "mtp" not in x.rfilename.lower())
+          assert len(shards)==3 and sum(s for _,s in shards)==EXPECTED,shards
+          all_tensors=[]; shard_rows=[]; seen=set()
+          session=requests.Session()
+          for path,size in shards:
+              url=hf_hub_url(REPO,path,revision=REV)
+              for limit in (2**20,8*2**20,32*2**20,128*2**20):
+                  end=min(size,limit)-1
+                  with session.get(url,headers={"Range":f"bytes=0-{end}","Accept-Encoding":"identity"},stream=True,timeout=(20,60)) as resp:
+                      if resp.status_code==206:
+                          assert resp.headers.get("Content-Range")==f"bytes 0-{end}/{size}",resp.headers.get("Content-Range")
+                      elif not (resp.status_code==200 and size<=limit):
+                          raise RuntimeError("range unsupported: "+str(resp.status_code))
+                      data=resp.raw.read(end+1)
+                  assert len(data)==end+1
+                  try: meta,tensors,offset=parse(data,size)
+                  except NeedMore:
+                      if end+1==size: raise
+                      continue
+                  break
+              else: raise RuntimeError("header exceeds bounded read")
+              print("SHARD_HEADER",json.dumps({"path":path,"file_bytes":size,"header_bytes":offset,"download_bytes":len(data),"prefix_sha256":hashlib.sha256(data).hexdigest(),"tensors":len(tensors),"metadata":meta},ensure_ascii=False),flush=True)
+              shard_rows.append({"path":path,"file_bytes":size,"data_start":offset,"prefix_bytes":len(data),"prefix_sha256":hashlib.sha256(data).hexdigest(),"metadata":meta})
+              for t in tensors:
+                  if t["name"] in seen: raise ValueError("duplicate tensor "+t["name"])
+                  seen.add(t["name"]); t["shard"]=path
+                  m=re.match(r"^blk\.(\d+)\.",t["name"])
+                  t["layer"]=int(m.group(1)) if m else "non_block"
+                  all_tensors.append(t)
+          def summarize(rows):
+              p=sum(x["parameters"] for x in rows); b=sum(x["bytes"] for x in rows)
+              return {"parameters":p,"tensor_bytes":b,"effective_bpp":8*b/p if p else None,"tensors":len(rows)}
+          groups=collections.defaultdict(list)
+          for t in all_tensors: groups[t["layer"]].append(t)
+          layers=[]
+          for key in sorted(groups,key=lambda k:(isinstance(k,str),str(k) if isinstance(k,str) else k)):
+              rows=groups[key]; by_type=collections.defaultdict(list)
+              for t in rows: by_type[t["type"]].append(t)
+              row={"layer":key,**summarize(rows),"types":{k:summarize(v) for k,v in sorted(by_type.items())}}
+              layers.append(row); print("LAYER",json.dumps(row),flush=True)
+          metadata_blocks={int(v) for s in shard_rows for k,v in s["metadata"].items() if k.endswith(".block_count") and isinstance(v,int)}
+          block_ids=sorted(k for k in groups if isinstance(k,int))
+          if len(metadata_blocks)==1:
+              assert block_ids==list(range(next(iter(metadata_blocks)))),(metadata_blocks,block_ids)
+          total=summarize(all_tensors)
+          report={"repo":REPO,"revision":REV,"file_bytes":EXPECTED,"file_bpp":8*EXPECTED/total["parameters"],"block_ids":block_ids,"total":total,"shards":shard_rows,"layers":layers,"tensors":all_tensors}
+          Path("kaggle2-inventory").mkdir()
+          Path("kaggle2-inventory/inventory.json").write_text(json.dumps(report,indent=2,ensure_ascii=False))
+          for name,rows,keys in [("layers",layers,["layer","parameters","tensor_bytes","effective_bpp","tensors","types"]),("tensors",all_tensors,["layer","name","shape","type","parameters","bytes","bpp","offset","shard"])]:
+              with open("kaggle2-inventory/"+name+".csv","w",newline="") as f:
+                  w=csv.DictWriter(f,fieldnames=keys); w.writeheader(); w.writerows(rows)
+          print("INVENTORY_RESULT",json.dumps({"blocks":len(block_ids),"total":total,"file_bytes":EXPECTED,"file_bpp":report["file_bpp"]}),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaggle2-k003-physical-inventory
+          path: kaggle2-inventory/
+          retention-days: 30
