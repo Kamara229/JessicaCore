@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "request_id": "ROUND8-EXACT-REPAIR-20261213",
+  "budget_minutes": 120,
+  "source_run": 49128750322,
+  "source_round": 8,
+  "parent_bank": "3c6eb240e292f49b5208e9b0110cf2af1f8bf29a7a85a4b5449eef6f2e2c98c7",
+  "parent_head": "3f9533ea192bd637f0405cdfe83f6b7a8a498979aaaff0820541cf3a014ade94",
+  "expected_bank": "47c432aec90bd39aecd36c0b3365c499dbf271b97f99f799ec2aa29348e53d61",
+  "expected_head": "d499be2fa473922e171b3572a14569f3ce326374ce3093c243a7b4849610d16b",
+  "expected_metrics": {
+    "rows": 568,
+    "first": 370,
+    "exact": 16,
+    "utf8": 557,
+    "repeat": 40,
+    "sentences": 528,
+    "complete_sentences": 0,
+    "subject": 68,
+    "action": 93,
+    "object": 28,
+    "ordered": 87,
+    "exact_class": 16,
+    "special": 0,
+    "eos": 565,
+    "distinct": 271,
+    "correct_role_words": 189
+  },
+  "train_only": true,
+  "production_promotion": false,
+  "hard_bpp_limit": 0.7,
+  "objective": "Exact deterministic replay phase action seed round2008 and all 13 joint optimizer steps; verify both physical hashes and all 568 generation rows; preserve candidate8 independently; calibrate HEAD against actual repeated bigram and malformed UTF8 transition on-policy negatives plus supervised true gold word replay, preserve new roles, exact responses, CORE dependence and legacy. No inference-time constraints."
+}
