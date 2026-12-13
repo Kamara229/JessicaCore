@@ -49,7 +49,14 @@ def ranges(path,data):
             end=start+i.file_size
             f=io.BytesIO(data[start:end])
             version=np.lib.format.read_magic(f)
-            shape,fortran,dtype=np.lib.format._read_array_header(f,version)
+            # NumPy 2.3 removed the private reader from numpy.lib.format.
+            # Public readers preserve the exact stream position at the start of data.
+            if version==(1,0):
+                shape,fortran,dtype=np.lib.format.read_array_header_1_0(f)
+            elif version==(2,0):
+                shape,fortran,dtype=np.lib.format.read_array_header_2_0(f)
+            else:
+                raise ValueError(f"Unsupported NPY version {version}; refusing unverified archive")
             payload=start+f.tell()
             assert end-payload==int(np.prod(shape))*dtype.itemsize
             spans.append((payload,end,max(dtype.itemsize,1),i.filename))
