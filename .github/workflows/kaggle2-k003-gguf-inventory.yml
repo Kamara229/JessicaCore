@@ -1,4 +1,4 @@
-name: Kaggle 2.0 K2-003 physical GGUF inventory
+name: Kaggle 2.0 K2-003B physical inventory with pinned GGUF codec
 on:
   push:
     branches:
@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install --quiet gguf requests huggingface_hub
+      - run: python -m pip install --quiet "gguf @ git+https://github.com/ggml-org/llama.cpp.git@b12966#subdirectory=gguf-py" requests huggingface_hub
       - name: Read verified GGUF headers by HTTP range
         run: |
           python - <<'PY'
@@ -24,6 +24,8 @@ jobs:
           import requests
           from gguf import GGMLQuantizationType, GGML_QUANT_SIZES
           from huggingface_hub import HfApi, hf_hub_url
+          assert GGMLQuantizationType(42).name=="Q2_0" and GGML_QUANT_SIZES[GGMLQuantizationType(42)]==(64,18)
+          print("PINNED_Q2_0_CODEC_PASS",flush=True)
           REPO="unsloth/Qwen3.8-Flash-Next-GGUF"
           REV="f5d175de2cf7f720d45d6064019a81fcf056e986"
           BASE="Qwen/Qwen3.8-Flash-Next"
@@ -87,6 +89,7 @@ jobs:
               for start,end,name in intervals:
                   if start%alignment or start<last or data_start+end>filesize: raise ValueError("invalid tensor bounds "+name)
                   last=end
+              if not tensors: data_start=min(data_start,filesize)
               return meta,tensors,data_start
           # Synthetic independent fixture: one F32 tensor with known dimensions.
           def st(x):
@@ -146,6 +149,8 @@ jobs:
           block_ids=sorted(k for k in groups if isinstance(k,int))
           if len(metadata_blocks)==1:
               assert block_ids==list(range(next(iter(metadata_blocks)))),(metadata_blocks,block_ids)
+          declared_counts={int(s["metadata"]["split.tensors.count"]) for s in shard_rows if "split.tensors.count" in s["metadata"]}
+          assert declared_counts=={len(all_tensors)},(declared_counts,len(all_tensors))
           total=summarize(all_tensors)
           report={"repo":REPO,"revision":REV,"file_bytes":EXPECTED,"file_bpp":8*EXPECTED/total["parameters"],"block_ids":block_ids,"total":total,"shards":shard_rows,"layers":layers,"tensors":all_tensors}
           Path("kaggle2-inventory").mkdir()
@@ -157,6 +162,6 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: kaggle2-k003-physical-inventory
+          name: kaggle2-k003b-physical-inventory
           path: kaggle2-inventory/
           retention-days: 30
