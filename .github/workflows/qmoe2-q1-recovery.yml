@@ -1,0 +1,59 @@
+name: QMoE2 Q1 saved checkpoint recovery audit
+on:
+  push:
+    branches: [research/qmoe2-layerwise-restart-20261212]
+    paths: ['research/qmoe2/q1_verify_export.py','.github/workflows/qmoe2-q1-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-and-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore exact parent, trained candidate and completed audit records
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49122291325 --name qmoe2-n1-native --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49126411588 --name qmoe2-q1-quality-report --dir completed
+          test -f trained/q1-candidate/manifest.json
+          test -f completed/q1-report/original.json
+          test -f completed/q1-report/parent.json
+          cmp trained/q1-report/training.json completed/q1-report/training.json
+          cmp trained/q1-corpus/audit.json completed/q1-corpus/audit.json
+          cp -a completed/q1-report q1-report
+          cp -a trained/q1-corpus q1-corpus
+      - name: Install original pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/q1_verify_export.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Diagnose checksum mismatch without changing trained weights
+        run: python -u research/qmoe2/q1_verify_export.py q1-source/n1-bundle trained/q1-candidate q1-candidate q1-report
+      - name: Resume locked candidate reference and native audits
+        run: |
+          for mode in candidate_reference candidate_native; do
+            python -u research/qmoe2/q1_scale_training.py "$mode" --bundle q1-source/n1-bundle --source-report q1-source/n1-report --candidate q1-candidate --corpus q1-corpus --out q1-report
+          done
+      - name: Evaluate numerical pilot acceptance gates
+        run: python -u research/qmoe2/q1_scale_training.py compare --bundle q1-source/n1-bundle --source-report q1-source/n1-report --candidate q1-candidate --corpus q1-corpus --out q1-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe2-q1-recovery
+          path: |
+            q1-candidate/
+            q1-report/
+          if-no-files-found: warn
+          retention-days: 90
