@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "request_id": "WIDE-NIGHT-GENERATION-8H-20261213",
+  "budget_minutes": 480,
+  "source_run": 49148945915,
+  "source_artifact": 16695222958,
+  "source_zip_sha256": "ab4ac936e8b88de60e921a04b5eabfb6d2608745f06f55324b84e9c5af207cd7",
+  "bank": "5bda314503362efdf7a3b357035f72a15fb183d4d14f6a72c7d5dd4bec449f3c",
+  "head": "7f0a2dda4ed8dae7ebb7aafff1b8271ff2e11f214b543937659e2a23690de10c",
+  "train_only": true,
+  "production_promotion": false,
+  "hard_bpp_limit": 0.7,
+  "objective": "8-hour two-stage joint CORE L8-L12 and HEAD128 on normal Russian prompts, whole responses, explicit EOS continuation contrast, conservative step size. Existing TRAIN retention, native free-generation acceptance, separate diagnostic paraphrases never used for selection. Save physical pair and all full candidates."
+}
