@@ -1,0 +1,62 @@
+name: QMoE2 N1 direct packed CPU runtime
+on:
+  push:
+    branches: [research/qmoe2-layerwise-restart-20261212]
+    paths: ['research/qmoe2/n1_native_runtime.py','research/qmoe2/n1_packed_kernel.c','.github/workflows/qmoe2-n1-native.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore accepted ASC archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 49093486228 --name qmoe2-asc-stage5 --dir asc-source
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/n1_native_runtime.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Assemble standalone N1 package without modifying accepted packed weights
+        env:
+          HF_HOME: ${{ runner.temp }}/qmoe-n1-export-cache
+        run: |
+          python -u research/qmoe2/n1_native_runtime.py export --source asc-source --bundle n1-bundle --out n1-report
+          rm -rf "$HF_HOME" asc-source
+          gcc -O3 -march=native -ffp-contract=off -fopenmp -shared -fPIC n1-bundle/n1_packed_kernel.c -o n1-bundle/n1_kernel.so
+          python -c 'import json,hashlib,pathlib;p=pathlib.Path("n1-bundle/manifest.json");m=json.loads(p.read_text());m["files"]["n1_kernel.so"]=hashlib.sha256((p.parent/"n1_kernel.so").read_bytes()).hexdigest();p.write_text(json.dumps(m,indent=2))'
+      - name: Native generation from packed weights only (offline)
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+          HF_HOME: ${{ runner.temp }}/qmoe-n1-empty-cache
+        run: python -u n1-bundle/n1_native_runtime.py native --bundle n1-bundle --lib n1-bundle/n1_kernel.so --out n1-report
+      - name: Separate FP32 reference process (audit only)
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+          HF_HOME: ${{ runner.temp }}/qmoe-n1-empty-cache
+        run: python -u n1-bundle/n1_native_runtime.py reference --bundle n1-bundle --out n1-report
+      - name: Compare actual generation, logits and memory
+        run: python -u n1-bundle/n1_native_runtime.py compare --bundle n1-bundle --out n1-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe2-n1-native
+          path: |
+            n1-bundle/
+            n1-report/
+          if-no-files-found: warn
+          retention-days: 90
