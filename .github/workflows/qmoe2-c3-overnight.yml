@@ -1,0 +1,192 @@
+name: QMoE2 C3 eight-hour overnight adaptive compression
+on:
+  push:
+    branches: [research/qmoe2-layerwise-restart-20261212]
+    paths: ['research/qmoe2/c3_*.py','research/qmoe2/c3_packed_kernel.c','.github/workflows/qmoe2-c3-overnight.yml']
+permissions:
+  contents: read
+  actions: read
+env:
+  OMP_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+  HF_HUB_OFFLINE: '1'
+  TRANSFORMERS_OFFLINE: '1'
+jobs:
+  search1:
+    name: Active four-hour search 1/2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore frozen Q1 and existing regression evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f q1-source/q1-candidate/manifest.json
+          test -f q1-source/q1-report/Q1_FINAL.json
+          test -f trained/q1-corpus/audit.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/c3_native_runtime.py research/qmoe2/c3_overnight.py research/qmoe2/c3_overnight_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Compile and verify mixed group codec and direct kernel
+        run: |
+          gcc -O3 -march=native -ffp-contract=off -fopenmp -shared -fPIC research/qmoe2/c3_packed_kernel.c -o /tmp/c3-test.so
+          PYTHONPATH=research/qmoe2 python - <<'PY'
+          import numpy as np, torch
+          import c3_native_runtime as R, c3_overnight as C
+          from types import SimpleNamespace
+          rng=np.random.default_rng(20261214)
+          k=R.Kernel(__import__('pathlib').Path('/tmp/c3-test.so'))
+          for lo,hi in [(5,6),(6,8)]:
+              h=SimpleNamespace(rows=4,cols=64,g=32)
+              bits=np.array([lo,hi]*4,dtype=np.int8)
+              q=np.stack([rng.integers(-(2**(int(b)-1)-1),2**(int(b)-1),size=32,dtype=np.int8) for b in bits])
+              sc=np.linspace(.01,.08,8).astype(np.float16)
+              z,t=C.encode('w',h,q,bits,sc)
+              hh=R.Handle(z,'w',t,t['native_bits'])
+              expected=torch.from_numpy((q.astype(np.float32)*sc.astype(np.float32)[:,None]).reshape(4,64))
+              assert torch.equal(expected,R.dense_reference(hh))
+              x=torch.randn(3,64)
+              torch.testing.assert_close(R.PackedLinear(hh,k)(x),x@expected.T,atol=1e-4,rtol=1e-5)
+          print("C3_CODEC_SMOKE_OK",flush=True)
+          PY
+      - name: Search, calibrate, evaluate and checkpoint for 14400 active seconds
+        run: python -u research/qmoe2/c3_overnight.py --bundle q1-source/q1-candidate --parent-report q1-source/q1-report --source-report n1-source/n1-report --corpus trained/q1-corpus --out c3-stage --stage 1 --seconds 14400
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe2-c3-search1
+          path: c3-stage/
+          if-no-files-found: warn
+          retention-days: 90
+  search2:
+    name: Active four-hour search 2/2
+    needs: search1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore frozen Q1 and existing regression evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f q1-source/q1-candidate/manifest.json
+          test -f q1-source/q1-report/Q1_FINAL.json
+          test -f trained/q1-corpus/audit.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/c3_native_runtime.py research/qmoe2/c3_overnight.py research/qmoe2/c3_overnight_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Compile and verify mixed group codec and direct kernel
+        run: |
+          gcc -O3 -march=native -ffp-contract=off -fopenmp -shared -fPIC research/qmoe2/c3_packed_kernel.c -o /tmp/c3-test.so
+          PYTHONPATH=research/qmoe2 python - <<'PY'
+          import numpy as np, torch
+          import c3_native_runtime as R, c3_overnight as C
+          from types import SimpleNamespace
+          rng=np.random.default_rng(20261214)
+          k=R.Kernel(__import__('pathlib').Path('/tmp/c3-test.so'))
+          for lo,hi in [(5,6),(6,8)]:
+              h=SimpleNamespace(rows=4,cols=64,g=32)
+              bits=np.array([lo,hi]*4,dtype=np.int8)
+              q=np.stack([rng.integers(-(2**(int(b)-1)-1),2**(int(b)-1),size=32,dtype=np.int8) for b in bits])
+              sc=np.linspace(.01,.08,8).astype(np.float16)
+              z,t=C.encode('w',h,q,bits,sc)
+              hh=R.Handle(z,'w',t,t['native_bits'])
+              expected=torch.from_numpy((q.astype(np.float32)*sc.astype(np.float32)[:,None]).reshape(4,64))
+              assert torch.equal(expected,R.dense_reference(hh))
+              x=torch.randn(3,64)
+              torch.testing.assert_close(R.PackedLinear(hh,k)(x),x@expected.T,atol=1e-4,rtol=1e-5)
+          print("C3_CODEC_SMOKE_OK",flush=True)
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe2-c3-search1
+          path: previous
+      - name: Search, calibrate, evaluate and checkpoint for 14400 active seconds
+        run: python -u research/qmoe2/c3_overnight.py --bundle q1-source/q1-candidate --parent-report q1-source/q1-report --source-report n1-source/n1-report --corpus trained/q1-corpus --out c3-stage --stage 2 --seconds 14400 --previous previous
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe2-c3-search2
+          path: c3-stage/
+          if-no-files-found: warn
+          retention-days: 90
+  final-audit:
+    name: Native quality audit and K2-Plane lossless encoding
+    needs: search2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore frozen Q1 and existing regression evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f q1-source/q1-candidate/manifest.json
+          test -f q1-source/q1-report/Q1_FINAL.json
+          test -f trained/q1-corpus/audit.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/c3_native_runtime.py research/qmoe2/c3_overnight.py research/qmoe2/c3_overnight_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Compile and verify mixed group codec and direct kernel
+        run: |
+          gcc -O3 -march=native -ffp-contract=off -fopenmp -shared -fPIC research/qmoe2/c3_packed_kernel.c -o /tmp/c3-test.so
+          PYTHONPATH=research/qmoe2 python - <<'PY'
+          import numpy as np, torch
+          import c3_native_runtime as R, c3_overnight as C
+          from types import SimpleNamespace
+          rng=np.random.default_rng(20261214)
+          k=R.Kernel(__import__('pathlib').Path('/tmp/c3-test.so'))
+          for lo,hi in [(5,6),(6,8)]:
+              h=SimpleNamespace(rows=4,cols=64,g=32)
+              bits=np.array([lo,hi]*4,dtype=np.int8)
+              q=np.stack([rng.integers(-(2**(int(b)-1)-1),2**(int(b)-1),size=32,dtype=np.int8) for b in bits])
+              sc=np.linspace(.01,.08,8).astype(np.float16)
+              z,t=C.encode('w',h,q,bits,sc)
+              hh=R.Handle(z,'w',t,t['native_bits'])
+              expected=torch.from_numpy((q.astype(np.float32)*sc.astype(np.float32)[:,None]).reshape(4,64))
+              assert torch.equal(expected,R.dense_reference(hh))
+              x=torch.randn(3,64)
+              torch.testing.assert_close(R.PackedLinear(hh,k)(x),x@expected.T,atol=1e-4,rtol=1e-5)
+          print("C3_CODEC_SMOKE_OK",flush=True)
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe2-c3-search2
+          path: c3-final
+      - name: Validate exact entropy archive and native generation
+        run: python -u research/qmoe2/c3_overnight_final.py --bundle q1-source/q1-candidate --parent-report q1-source/q1-report --source-report n1-source/n1-report --corpus trained/q1-corpus --out c3-final
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe2-c3-overnight-final
+          path: |
+            c3-final/archive/
+            c3-final/*.json
+            c3-final/*.jsonl
+          if-no-files-found: warn
+          retention-days: 90
