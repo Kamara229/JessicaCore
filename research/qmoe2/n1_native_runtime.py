@@ -52,7 +52,7 @@ def export(src,bundle,out):
     for name in ["n1_packed_kernel.c","n1_native_runtime.py"]:
         shutil.copyfile(Path(__file__).parent/name,bundle/name)
     meta={"format":"QMOE2-N1","model":MODEL,"revision":REV,"source_artifact":SOURCE,"parameters_unique":134515008,"layers":m,
-          "source_effective_bytes":r["effective_mixed_weight_bytes"],"side_names":list(side),"side_raw_bytes":sum(a.nbytes for a in side.values()),
+          "source_effective_bytes":r["effective_mixed_weight_bytes"],"source_layer_sha256":r["final_layer_sha256"],"side_names":list(side),"side_raw_bytes":sum(a.nbytes for a in side.values()),
           "files":{p.name:sha(p) for p in bundle.iterdir() if p.is_file()}}
     dump(bundle/"manifest.json",meta)
     out.mkdir(exist_ok=True,parents=True)
@@ -156,7 +156,6 @@ def load(bundle,lib,native):
     assert m["format"]=="QMOE2-N1" and m["source_artifact"]==SOURCE
     for name,h in m["files"].items():assert sha(bundle/name)==h
     config=AutoConfig.from_pretrained(bundle,local_files_only=True)
-    config._attn_implementation="eager"
     # No pretrained or initialized dense matrix allocation: construct on meta.
     with torch.device("meta"):model=AutoModelForCausalLM.from_config(config)
     k=Kernel(lib) if native else None
@@ -195,6 +194,10 @@ def load(bundle,lib,native):
             model.set_submodule(name,type(mod)(config=config,device="cpu"))
     assert not any(t.is_meta for t in list(model.parameters())+list(model.buffers()))
     model.eval()
+    if not native:
+        def digest(t):return hashlib.sha256(t.detach().cpu().contiguous().view(torch.uint8).numpy().tobytes()).hexdigest()
+        hashes=[hashlib.sha256("".join(digest(p) for p in l.parameters()).encode()).hexdigest() for l in model.model.layers]
+        assert hashes==m["source_layer_sha256"],"Reference reconstruction differs from accepted ASC checkpoint"
     if native:
         assert len(handles)==210 and not any(p.ndim==2 for p in model.parameters())
         unique={b.data_ptr():b for b in model.buffers() if b.ndim==2}
