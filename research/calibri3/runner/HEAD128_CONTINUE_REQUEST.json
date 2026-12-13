@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "request_id": "HEAD128-CONTINUE-4H-20261213",
+  "budget_minutes": 240,
+  "source_run": 49092726100,
+  "source_artifact": 16671291063,
+  "source_zip_sha256": "9208bb8eb87b7b0be86ed6058344715ebf116f3b51e0b29f419215130b115da0",
+  "bank": "3c6eb240e292f49b5208e9b0110cf2af1f8bf29a7a85a4b5449eef6f2e2c98c7",
+  "narrow_seed": "2064c1889147c24d19b6f8caed0573beae95893a139faaa7f0f4bcb46831dd3c",
+  "wide_seed": "4d4b93132854b8d2f4ce068de22f7b810660f7de1a9ffa499e85e3b3659427da",
+  "core_frozen": true,
+  "train_only": true,
+  "production_promotion": false,
+  "hard_bpp_limit": 0.7,
+  "objective": "Four-hour staged HEAD128 capacity continuation. First train added channels with inherited 64 and bias bit-identical, reuse previously learned extra directions on first trial, then full HEAD128 training. Conservative physical line search, full 568-row native generation, protect completed answers, CORE dependence and legacy. One selected lineage, no CORE updates in this diagnostic cycle."
+}
