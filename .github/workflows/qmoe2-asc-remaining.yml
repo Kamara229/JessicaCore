@@ -1,0 +1,180 @@
+name: QMoE2 ASC remaining BF16 sequential sweep
+on:
+  push:
+    branches: [research/qmoe2-layerwise-restart-20261212]
+    paths: ['research/qmoe2/asc_remaining_layers.py', '.github/workflows/qmoe2-asc-remaining.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qmoe2-asc-remaining
+  cancel-in-progress: false
+jobs:
+  stage1:
+    name: ASC L3-L5 (stage 1)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore exact G1 checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 49022836264 --name qmoe2-g1-l2-int6 --dir stage-source
+      - name: Install pinned CPU dependencies
+        run: |
+          python -m py_compile research/qmoe2/asc_remaining_layers.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Sequential ASC compression and layer calibration
+        run: python -u research/qmoe2/asc_remaining_layers.py stage-source 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe2-asc-stage1
+          path: qmoe2-asc-sweep/
+          retention-days: 30
+          if-no-files-found: warn
+  stage2:
+    name: ASC L6-L9 (stage 2)
+    needs: stage1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore preceding accepted checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: qmoe2-asc-stage1
+          path: stage-source
+      - name: Install pinned CPU dependencies
+        run: |
+          python -m py_compile research/qmoe2/asc_remaining_layers.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Sequential ASC compression and layer calibration
+        run: python -u research/qmoe2/asc_remaining_layers.py stage-source 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe2-asc-stage2
+          path: qmoe2-asc-sweep/
+          retention-days: 30
+          if-no-files-found: warn
+  stage3:
+    name: ASC L12-L14 (stage 3)
+    needs: stage2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore preceding accepted checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: qmoe2-asc-stage2
+          path: stage-source
+      - name: Install pinned CPU dependencies
+        run: |
+          python -m py_compile research/qmoe2/asc_remaining_layers.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Sequential ASC compression and layer calibration
+        run: python -u research/qmoe2/asc_remaining_layers.py stage-source 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe2-asc-stage3
+          path: qmoe2-asc-sweep/
+          retention-days: 30
+          if-no-files-found: warn
+  stage4:
+    name: ASC L15-L18 (stage 4)
+    needs: stage3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore preceding accepted checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: qmoe2-asc-stage3
+          path: stage-source
+      - name: Install pinned CPU dependencies
+        run: |
+          python -m py_compile research/qmoe2/asc_remaining_layers.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Sequential ASC compression and layer calibration
+        run: python -u research/qmoe2/asc_remaining_layers.py stage-source 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe2-asc-stage4
+          path: qmoe2-asc-sweep/
+          retention-days: 30
+          if-no-files-found: warn
+  stage5:
+    name: ASC L20-L25 (stage 5)
+    needs: stage4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore preceding accepted checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: qmoe2-asc-stage4
+          path: stage-source
+      - name: Install pinned CPU dependencies
+        run: |
+          python -m py_compile research/qmoe2/asc_remaining_layers.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Sequential ASC compression and layer calibration
+        run: python -u research/qmoe2/asc_remaining_layers.py stage-source 4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe2-asc-stage5
+          path: qmoe2-asc-sweep/
+          retention-days: 30
+          if-no-files-found: warn
