@@ -1,4 +1,4 @@
-name: Kaggle 2.0 Qwen reconnect and generation smoke test
+name: Kaggle 2.0 K2-002 allocation retry and Qwen layer inventory
 on:
   push:
     branches:
@@ -14,7 +14,7 @@ jobs:
   allocate_once:
     if: github.repository == 'Kamara229/JessicaCore' && github.ref == 'refs/heads/research/qwen-kaggle' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 85
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -42,7 +42,7 @@ jobs:
           if q.returncode: sys.exit("QUOTA_API_FAILED")
           line=next((x for x in q.stdout.splitlines() if re.match(r"\s*GPU\s+",x)),"")
           fields=line.split()
-          if len(fields)<4 or not fields[2].endswith("h") or float(fields[2][:-1])<1.25:
+          if len(fields)<4 or not fields[2].endswith("h") or float(fields[2][:-1])<1.5:
               sys.exit("QUOTA_GUARD")
           print("GPU_QUOTA",line.strip(),flush=True)
           c=cli("config","view")
@@ -50,7 +50,7 @@ jobs:
           if c.returncode or not m: sys.exit("ACCOUNT_UNRESOLVED")
           owner=m.group(1)
           print("::add-mask::"+owner)
-          slug="kaggle2-qwen-reconnect-"+os.environ["GITHUB_RUN_ID"]
+          slug="kaggle2-k002-"+os.environ["GITHUB_RUN_ID"]
           handle=owner+"/"+slug
           print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
           api=KaggleApi()
@@ -329,6 +329,31 @@ jobs:
                               if stream.read(4)!=b"GGUF": raise RuntimeError("invalid GGUF")
                           r["inference"]["downloaded_bytes"]=r["inference"].get("downloaded_bytes",0)+fp.stat().st_size
                       r["inference"]["download_seconds"]=round(time.monotonic()-start,2)
+                      try:
+                          import re, collections
+                          try:
+                              from gguf import GGUFReader
+                          except ImportError:
+                              subprocess.run([sys.executable,"-m","pip","install","--quiet","gguf"],check=True,timeout=120,capture_output=True)
+                              from gguf import GGUFReader
+                          layers={}
+                          for entry in manifest:
+                              reader=GGUFReader(str(modeldir/entry["path"]))
+                              for tensor in reader.tensors:
+                                  m=re.match(r"^blk\.(\d+)\.",tensor.name)
+                                  key=str(int(m.group(1))) if m else "non_block"
+                                  row=layers.setdefault(key,{"parameters":0,"bytes":0,"tensors":0,"types":{}})
+                                  n=int(tensor.n_elements); b=int(tensor.n_bytes); t=tensor.tensor_type.name
+                                  row["parameters"]+=n; row["bytes"]+=b; row["tensors"]+=1
+                                  typ=row["types"].setdefault(t,{"parameters":0,"bytes":0,"tensors":0})
+                                  typ["parameters"]+=n; typ["bytes"]+=b; typ["tensors"]+=1
+                              del reader
+                          for row in layers.values():
+                              row["effective_bpp"]=round(8*row["bytes"]/max(1,row["parameters"]),6)
+                          r["layer_inventory"]={"layers":layers,"block_count":sum(k!="non_block" for k in layers),"parameter_count":sum(x["parameters"] for x in layers.values()),"tensor_bytes":sum(x["bytes"] for x in layers.values())}
+                          r["layer_inventory"]["file_bpp"]=round(8*r["inference"]["downloaded_bytes"]/max(1,r["layer_inventory"]["parameter_count"]),6)
+                      except Exception as e:
+                          r["layer_inventory"]={"error_type":type(e).__name__}
                       r["inference"]["stage"]="load"
                       # In b12966 common/fit.cpp rejects user-supplied tensor_split,
                       # tensor_buft_overrides and non-default n_gpu_layers.
@@ -462,7 +487,7 @@ jobs:
           try:
               with api.build_kaggle_client() as client:
                   op=client.kernels.kernels_api_client.create_kernel_session(req)
-                  for i in range(24):
+                  for i in range(113):
                       ids.update(session_ids(op.metadata))
                       ids.update(session_ids(op.response))
                       endpoints.extend(urls(op.metadata))
