@@ -1,0 +1,152 @@
+name: Kaggle 2.0 K2-006 source-aware exact and calibrated codecs
+on:
+  push:
+    branches:
+      - research/qwen-kaggle
+    paths:
+      - .github/workflows/kaggle2-k006-source-aware.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaggle2-k003b-physical-inventory
+          run-id: 49112347895
+          github-token: ${{ github.token }}
+          path: inventory
+      - run: python -m pip install --quiet "gguf @ git+https://github.com/ggml-org/llama.cpp.git@b12966#subdirectory=gguf-py" requests huggingface_hub numpy
+      - name: Physical sample encoding and independent decode
+        run: |
+          python - <<'PY'
+          import hashlib,json,struct,zlib,lzma
+          from pathlib import Path
+          import numpy as np
+          import requests
+          from gguf import GGMLQuantizationType,GGML_QUANT_SIZES
+          from gguf.quants import dequantize
+          from huggingface_hub import hf_hub_url
+          m=json.loads(Path("inventory/inventory.json").read_text())
+          assert m["revision"]=="f5d175de2cf7f720d45d6064019a81fcf056e986"
+          assert m["total"]["parameters"]==176943899520 and m["file_bytes"]==66379180698
+          root=Path("source_aware"); root.mkdir()
+          target=m["total"]["parameters"]*2//8
+          projected=m["file_bytes"]
+          for t in m["tensors"]:
+              if t["type"]=="IQ4_NL" and t["parameters"]>50_000_000_000: projected+=t["parameters"]*33//128-t["bytes"]
+              elif t["type"] in ("IQ2_S","IQ2_XXS","Q2_0"): projected+=t["parameters"]*27//128-t["bytes"]
+          print("BUDGET",json.dumps({"target_bytes":target,"baseline_bytes":m["file_bytes"],"theoretical_bytes_all_expert_ternary_and_ngram_2bit":projected,"target_bpp":2,"note":"excludes future runtime/container overhead; not an accepted model"}),flush=True)
+          def exact_q2(raw):
+              a=np.frombuffer(raw,np.uint8).reshape(-1,18)
+              q=np.stack([(a[:,2:]>>i)&3 for i in (0,2,4,6)],2).reshape(-1,64)
+              tern=(q<3).all(1); flags=np.packbits(tern,bitorder="little")
+              c=np.pad(q[tern],((0,0),(0,1))).reshape(-1,13,5).astype(np.uint16)
+              p=np.sum(c*np.array([1,3,9,27,81]),2).astype(np.uint8)
+              return struct.pack("<4sI",b"K2E1",len(a))+flags.tobytes()+a[:,:2].tobytes()+p.tobytes()+a[~tern,2:].tobytes(),float(tern.mean())
+          def exact_decode(blob):
+              magic,n=struct.unpack("<4sI",blob[:8]); assert magic==b"K2E1"
+              nf=(n+7)//8; tern=np.unpackbits(np.frombuffer(blob[8:8+nf],np.uint8),bitorder="little")[:n].astype(bool)
+              start=8+nf; a=np.empty((n,18),np.uint8); a[:,:2]=np.frombuffer(blob[start:start+2*n],np.uint8).reshape(n,2)
+              start+=2*n; nt=int(tern.sum())
+              p=np.frombuffer(blob[start:start+13*nt],np.uint8).reshape(nt,13); assert (p<243).all()
+              c=np.stack([(p//v)%3 for v in (1,3,9,27,81)],2).reshape(nt,65)[:,:64].reshape(nt,16,4)
+              a[tern,2:]=(c[:,:,0]|c[:,:,1]<<2|c[:,:,2]<<4|c[:,:,3]<<6).astype(np.uint8)
+              a[~tern,2:]=np.frombuffer(blob[start+13*nt:],np.uint8).reshape(n-nt,16)
+              return a.tobytes()
+          fixture=np.random.default_rng(42).integers(0,256,size=(80,18),dtype=np.uint8)
+          fixture[:40,2:]=0x55
+          z,ratio=exact_q2(fixture.tobytes()); assert exact_decode(z)==fixture.tobytes() and ratio>=0.5
+          print("EXACT_CODEC_TEST_PASS",flush=True)
+          def iq4_decode_codes(raw):
+              a=np.frombuffer(raw,np.uint8).reshape(-1,18)
+              c=np.concatenate([a[:,2:]&15,a[:,2:]>>4],1)
+              return a[:,:2].copy().view("<f2").astype(np.float32),c
+          iqlevels=np.array([-127,-104,-83,-65,-49,-35,-22,-10,1,13,25,38,53,69,89,113],np.float32)
+          def learn(train,k):
+              scale,c=iq4_decode_codes(train); values=iqlevels[c].ravel()
+              weight=np.broadcast_to(scale**2,c.shape).ravel().astype(np.float64)
+              mass=np.bincount(c.ravel(),weights=weight,minlength=16)
+              lv=np.quantile(values,np.linspace(.05,.95,k)).astype(np.float64)
+              for _ in range(40):
+                  lab=np.argmin(abs(iqlevels[:,None]-lv[None,:]),1)
+                  v=np.array([np.sum(iqlevels[lab==i]*mass[lab==i])/max(mass[lab==i].sum(),1e-30) if (lab==i).any() else lv[i] for i in range(k)])
+                  if np.max(abs(v-lv))<1e-7: break
+                  lv=v
+              return np.sort(lv).astype("<f2")
+          def iq_encode(raw,lv,bits):
+              sc,c=iq4_decode_codes(raw); x=sc*iqlevels[c]
+              levels=lv.astype(np.float32)
+              s=sc.copy()
+              for _ in range(8):
+                  q=np.argmin(abs(x[:,:,None]-s[:,:,None]*levels[None,None,:]),2)
+                  v=levels[q]
+                  s=(np.sum(x*v,1,keepdims=True)/np.maximum(np.sum(v*v,1,keepdims=True),1e-20)).astype("<f2").astype(np.float32)
+              q=np.argmin(abs(x[:,:,None]-s[:,:,None]*levels[None,None,:]),2).astype(np.uint8)
+              p=np.packbits(((q[:,:,None]>>np.arange(bits))&1).astype(np.uint8).reshape(len(q),-1),axis=1,bitorder="little")
+              return struct.pack("<4sBI",b"K2N1",bits,len(q))+lv.tobytes()+np.concatenate([s.astype("<f2").view(np.uint8),p],1).tobytes()
+          def iq_decode(blob):
+              magic,bits,n=struct.unpack("<4sBI",blob[:9]); assert magic==b"K2N1"
+              k=2**bits; lv=np.frombuffer(blob[9:9+2*k],"<f2").astype(np.float32)
+              a=np.frombuffer(blob[9+2*k:],np.uint8).reshape(n,2+4*bits)
+              sc=a[:,:2].copy().view("<f2").astype(np.float32)
+              q=np.unpackbits(a[:,2:],axis=1,bitorder="little").reshape(n,32,bits)
+              c=np.sum(q*(1<<np.arange(bits)),2)
+              return (sc*lv[c]).ravel()
+          shards={s["path"]:s for s in m["shards"]}
+          selected=[t for t in m["tensors"] if (t["layer"] in (4,6) and t["type"] in ("IQ2_S","IQ2_XXS","Q2_0")) or (t["type"]=="IQ4_NL" and t["parameters"]>50_000_000_000)]
+          assert len(selected)==7
+          session=requests.Session(); rows=[]
+          for ti,t in enumerate(selected):
+              typ=GGMLQuantizationType[t["type"]]; block,bs=GGML_QUANT_SIZES[typ]
+              count=65536; stride=count//block*bs; n=t["parameters"]//count
+              # New deterministic windows, disjoint in center positions from previous tests.
+              ids=[min(n-1,(4*k+1)*n//64) for k in range(16)]
+              assert len(set(ids))==16
+              shard=shards[t["shard"]]; url=hf_hub_url(m["repo"],t["shard"],revision=m["revision"])
+              windows=[]
+              for idx in ids:
+                  start=shard["data_start"]+t["offset"]+idx*stride; end=start+stride-1
+                  with session.get(url,headers={"Range":f"bytes={start}-{end}","Accept-Encoding":"identity"},stream=True,timeout=(20,60)) as resp:
+                      assert resp.status_code==206 and resp.headers.get("Content-Range")==f"bytes {start}-{end}/{shard['file_bytes']}"
+                      raw=resp.raw.read(stride)
+                  assert len(raw)==stride
+                  windows.append(raw)
+              train=b"".join(windows[::2]); test=b"".join(windows[1::2]); nw=len(test)//bs*block
+              ref=dequantize(np.frombuffer(test,np.uint8).reshape(1,-1),typ).ravel().astype(np.float64)
+              def report(name,blob,decoded,extra=None):
+                  out=np.asarray(decoded,np.float64); assert out.shape==ref.shape and np.isfinite(out).all()
+                  p=root/f"{ti}_{name}.bin"; p.write_bytes(blob)
+                  row={"tensor":t["name"],"codec":name,"source_bpp":t["bpp"],"sample_weights":nw,"bpp":len(blob)*8/nw,"bytes":len(blob),"cosine":float(ref@out/max(np.linalg.norm(ref)*np.linalg.norm(out),1e-30)),"relative_rmse":float(np.linalg.norm(ref-out)/max(np.linalg.norm(ref),1e-30)),"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),**(extra or {})}
+                  rows.append(row); print("SOURCE_AWARE",json.dumps(row),flush=True)
+              for name,enc,dec in (("zlib",zlib.compress,zlib.decompress),("xz",lzma.compress,lzma.decompress)):
+                  blob=enc(test); recovered=dec(blob); assert recovered==test
+                  report(name,blob,ref,{"byte_exact":True})
+              # Byte-plane rearrangement exposes repeated scales and code patterns.
+              planes=np.frombuffer(test,np.uint8).reshape(-1,bs).T.copy()
+              blob=lzma.compress(planes.tobytes())
+              rec=np.frombuffer(lzma.decompress(blob),np.uint8).reshape(bs,-1).T.copy().tobytes(); assert rec==test
+              report("plane_xz",blob,ref,{"byte_exact":True})
+              if t["type"]=="Q2_0":
+                  blob,ratio=exact_q2(test); rec=exact_decode(blob); assert rec==test
+                  report("exact_ternary_hybrid",blob,ref,{"byte_exact":True,"ternary_block_fraction":ratio})
+                  z=lzma.compress(blob); assert exact_decode(lzma.decompress(z))==test
+                  report("exact_ternary_xz",z,ref,{"byte_exact":True,"ternary_block_fraction":ratio})
+              if t["type"]=="IQ4_NL":
+                  for bits in (2,3):
+                      lv=learn(train,2**bits); blob=iq_encode(test,lv,bits); out=iq_decode(blob)
+                      report(f"iq4_source_calibrated_{bits}",blob,out,{"byte_exact":False,"train_weights":len(train)//bs*block})
+          (root/"source_aware.json").write_text(json.dumps(rows,indent=2))
+          print("SOURCE_AWARE_RESULT",json.dumps({"rows":len(rows),"tested_tensors":len(selected),"heldout_weights":sum(65536*8 for _ in selected),"inference_verified":False}),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaggle2-k006-source-aware
+          path: source_aware/
+          retention-days: 30
