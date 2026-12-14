@@ -1,0 +1,74 @@
+name: QMoE3 U1 low-bit tied vocabulary quantization
+on:
+  push:
+    branches: [research/qmoe2-layerwise-restart-20261212]
+    paths: ['research/qmoe2/u1_*.py','research/qmoe2/u1_packed_kernel.c','.github/workflows/qmoe3-u1-vocab.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  vocab:
+    name: Tied EMBEDDING HEAD INT${{ matrix.bits }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        bits: [6, 4, 3, 2]
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore exact Q1 and frozen training and audit data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f q1-source/q1-candidate/manifest.json
+          test -f q1-source/q1-report/candidate_reference.json
+          test -f trained/q1-corpus/train.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/u1_native_runtime.py research/qmoe2/u1_vocab_quant.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Verify native shared vocabulary packing and direct projection
+        run: |
+          gcc -O3 -march=native -ffp-contract=off -fopenmp -shared -fPIC research/qmoe2/u1_packed_kernel.c -o /tmp/u1-test.so
+          PYTHONPATH=research/qmoe2 python - <<'PY'
+          import numpy as np, torch
+          from pathlib import Path
+          import u1_native_runtime as R, u1_vocab_quant as U
+          rng=np.random.default_rng(20261214)
+          k=R.Kernel(Path('/tmp/u1-test.so'))
+          for bits in (2,3,4,6):
+              q=rng.integers(0,2**bits,size=(8,32),dtype=np.uint8)
+              sc=np.linspace(.01,.08,8).astype(np.float16)
+              lv=np.linspace(-1,1,2**bits).astype(np.float16)
+              z={'packed':U.pack(q,bits,32),'scale':sc,'levels':lv}
+              h=R.VocabHandle(z,{'shape':[4,64],'group':32,'bits':bits})
+              w=torch.from_numpy((lv[q].astype(np.float32)*sc.astype(np.float32)[:,None]).reshape(4,64))
+              assert torch.equal(h.dense(),w)
+              assert torch.equal(R.CBEmbedding(h)(torch.tensor([[2,0]])),w[[[2,0]]])
+              x=torch.randn(3,64)
+              torch.testing.assert_close(R.CBHead(h,k)(x),x@w.T,atol=1e-5,rtol=1e-5)
+          print("U1_CODEC_SMOKE_OK",flush=True)
+          PY
+      - name: Screen group sizes and codebooks, calibrate quantized scales, audit and export
+        run: python -u research/qmoe2/u1_vocab_quant.py --bundle q1-source/q1-candidate --parent-report q1-source/q1-report --source-report n1-source/n1-report --corpus trained/q1-corpus --out u1 --bits ${{ matrix.bits }} --steps 128
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe3-u1-int${{ matrix.bits }}
+          path: u1/
+          if-no-files-found: warn
+          retention-days: 90
