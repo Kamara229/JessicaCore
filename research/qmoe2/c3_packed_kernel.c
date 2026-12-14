@@ -8,7 +8,7 @@ static inline float bf(uint16_t v){uint32_t u=(uint32_t)v<<16;float f;memcpy(&f,
 static inline float hf(uint16_t v){_Float16 h;memcpy(&h,&v,2);return (float)h;}
 /* modes 4,5,6,8: homogeneous; 16: INT8 + BF16 escape; 68: INT6 + INT8 escape.
    map indexed by physical group: positive low-rank, negative -(high-rank+1).
-   scales for mode 68 indexed by physical group; mode 16 by low-rank. */
+   scales for modes 56 and 68 indexed by physical group; mode 16 by low-rank. */
 int qmoe_mm(const float*x,float*y,const uint8_t*lo,const uint8_t*hi,
  const uint16_t*sc,const int32_t*map,size_t batch,size_t rows,size_t cols,size_t g,int mode){
  if(!x||!y||!lo||!sc||!g||cols%g||g%4||!rows||!batch)return 1;
@@ -54,7 +54,7 @@ int qmoe_mm(const float*x,float*y,const uint8_t*lo,const uint8_t*hi,
      uint32_t u=(uint32_t)q[3*t]|((uint32_t)q[3*t+1]<<8)|((uint32_t)q[3*t+2]<<16);
      dot+=v[4*t]*((int)(u&63)-31)+v[4*t+1]*((int)((u>>6)&63)-31)+v[4*t+2]*((int)((u>>12)&63)-31)+v[4*t+3]*((int)((u>>18)&63)-31);
     }
-    dot*=hf(sc[mode==68?z:(size_t)ix]);
+    dot*=hf(sc[(mode==68||mode==56)?z:(size_t)ix]);
    }
    total+=dot;
   }
