@@ -1,0 +1,18 @@
+{
+  "version": "Calibri 3.0",
+  "immutable_control": true,
+  "branch": "research/calibri3-language-baseline-20261129",
+  "commit": "24e8ea9ceb5f3e6a80f5a4a12e6570a89eff7955",
+  "run": 49348849173,
+  "artifact": 16836324081,
+  "artifact_sha256": "e91059098992bdd356b2cb6c576d7ae8d49f56b0576530fd399ebcfa74ae88e9",
+  "prefix": "rank2048/round_013/",
+  "bank_sha": "d00fb514198476d58b074f746b060cf549c9ba140719943269945b0a58828e51",
+  "head_sha": "0afd1838b7ff2af2a0cb76af71945c15c59ff317b4056f73a4c1045b4acc534d",
+  "metrics": {
+    "natural_exact": 16,
+    "formal_sentences": 9,
+    "role_words": 329
+  },
+  "note": "Existing archived candidate13 is the frozen control. C4 experiment copies physical control into its first stage artifact. Original branch and artifact untouched."
+}

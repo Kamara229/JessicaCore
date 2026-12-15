@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "request_id": "CALIBRI4-ALPHA-REDIRECT-20261215",
+  "budget_minutes": 480,
+  "absolute_deadline_utc": "2026-12-15T12:33:35Z",
+  "replaces_run": 49463997124,
+  "source_run": 49348849173,
+  "source_artifact": 16836324081,
+  "source_zip_sha256": "e91059098992bdd356b2cb6c576d7ae8d49f56b0576530fd399ebcfa74ae88e9",
+  "bank": "d00fb514198476d58b074f746b060cf549c9ba140719943269945b0a58828e51",
+  "head": "0afd1838b7ff2af2a0cb76af71945c15c59ff317b4056f73a4c1045b4acc534d",
+  "rank": 2048,
+  "output_vocab": 53248,
+  "train_only": true,
+  "production_promotion": false,
+  "target_bpp": 0.7,
+  "control_branch": "research/calibri3-language-baseline-20261129",
+  "control_commit": "24e8ea9ceb5f3e6a80f5a4a12e6570a89eff7955",
+  "stage1": "C4L5 zero global migration, full-vocabulary head training, 32 original +64 paraphrases +72 new authored compositional examples",
+  "stage2": "joint CORE L8-L12 compressed parameters and global head; independent diagnostic prompts",
+  "future": "L4/L8/L12 fusion, broader corpus, quantization and all-layer training not yet implemented"
+}
