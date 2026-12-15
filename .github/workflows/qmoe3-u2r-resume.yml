@@ -1,0 +1,181 @@
+name: QMoE3 U2R resumed INT4 quality recovery
+on:
+  push:
+    branches: [research/qmoe2-layerwise-restart-20261212]
+    paths: ['research/qmoe2/u2r_*.py','.github/workflows/qmoe3-u2r-resume.yml']
+permissions:
+  contents: read
+  actions: read
+env:
+  OMP_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+  HF_HUB_OFFLINE: '1'
+  TRANSFORMERS_OFFLINE: '1'
+jobs:
+  resume1:
+    name: Recovery segment 1/3 (7500 active seconds)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 270
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore interrupted best checkpoint and immutable baselines
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49351884433 --name qmoe3-u2-recovery1 --dir interrupted
+          gh run download 49329306913 --name qmoe3-u1-int4 --dir initial
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f interrupted/checkpoint/manifest.json
+          test -f interrupted/trace.json
+          test -f initial/bundle/manifest.json
+          test -f initial/reference.json
+          test -f q1-source/q1-candidate/manifest.json
+          test -f trained/q1-corpus/train.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/u2r_resume.py research/qmoe2/u2r_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Verify and optimize INT4 checkpoint
+        run: python -u research/qmoe2/u2r_resume.py --q1 q1-source/q1-candidate --q1-report q1-source/q1-report --initial initial/bundle --source-report n1-source/n1-report --corpus trained/q1-corpus --interrupted interrupted --out u2r --stage 1 --seconds 7500
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe3-u2r-segment1
+          path: u2r/
+          if-no-files-found: warn
+          retention-days: 90
+  resume2:
+    name: Recovery segment 2/3 (7500 active seconds)
+    needs: resume1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 270
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore interrupted best checkpoint and immutable baselines
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49351884433 --name qmoe3-u2-recovery1 --dir interrupted
+          gh run download 49329306913 --name qmoe3-u1-int4 --dir initial
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f interrupted/checkpoint/manifest.json
+          test -f interrupted/trace.json
+          test -f initial/bundle/manifest.json
+          test -f initial/reference.json
+          test -f q1-source/q1-candidate/manifest.json
+          test -f trained/q1-corpus/train.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/u2r_resume.py research/qmoe2/u2r_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u2r-segment1
+          path: previous
+      - name: Verify and optimize INT4 checkpoint
+        run: python -u research/qmoe2/u2r_resume.py --q1 q1-source/q1-candidate --q1-report q1-source/q1-report --initial initial/bundle --source-report n1-source/n1-report --corpus trained/q1-corpus --interrupted interrupted --out u2r --stage 2 --seconds 7500 --previous previous
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe3-u2r-segment2
+          path: u2r/
+          if-no-files-found: warn
+          retention-days: 90
+  resume3:
+    name: Recovery segment 3/3 (7500 active seconds)
+    needs: resume2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 270
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore interrupted best checkpoint and immutable baselines
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49351884433 --name qmoe3-u2-recovery1 --dir interrupted
+          gh run download 49329306913 --name qmoe3-u1-int4 --dir initial
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f interrupted/checkpoint/manifest.json
+          test -f interrupted/trace.json
+          test -f initial/bundle/manifest.json
+          test -f initial/reference.json
+          test -f q1-source/q1-candidate/manifest.json
+          test -f trained/q1-corpus/train.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/u2r_resume.py research/qmoe2/u2r_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u2r-segment2
+          path: previous
+      - name: Verify and optimize INT4 checkpoint
+        run: python -u research/qmoe2/u2r_resume.py --q1 q1-source/q1-candidate --q1-report q1-source/q1-report --initial initial/bundle --source-report n1-source/n1-report --corpus trained/q1-corpus --interrupted interrupted --out u2r --stage 3 --seconds 7500 --previous previous
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe3-u2r-segment3
+          path: u2r/
+          if-no-files-found: warn
+          retention-days: 90
+  final-audit:
+    name: Native and independent held-out audit
+    needs: resume3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 270
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore interrupted best checkpoint and immutable baselines
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49351884433 --name qmoe3-u2-recovery1 --dir interrupted
+          gh run download 49329306913 --name qmoe3-u1-int4 --dir initial
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f interrupted/checkpoint/manifest.json
+          test -f interrupted/trace.json
+          test -f initial/bundle/manifest.json
+          test -f initial/reference.json
+          test -f q1-source/q1-candidate/manifest.json
+          test -f trained/q1-corpus/train.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/u2r_resume.py research/qmoe2/u2r_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u2r-segment3
+          path: u2r-final
+      - name: Evaluate 1307 requests and verify fixed-size native weights
+        run: python -u research/qmoe2/u2r_final.py --q1 q1-source/q1-candidate --q1-report q1-source/q1-report --initial initial/bundle --source-report n1-source/n1-report --corpus trained/q1-corpus --initial-report initial --out u2r-final
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe3-u2r-final
+          path: u2r-final/
+          if-no-files-found: warn
+          retention-days: 90
