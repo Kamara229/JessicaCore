@@ -1,0 +1,2068 @@
+name: Kaggle 2.0 K2-021 native archive kernel, real N-gram traces and Thinking
+on:
+  push:
+    branches:
+      - research/qwen-kaggle
+    paths:
+      - .github/workflows/kaggle2-k021-native-cycle.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  native_runtime:
+    if: github.repository == 'Kamara229/JessicaCore' && github.ref == 'refs/heads/research/qwen-kaggle' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - name: K2-021 instrumented CPU inference
+        env:
+          K2_PROFILE: runtime
+          K2_MINUTES: "90"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, re, subprocess, time, sys
+          workflow_started=time.monotonic()
+          from kaggle.api.kaggle_api_extended import KaggleApi
+          from kagglesdk.kernels.types.kernels_api_service import (
+              ApiSaveKernelRequest, ApiCreateKernelSessionRequest, ApiCancelKernelSessionRequest)
+          from kagglesdk.kernels.types.kernels_enums import KernelExecutionType
+          def safe_error(e):
+              msg=str(e).lower()
+              resp=getattr(e,"response",None)
+              return {"type":type(e).__name__,"http":getattr(resp,"status_code",None),
+                      "signals":[k for k in ("forbidden","unauthorized","permission","phone","verification","quota","accelerator","internet","not found","unsupported","invalid","not allowed") if k in msg]}
+          def cli(*args):
+              return subprocess.run(["kaggle",*args],capture_output=True,text=True,timeout=60)
+          c=cli("config","view")
+          m=re.search(r"(?im)^\s*(?:-\s*)?username\s*:\s*([a-z0-9][a-z0-9_-]*)\s*$",c.stdout)
+          if c.returncode or not m: sys.exit("ACCOUNT_UNRESOLVED")
+          owner=m.group(1)
+          print("::add-mask::"+owner)
+          # K2-010 already received successful deletion acknowledgement.
+          # Verify absence independently using the authenticated owner's listing,
+          # and check statuses of all notebooks returned before requesting L4.
+          import csv, io
+          old_slug="kaggle2-k008b-batch-49122776829"
+          old_handle=owner+"/"+old_slug
+          def diag(p):
+              msg=(p.stdout+"\n"+p.stderr).lower()
+              return {"exit":p.returncode,"signals":[k for k in ("404","not found","does not exist","no kernel","not exist","not accessible","permission","forbidden","unauthorized","401","403","429","500","503","error","unrecognized arguments","traceback") if k in msg]}
+          p=cli("kernels","status",old_handle)
+          print("REMOVED_BATCH_STATUS",json.dumps(diag(p)),flush=True)
+          help_result=cli("kernels","list","--help")
+          if help_result.returncode or not all(flag in help_result.stdout for flag in ("--mine","--csv","--page")):
+              print("LIST_FLAGS",json.dumps({"mine":"--mine" in help_result.stdout,"csv":"--csv" in help_result.stdout,"page":"--page" in help_result.stdout}),flush=True)
+              sys.exit("OWNED_LIST_UNAVAILABLE")
+          refs=set()
+          for page in range(1,51):
+              ls=cli("kernels","list","--mine","--csv","--page",str(page))
+              if ls.returncode:
+                  print("OWNED_LIST_ERROR",json.dumps(diag(ls)),flush=True); sys.exit("OWNED_LIST_FAILED")
+              rows=list(csv.DictReader(io.StringIO(ls.stdout.lstrip("\ufeff"))))
+              if not rows:
+                  print("OWNED_LIST_END",page,flush=True); break
+              found=set()
+              for row in rows:
+                  ref=row.get("ref") or row.get("slug") or row.get("kernelRef")
+                  if not isinstance(ref,str) or not re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+",ref):
+                      print("OWNED_LIST_SCHEMA",list(row.keys()),flush=True); sys.exit("OWNED_LIST_SCHEMA_UNKNOWN")
+                  if ref.split("/")[0].lower()==owner.lower(): found.add(ref)
+              print("OWNED_LIST_PAGE",json.dumps({"page":page,"rows":len(rows),"owned":len(found)}),flush=True)
+              if not found or found.issubset(refs): sys.exit("OWNED_LIST_PAGINATION_UNVERIFIED")
+              refs.update(found)
+          else: sys.exit("OWNED_LIST_LIMIT")
+          if old_handle in refs: sys.exit("DELETED_BATCH_STILL_LISTED")
+          print("DELETED_BATCH_ABSENT_FROM_OWNED_LIST",flush=True)
+          # Check status of each listed notebook; QUICK_SAVE-only notebooks may
+          # report no batch version. Do not equate unrelated API errors with idle.
+          active=[]; uncertain=[]; no_batch=0
+          for ref in sorted(refs):
+              st=cli("kernels","status",ref)
+              msg=st.stdout+"\n"+st.stderr
+              m=re.search(r"(?i)KernelWorkerStatus\.([A-Z_]+)",msg)
+              if not m: m=re.search(r"(?i)\b(?:status|has status)\s*[:\"']*\s*(complete|running|queued|pending|error|cancelled|canceled|failed|cancel_acknowledged|cancel_requested)\b",msg)
+              state=m.group(1).upper() if m else "UNKNOWN"
+              if st.returncode==0 and state in ("COMPLETE","ERROR","CANCELLED","CANCELED","FAILED","CANCEL_ACKNOWLEDGED"): continue
+              if st.returncode==0 and state in ("RUNNING","QUEUED","PENDING","CANCEL_REQUESTED","INITIALIZING"): active.append(state); continue
+              if st.returncode==0 and state in ("NOT_STARTED","NONE","UNSPECIFIED","NOT_RUN","DRAFT","INACTIVE"): no_batch+=1; continue
+              if re.search(r"(?i)no (?:kernel )?(?:run|version|execution|session)|not (?:yet )?(?:run|executed)|has not been run",msg) and not re.search(r"(?i)401|403|429|forbidden|unauthorized",msg): no_batch+=1; continue
+              # Historical QUICK_SAVE notebooks from our own experiments are
+              # not batch submissions; still stop on unrecognized errors.
+              uncertain.append({"state":state,**diag(st)})
+          print("OWNED_BATCH_AUDIT",json.dumps({"owned":len(refs),"active":active,"no_batch":no_batch,"unknown":uncertain[:10],"unknown_count":len(uncertain)}),flush=True)
+          if active: sys.exit("OTHER_BATCH_ACTIVE")
+          if uncertain: sys.exit("OWNED_BATCH_STATE_UNVERIFIED")
+          print("OWNED_BATCH_QUEUE_CLEAR",flush=True)
+
+          slug="kaggle2-k021-"+os.environ["K2_PROFILE"]+"-"+os.environ["GITHUB_RUN_ID"]
+          handle=owner+"/"+slug
+          print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
+          api=KaggleApi()
+          api.authenticate()
+          request=ApiSaveKernelRequest()
+          request.slug=handle
+          request.new_title=slug.replace("-"," ")
+          request.language="python"
+          request.kernel_type="notebook"
+          request.is_private=True
+          request.enable_gpu=False
+          request.enable_internet=True
+          request.machine_shape="None"
+          request.kernel_execution_type=KernelExecutionType.QUICK_SAVE
+          request.text=json.dumps({"nbformat":4,"nbformat_minor":5,"metadata":{"kernelspec":{"display_name":"Python 3","language":"python","name":"python3"}},"cells":[{"id":"probe","cell_type":"code","execution_count":None,"metadata":{},"outputs":[],"source":"import torch\nprint(torch.cuda.is_available())"}]})
+          try:
+              with api.build_kaggle_client() as client:
+                  saved=client.kernels.kernels_api_client.save_kernel(request)
+          except Exception as e:
+              print("SAVE_ERROR",safe_error(e),flush=True)
+              sys.exit(1)
+          if saved.error:
+              print("SAVE_REJECTED",safe_error(ValueError(saved.error)),flush=True)
+              sys.exit(1)
+          print("QUICK_SAVE_OK",saved.version_number,flush=True)
+          req=ApiCreateKernelSessionRequest()
+          req.slug=handle
+          req.language="python"
+          req.kernel_type="notebook"
+          req.machine_shape="None"
+          req.enable_internet=True
+          def session_ids(v):
+              if isinstance(v,dict):
+                  for k,x in v.items():
+                      if k.replace("_","").lower() in ("kernelsessionid","sessionid") and str(x).isdigit() and int(x)>0:
+                          yield int(x)
+                      elif isinstance(x,(dict,list)):
+                          yield from session_ids(x)
+              elif isinstance(v,list):
+                  for x in v: yield from session_ids(x)
+          def safe_fields(v):
+              # Never print operation payloads, endpoints or connection credentials.
+              if not isinstance(v,dict): return {}
+              allowed={"machineshape","accelerator","status","state","enableinternet","enablegpu"}
+              return {k:x for k,x in v.items() if k.replace("_","").lower() in allowed and (isinstance(x,bool) or (isinstance(x,str) and re.fullmatch(r"[a-zA-Z0-9_ -]{1,60}",x)))}
+          import requests, websocket, uuid, datetime
+          from urllib.parse import urlsplit, urlunsplit, parse_qsl
+          def urls(v):
+              if isinstance(v,dict):
+                  for k,x in v.items():
+                      if k.replace("_","").lower() in ("jupyterurl","tokenizedjupyterurl","vscodecompatibleurl","jupyterserverurl","colabcompatibleurl") and isinstance(x,str):
+                          yield x
+                      elif isinstance(x,(dict,list)):
+                          yield from urls(x)
+              elif isinstance(v,list):
+                  for x in v: yield from urls(x)
+          def allowed_url(raw):
+              p=urlsplit(raw)
+              host=p.hostname or ""
+              if p.scheme!="https" or p.username or p.password or p.port not in (None,443) or p.fragment:
+                  return False
+              if not host.endswith(".jupyter-proxy.kaggle.net"):
+                  return False
+              return bool(re.fullmatch(r"/k/[0-9]+/[A-Za-z0-9_.~-]+/proxy/?",p.path))
+          def execute_probe(candidates):
+              valid=[u for u in candidates if allowed_url(u)]
+              print("JUPYTER_ENDPOINT_AVAILABLE",bool(valid),flush=True)
+              if not valid:
+                  return "JUPYTER_ENDPOINT_UNAVAILABLE"
+              raw=valid[0]
+              p=urlsplit(raw)
+              base=urlunsplit((p.scheme,p.netloc,p.path.rstrip("/"),"",""))
+              params=dict(parse_qsl(p.query,keep_blank_values=True))
+              # Credentials stay in process memory; never print URLs, headers or exceptions.
+              token=params.get("token")
+              if token:
+                  headers={"Authorization":"token "+token}
+              else:
+                  headers={"Authorization":"Bearer "+os.environ["KAGGLE_API_TOKEN"]}
+              http=requests.Session()
+              http.trust_env=False
+              kid=None
+              ws=None
+              nonce=uuid.uuid4().hex
+              try:
+                  rr=http.get(base+"/api/kernelspecs",headers=headers,timeout=20,allow_redirects=False)
+                  print("JUPYTER_KERNELSPECS_HTTP",rr.status_code,flush=True)
+                  if rr.status_code!=200:
+                      return "JUPYTER_AUTH_OR_ENDPOINT_FAILED"
+                  specs=rr.json().get("kernelspecs",{})
+                  name="python3" if "python3" in specs else rr.json().get("default")
+                  if not isinstance(name,str) or name not in specs:
+                      return "NO_PYTHON_KERNEL"
+                  rr=http.post(base+"/api/kernels",headers=headers,json={"name":name},timeout=30,allow_redirects=False)
+                  print("JUPYTER_CREATE_KERNEL_HTTP",rr.status_code,flush=True)
+                  if rr.status_code not in (200,201):
+                      return "JUPYTER_KERNEL_CREATE_FAILED"
+                  kid=rr.json().get("id")
+                  if not isinstance(kid,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",kid):
+                      kid=None
+                      return "KERNEL_ID_INVALID"
+                  session=uuid.uuid4().hex
+                  channel="wss://"+p.netloc+p.path.rstrip("/")+"/api/kernels/"+kid+"/channels?session_id="+session
+                  ws=websocket.create_connection(channel,header=[k+": "+v for k,v in headers.items()],timeout=15,redirect_limit=0)
+                  print("WEBSOCKET_CONNECTED",flush=True)
+                  import struct
+                  def send(kind,content):
+                      mid=uuid.uuid4().hex
+                      msg={"header":{"msg_id":mid,"username":"runtime","session":session,"date":datetime.datetime.now(datetime.timezone.utc).isoformat(),"msg_type":kind,"version":"5.3"},"parent_header":{},"metadata":{},"content":content,"channel":"shell","buffers":[]}
+                      ws.send(json.dumps(msg))
+                      return mid
+                  def receive(mid, expected, seconds):
+                      until=time.monotonic()+seconds
+                      counts={}
+                      last_ping=time.monotonic()
+                      while time.monotonic()<until:
+                          try:
+                              data=ws.recv()
+                          except websocket.WebSocketTimeoutException:
+                              if time.monotonic()-last_ping>25:
+                                  ws.ping();last_ping=time.monotonic()
+                              continue
+                          if isinstance(data,bytes):
+                              try:
+                                  n,off=struct.unpack_from("!II",data)
+                                  if not 1<=n<=1000 or not 8<=off<len(data): continue
+                                  end=struct.unpack_from("!I",data,8)[0] if n>1 else len(data)
+                                  data=data[off:end].decode("utf-8")
+                              except (ValueError,UnicodeError,struct.error): continue
+                          try: ev=json.loads(data)
+                          except (ValueError,TypeError): continue
+                          if not isinstance(ev,dict): continue
+                          kind=ev.get("msg_type",ev.get("header",{}).get("msg_type"))
+                          if not isinstance(kind,str) or not re.fullmatch(r"[a-z_]{1,60}",kind): continue
+                          counts[kind]=counts.get(kind,0)+1
+                          if ev.get("parent_header",{}).get("msg_id")!=mid: continue
+                          if kind=="stream":
+                              for line in str(ev.get("content",{}).get("text","")).splitlines():
+                                  if line.startswith("K2_CPU_PROGRESS "):
+                                      try:
+                                          parsed=json.loads(line[len("K2_CPU_PROGRESS "):])
+                                          print("K2_CPU_PROGRESS",json.dumps(parsed,ensure_ascii=False),flush=True)
+                                          from pathlib import Path
+                                          with Path("cpu-progress.jsonl").open("a") as out:out.write(json.dumps(parsed,ensure_ascii=False)+"\n")
+                                      except (ValueError,OSError):pass
+                          if kind==expected:
+                              print("JUPYTER_REPLY",kind,"frames",counts,flush=True)
+                              return ev.get("content",{})
+                      print("JUPYTER_REPLY_TIMEOUT",expected,"frames",counts,flush=True)
+                      return None
+                  def execute(code,expr,seconds):
+                      mid=send("execute_request",{"code":code,"silent":False,"store_history":False,"user_expressions":{"answer":expr},"allow_stdin":False,"stop_on_error":True})
+                      result=receive(mid,"execute_reply",seconds)
+                      if result is None: return None
+                      if result.get("status")!="ok":
+                          print("EXECUTE_REPLY_ERROR",str(result.get("ename","unknown"))[:50],flush=True)
+                          return None
+                      ans=result.get("user_expressions",{}).get("answer",{})
+                      return ans.get("data",{}).get("text/plain") if ans.get("status")=="ok" else None
+                  ws.settimeout(4)
+                  ready=False
+                  for _ in range(3):
+                      if receive(send("kernel_info_request",{}),"kernel_info_reply",20) is not None:
+                          ready=True
+                          break
+                  if not ready: return "KERNEL_NOT_READY"
+                  if execute("","2+2",30)!="4": return "ARITHMETIC_NOT_VERIFIED"
+                  print("REMOTE_ARITHMETIC_VERIFIED",flush=True)
+                  code=r'''import json, socket, urllib.request, urllib.error, subprocess, shutil, os, time, sys
+          from pathlib import Path
+          import platform
+          cpuinfo=Path("/proc/cpuinfo").read_text()
+          flags=set(next((line.split(":",1)[1].split() for line in cpuinfo.splitlines() if line.startswith("flags")),[]))
+          cpu_model=next((line.split(":",1)[1].strip() for line in cpuinfo.splitlines() if line.startswith("model name")),"unknown")
+          affinity=len(os.sched_getaffinity(0))
+          quota=Path("/sys/fs/cgroup/cpu.max")
+          cores=affinity
+          if quota.is_file():
+              q,p=quota.read_text().split()
+              if q!="max": cores=max(1,min(affinity,int(q)//int(p)))
+          r={"cpu_only":True,"cpu":{"model":cpu_model,"affinity_cpus":affinity,"effective_threads":cores,"flags":sorted(flags.intersection({"avx","avx2","avx512f","avx512_vnni","avx_vnni","fma","bmi2","amx_int8"})),"architecture":platform.machine()},"gpu_device_nodes":len(list(Path("/dev").glob("nvidia[0-9]*")))}
+          r["cpu_only"]=r["gpu_device_nodes"]==0
+          experiment_deadline=time.monotonic()+__BENCHMARK_SECONDS__
+          r["network"]={}
+          for host in ("huggingface.co","github.com","pypi.org"):
+              try:
+                  socket.getaddrinfo(host,443)
+                  with urllib.request.urlopen("https://"+host+"/",timeout=8) as response:
+                      r["network"][host]={"http":response.status}
+              except urllib.error.HTTPError as e:
+                  r["network"][host]={"http":e.code}
+              except Exception as e:
+                  r["network"][host]={"error_type":type(e).__name__}
+          r["storage_free"]={p:shutil.disk_usage(p).free for p in ("/tmp","/kaggle/working") if os.path.isdir(p)}
+          from pathlib import Path
+          r["ram"]={}
+          for line in Path("/proc/meminfo").read_text().splitlines():
+              k,_,v=line.partition(":")
+              if k in ("MemTotal","MemAvailable"): r["ram"][k]=int(v.split()[0])*1024
+          for p in ("/sys/fs/cgroup/memory.max","/sys/fs/cgroup/memory/memory.limit_in_bytes","/sys/fs/cgroup/memory.current"):
+              if Path(p).is_file():
+                  v=Path(p).read_text().strip()
+                  r["ram"][p]=int(v) if v.isdigit() else v
+
+          r["tools"]={x:bool(shutil.which(x)) for x in ("cmake","git","nvcc","g++","nvidia-smi")}
+          r["model"]={}
+          try:
+              from huggingface_hub import HfApi
+              api=HfApi()
+              base=api.model_info("Qwen/Qwen3.8-Flash-Next",timeout=15)
+              quant=api.model_info("unsloth/Qwen3.8-Flash-Next-GGUF",revision="f5d175de2cf7f720d45d6064019a81fcf056e986",files_metadata=True,timeout=20)
+              files=[{"path":x.rfilename,"bytes":x.size} for x in quant.siblings if x.rfilename.lower().endswith(".gguf") and "ud-iq1_s" in x.rfilename.lower() and "mtp" not in x.rfilename.lower()]
+              r["model"]={"base_exists":True,"quant_revision":quant.sha,"base_revision":base.sha,"iq1_files":files,"iq1_total_bytes":sum(x["bytes"] for x in files) if files and all(isinstance(x["bytes"],int) for x in files) else None}
+          except Exception as e:
+              r["model"]={"error_type":type(e).__name__}
+          import hashlib, tarfile, tempfile, time
+          r["runtime"]={}
+          if r["cpu_only"] and r.get("model",{}).get("iq1_total_bytes")==66379180698:
+              try:
+                  from huggingface_hub import hf_hub_download
+                  # Build the same pinned revision, CPU native ISA, no GPU backends.
+                  with tempfile.TemporaryDirectory(prefix="qwen-k014-",dir="/tmp") as tmp:
+                      root=Path(tmp)
+                      r["runtime"]["stage"]="preflight"
+                      if shutil.disk_usage(root).free<80_000_000_000: raise RuntimeError("insufficient disk")
+                      if not r["cpu_only"]: raise RuntimeError("unexpected accelerator")
+                      # Small sequential I/O measurement; no drop_caches or host changes.
+                      probe=root/"io-probe"
+                      block=os.urandom(4*1024*1024)
+                      begin=time.monotonic()
+                      with probe.open("wb") as stream:
+                          for _ in range(32): stream.write(block)
+                          stream.flush(); os.fsync(stream.fileno())
+                      r["storage_write_mbps"]=round(134.217728/max(time.monotonic()-begin,0.001),2)
+                      probe.unlink()
+                      source=root/"llama-src"; build=root/"build"
+                      env=os.environ.copy()
+                      env.update({"CUDA_VISIBLE_DEVICES":"","OMP_NUM_THREADS":str(cores),"OPENBLAS_NUM_THREADS":str(cores),"MKL_NUM_THREADS":str(cores)})
+                      r["runtime"]["stage"]="build"
+                      buildlog=root/"build.log"
+                      with buildlog.open("wb") as log:
+                          subprocess.run(["git","clone","--depth","1","--branch","b12966","https://github.com/ggml-org/llama.cpp.git",str(source)],check=True,timeout=180,stdout=log,stderr=log)
+                          r["runtime"]["commit"]=subprocess.check_output(["git","-C",str(source),"rev-parse","HEAD"],text=True,timeout=20).strip()
+                          if __K2_PROFILE__!="thinking":
+                              patch_source="\"\"\"K2-021 opt-in CPU-only experimental hooks; exact archive and activation trace.\"\"\"\nfrom pathlib import Path\nimport sys\nroot=Path(sys.argv[1])\ncpu=root/\"ggml/src/ggml-cpu/ggml-cpu.c\"\nops=root/\"ggml/src/ggml-cpu/ops.cpp\"\ns=cpu.read_text()\nanchor=\"// ggml_compute_forward_mul_mat_id\\n\"\nassert s.count(anchor)==1\npreamble=r\u0027\u0027\u0027\n#include <stdio.h>\n#include <stdlib.h>\n#include <stdint.h>\n#include <string.h>\n#include <dlfcn.h>\n\n/* Thread-local, bounded scratch; opt-in and fail closed. K21X is little endian:\n * magic, raw bytes u64, step u32, chunk count u32, then mode/u32 size/payload.\n * Each compressed chunk contains byte-plane transposed Q2_0 blocks. */\nstruct k21_index { long pos; uint32_t len; unsigned char mode; };\nstatic _Thread_local FILE * k21_fp;\nstatic _Thread_local struct k21_index * k21_ix;\nstatic _Thread_local uint32_t k21_step, k21_count;\nstatic _Thread_local uint64_t k21_size;\nstatic _Thread_local unsigned char * k21_encoded, * k21_planes, * k21_raw, * k21_expert;\nstatic _Thread_local size_t k21_expert_cap;\nstatic _Thread_local int64_t k21_cached = -1;\nstatic _Thread_local unsigned long k21_reads = 0, k21_misses = 0;\ntypedef size_t (*k21_dec_t)(void *,size_t,const void *,size_t);\ntypedef unsigned (*k21_err_t)(size_t);\nstatic _Thread_local k21_dec_t k21_dec;\nstatic _Thread_local k21_err_t k21_err;\nstatic void k21_read_exact(void * out,size_t n,FILE * f) {\n    GGML_ASSERT(fread(out,1,n,f)==n);\n}\nstatic void k21_open(const char * path) {\n    k21_fp=fopen(path,\"rb\"); GGML_ASSERT(k21_fp);\n    char magic[4];k21_read_exact(magic,4,k21_fp);GGML_ASSERT(memcmp(magic,\"K21X\",4)==0);\n    k21_read_exact(&k21_size,8,k21_fp);k21_read_exact(&k21_step,4,k21_fp);k21_read_exact(&k21_count,4,k21_fp);\n    GGML_ASSERT(k21_size==235929600ULL && k21_step%18==0 && k21_step<=1048576 && k21_step>0);\n    GGML_ASSERT(k21_count==(k21_size+k21_step-1)/k21_step);\n    k21_ix=calloc(k21_count,sizeof(*k21_ix)); GGML_ASSERT(k21_ix);\n    for(uint32_t i=0;i<k21_count;i++){\n        k21_read_exact(&k21_ix[i].mode,1,k21_fp);k21_read_exact(&k21_ix[i].len,4,k21_fp);\n        uint64_t remain=k21_size-(uint64_t)i*k21_step;\n        size_t want=remain<k21_step?remain:k21_step;\n        GGML_ASSERT(k21_ix[i].mode<=1 && k21_ix[i].len>0 && k21_ix[i].len<=want);\n        if(!k21_ix[i].mode)GGML_ASSERT(k21_ix[i].len==want);\n        k21_ix[i].pos=ftell(k21_fp);GGML_ASSERT(k21_ix[i].pos>=0);\n        GGML_ASSERT(fseek(k21_fp,k21_ix[i].len,SEEK_CUR)==0);\n    }\n    unsigned char footer[32];k21_read_exact(footer,32,k21_fp);GGML_ASSERT(fgetc(k21_fp)==EOF);\n    k21_encoded=malloc(k21_step);k21_planes=malloc(k21_step);k21_raw=malloc(k21_step);\n    GGML_ASSERT(k21_encoded && k21_planes && k21_raw);\n    void * handle=dlopen(\"libzstd.so.1\",RTLD_NOW|RTLD_LOCAL);GGML_ASSERT(handle);\n    k21_dec=(k21_dec_t)dlsym(handle,\"ZSTD_decompress\");k21_err=(k21_err_t)dlsym(handle,\"ZSTD_isError\");\n    GGML_ASSERT(k21_dec && k21_err);\n}\nstatic size_t k21_chunk(uint32_t i) {\n    GGML_ASSERT(i<k21_count);\n    uint64_t remain=k21_size-(uint64_t)i*k21_step;\n    size_t n=remain<k21_step?remain:k21_step;\n    if(k21_cached==(int64_t)i)return n;\n    struct k21_index e=k21_ix[i];GGML_ASSERT(fseek(k21_fp,e.pos,SEEK_SET)==0);\n    if(!e.mode) k21_read_exact(k21_raw,n,k21_fp);\n    else {\n        k21_read_exact(k21_encoded,e.len,k21_fp);\n        size_t got=k21_dec(k21_planes,n,k21_encoded,e.len);\n        GGML_ASSERT(!k21_err(got)&&got==n);\n        size_t nb=n/18;\n        for(size_t j=0;j<nb;j++)for(size_t k=0;k<18;k++)k21_raw[j*18+k]=k21_planes[k*nb+j];\n    }\n    k21_cached=i;k21_misses++;return n;\n}\nstatic const char * k21_read_expert(const char * path,uint64_t off,size_t n,int ith,int expert){\n    if(!k21_fp)k21_open(path);\n    GGML_ASSERT(off+n<=k21_size && n<=2*1024*1024);\n    if(k21_expert_cap<n){free(k21_expert);k21_expert=malloc(n);GGML_ASSERT(k21_expert);k21_expert_cap=n;}\n    size_t done=0;\n    while(done<n){\n        uint32_t i=(uint32_t)((off+done)/k21_step);size_t inner=(off+done)%k21_step;\n        size_t avail=k21_chunk(i)-inner;size_t take=n-done<avail?n-done:avail;\n        memcpy(k21_expert+done,k21_raw+inner,take);done+=take;\n    }\n    k21_reads++;\n    if(ith==0 && (k21_reads<=8 || k21_reads%256==0))\n        fprintf(stderr,\"K21_ARCHIVE_KERNEL expert=%d reads=%lu misses=%lu bytes=%zu\\n\",expert,k21_reads,k21_misses,n);\n    return (const char *) k21_expert;\n}\n\u0027\u0027\u0027\ns=s.replace(anchor,preamble+\"\\n\"+anchor)\nneedle=\u0027        if (ggml_compute_forward_mul_mat_id_tiled(params, dst, cur_a, cne1, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), tiled_scratch)) {\u0027\nassert s.count(needle)==1\ns=s.replace(needle,\u0027\u0027\u0027        const bool k21_target = getenv(\"K21_TARGET\") && strcmp(src0->name,\"blk.4.ffn_down_exps.weight\")==0 &&\n                                ggml_nbytes(src0)==235929600ULL && src0->type==GGML_TYPE_Q2_0;\n        const char * k21_path = k21_target ? getenv(\"K21_ARCHIVE\") : NULL;\n        if (!k21_target && ggml_compute_forward_mul_mat_id_tiled(params, dst, cur_a, cne1, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), tiled_scratch)) {\u0027\u0027\u0027)\nneedle=\u0027        const char * src0_cur = (const char *) src0->data + cur_a * nb02;\u0027\nassert s.count(needle)==1\ns=s.replace(needle,needle+\u0027\u0027\u0027\n        if (k21_path && *k21_path) {\n            GGML_ASSERT((uint64_t)nb02*ne02==235929600ULL);\n            src0_cur=k21_read_expert(k21_path,(uint64_t)cur_a*nb02,nb02,ith,cur_a);\n        }\u0027\u0027\u0027)\ncpu.write_text(s)\ns=ops.read_text()\na=s.index(\"static void ggml_compute_forward_get_rows_q(\")\nb=s.index(\"static void ggml_compute_forward_get_rows_f16(\",a)\npart=s[a:b]\nneedle=\u0027                     (float *) ((char *)  dst->data + i10*nb1  + i11*nb2  + i12*nb3), nc);\u0027\nassert part.count(needle)==1\n# Trace real row gather outputs. Use a binary fixed record, capped to 64 rows;\n# record actual row offset and 256 contiguous dequantized values.\npart=part.replace(needle,needle+r\u0027\u0027\u0027\n        const char * trace_path=std::getenv(\"K21_TRACE\");\n        if (trace_path && src0->type==GGML_TYPE_IQ4_NL &&\n            std::strcmp(src0->name,\"per_layer_token_embd.weight\")==0 &&\n            ggml_nbytes(src0)==28800138240ULL && nc>=256) {\n            static std::mutex trace_mutex;\n            static unsigned trace_rows=0;\n            std::lock_guard<std::mutex> guard(trace_mutex);\n            if(trace_rows<64){\n                const float * values=(const float *)((char *)dst->data+i10*nb1+i11*nb2+i12*nb3);\n                uint64_t meta[3]={(uint64_t)i01,(uint64_t)(i01*nb01+i11*nb02+i12*nb03),(uint64_t)nc};\n                FILE * f=std::fopen(trace_path,\"ab\");\n                GGML_ASSERT(f);\n                GGML_ASSERT(std::fwrite(meta,sizeof(meta),1,f)==1);\n                // Deterministic aligned segment within the observed row.\n                uint64_t at=((uint64_t)(trace_rows*997)%((uint64_t)nc/256))*256;\n                GGML_ASSERT(std::fwrite(&at,sizeof(at),1,f)==1);\n                GGML_ASSERT(std::fwrite(values+at,sizeof(float),256,f)==256);\n                std::fclose(f);trace_rows++;\n                if(trace_rows<=4 || trace_rows==64)std::fprintf(stderr,\"K21_NGRAM_GATHER row=%lld nc=%lld count=%u\\n\",(long long)i01,(long long)nc,trace_rows);\n            }\n        }\n\u0027\u0027\u0027)\ns=s[:a]+part+s[b:]\ns=\u0027#include <mutex>\\n#include <cstdlib>\\n#include <cstdio>\\n#include <cstring>\\n#include <cstdint>\\n\u0027+s\nops.write_text(s)\nprint(\"K21_NATIVE_PATCH_APPLIED\",flush=True)\n"
+                              patch_file=root/"native_patch.py";patch_file.write_text(patch_source)
+                              subprocess.run([sys.executable,str(patch_file),str(source)],check=True,timeout=30,stdout=log,stderr=log)
+                          subprocess.run(["cmake","-S",str(source),"-B",str(build),"-DCMAKE_BUILD_TYPE=Release","-DGGML_NATIVE=ON","-DCMAKE_SHARED_LINKER_FLAGS=-ldl","-DGGML_CUDA=OFF","-DGGML_VULKAN=OFF","-DGGML_BLAS=OFF","-DLLAMA_BUILD_TESTS=OFF","-DLLAMA_BUILD_EXAMPLES=OFF","-DLLAMA_BUILD_SERVER=ON"],check=True,timeout=180,stdout=log,stderr=log)
+                          subprocess.run(["cmake","--build",str(build),"--target","llama-server","-j",str(min(cores,6))],check=True,timeout=1800,stdout=log,stderr=log)
+                      server=build/"bin"/"llama-server"
+                      if not server.is_file(): raise RuntimeError("server unavailable")
+                      def run(args):
+                          p=subprocess.run(args,env=env,capture_output=True,text=True,timeout=30)
+                          return p.returncode,(p.stdout+"\n"+p.stderr)
+                      rc,helptext=run([str(server),"--help"])
+                      r["runtime"]["help_exit"]=rc
+                      r["runtime"]["memory_flags"]={x:x in helptext for x in ("--mmap","--load-mode","--ngram-on-disk","--no-warmup","--fit","--no-kv-offload","--reasoning-budget","--threads-batch")}
+                      if rc or "--load-mode" not in helptext: raise RuntimeError("mmap unavailable")
+                      r["runtime"]["cpu_engine_verified"]=True
+                      first="UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf"
+                      p=Path(hf_hub_download("unsloth/Qwen3.8-Flash-Next-GGUF",first,revision="f5d175de2cf7f720d45d6064019a81fcf056e986",local_dir=str(root/"model")))
+                      with p.open("rb") as fp: magic=fp.read(4)
+                      r["runtime"]["first_shard_bytes"]=p.stat().st_size
+                      r["runtime"]["first_shard_verified"]=magic==b"GGUF" and p.stat().st_size==10946618
+                      r["runtime"]["first_shard_sha256"]=hashlib.sha256(p.read_bytes()).hexdigest()
+                      r["inference"]={"stage":"download"}
+                      if not r["runtime"]["cpu_engine_verified"] or not r["runtime"]["first_shard_verified"]: raise RuntimeError("runtime not verified")
+                      if shutil.disk_usage(root).free < 75_000_000_000: raise RuntimeError("insufficient reported disk")
+                      if r["runtime"]["first_shard_sha256"]!="df6ba2c00267aa4853231fdb203ba76b67b7eadcfb372df65842760b9efa1a8d": raise RuntimeError("first shard digest mismatch")
+                      import sys
+                      revision="f5d175de2cf7f720d45d6064019a81fcf056e986"
+                      modeldir=root/"model"
+                      manifest=r["model"]["iq1_files"]
+                      start=time.monotonic()
+                      for entry in manifest:
+                          fp=modeldir/entry["path"]
+                          if not fp.is_file():
+                              download_code="from huggingface_hub import hf_hub_download; import sys; hf_hub_download('unsloth/Qwen3.8-Flash-Next-GGUF',sys.argv[1],revision=sys.argv[2],local_dir=sys.argv[3])"
+                              with (root/"download.log").open("ab") as log:
+                                  subprocess.run([sys.executable,"-c",download_code,entry["path"],revision,str(modeldir)],stdout=log,stderr=log,check=True,timeout=max(1,2400-(time.monotonic()-start)))
+                          if fp.stat().st_size!=entry["bytes"]: raise RuntimeError("shard size mismatch")
+                          with fp.open("rb") as stream:
+                              if stream.read(4)!=b"GGUF": raise RuntimeError("invalid GGUF")
+                          r["inference"]["downloaded_bytes"]=r["inference"].get("downloaded_bytes",0)+fp.stat().st_size
+                      r["inference"]["download_seconds"]=round(time.monotonic()-start,2)
+                      import signal, re, itertools, math
+                      r["inference"]["stage"]="benchmark"
+                      if server.name!="llama-server":raise RuntimeError("server unavailable")
+                      common=[str(server),"-m",str(modeldir/first),"--load-mode","mmap","--n-gpu-layers","0","--ctx-size","256","--parallel","1","--batch-size","32","--ubatch-size","16","--threads",str(cores),"--no-warmup","--host","127.0.0.1","--port","18089"]
+                      if "--fit" in helptext: common+=["--fit","off"]
+                      if "--threads-batch" in helptext: common+=["--threads-batch",str(cores)]
+                      if "--no-kv-offload" in helptext: common+=["--no-kv-offload"]
+                      # Only enable optional disk PLE when the pinned binary advertises it.
+                      # Handle explicit on/off syntax rather than assuming a boolean switch.
+                      flagline=next((l for l in helptext.splitlines() if "--ngram-on-disk" in l),"")
+                      if flagline and re.search(r"(?i)(on.off|on\|off|auto|MODE)",flagline):
+                          common+=["--ngram-on-disk","on"]
+                      elif flagline:
+                          common+=["--ngram-on-disk"]
+                      for flag in ("--reasoning","--reasoning-budget","--reasoning-format"):
+                          if flag not in helptext:raise RuntimeError("required reasoning flag unsupported: "+flag)
+                      common+=["--reasoning","on","--reasoning-budget","64","--reasoning-format","deepseek"]
+                      if "--cache-ram" in helptext:common+=["--cache-ram","0"]
+                      r["runtime"]["reasoning_help"]=[l.strip() for l in helptext.splitlines() if "--reasoning" in l or "--cache-ram" in l]
+                      r["runtime"]["flags"]=common[3:]
+                      r["runtime"]["ngram_disk_requested"]="--ngram-on-disk" in common
+                      import threading
+                      def read_metrics(pid):
+                          values={}
+                          for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+                              k,_,v=line.partition(":")
+                              if k in ("VmRSS","VmHWM","RssAnon","RssFile","VmSwap"):
+                                  values[k+"_bytes"]=int(v.split()[0])*1024
+                          for key in ("memory.current","memory.peak"):
+                              p=Path("/sys/fs/cgroup")/key
+                              if p.is_file():
+                                  v=p.read_text().strip()
+                                  if v.isdigit(): values["cgroup_"+key+"_bytes"]=int(v)
+                          return values
+                      profile=__K2_PROFILE__
+                      from itertools import permutations
+                      if profile=="thinking":
+                          edges=[("A","D"),("B","D"),("B","E"),("C","E"),("D","F"),("E","F")]
+                          n=sum(all(p.index(x)<p.index(y) for x,y in edges) for p in permutations("ABCDEF"))
+                          fresh=[("A","C"),("B","C"),("A","D"),("C","E"),("D","E"),("E","F")]
+                          k=sum(all(p.index(x)<p.index(y) for x,y in fresh) for p in permutations("ABCDEF"))
+                          tasks=[(3,"schedule_recovery","logic","Six tasks A,B,C,D,E,F each occur once. A before D, B before D and E, C before E, D and E before F. Count valid linear orders. Only the integer.",str(n)),(3,"new_schedule","logic","Six tasks A,B,C,D,E,F each occur once. A before C and D, B before C, C and D before E, E before F. Count valid linear orders. Only the integer.",str(k))]
+                          assert n==16
+                      else:
+                          tasks=[(1,"ru","math","Вычисли 17+28. Ответь только числом.","45"),(1,"en","logic","All glims are blue. No blue object is square. Can a glim be square? Answer yes or no only.","no")]
+                      r["benchmark"]={"protocol":"K2-021-v1","profile":profile,"model_modified":False,"tasks":[{"level":l,"id":i,"domain":d,"prompt":p,"expected":e} for l,i,d,p,e in tasks],"planned_count":len(tasks)}
+                      def checkpoint(label,data):
+                          print("K2_CPU_PROGRESS "+json.dumps({"stage":label,**data},ensure_ascii=False),flush=True)
+                      checkpoint("hardware",{"cpu":r["cpu"],"ram":r["ram"],"model_bytes":r["model"]["iq1_total_bytes"],"runtime_flags":r["runtime"]["flags"]})
+                      def grade(content,expected):
+                          clean=content.strip()
+                          if not clean or ("<think>" in clean and "</think>" not in clean):return False
+                          if "</think>" in clean:clean=clean.rsplit("</think>",1)[-1].strip()
+                          if not clean:return False
+                          if expected is None:return None
+                          return clean.casefold().strip(" \t\r\n.!?*\"'")==expected.casefold()
+                      def generate_suite(label,selected,threads=cores,context=512,budget=64,answer_budget=96,extra_env=None):
+                          limit=len(selected)
+                          attempt={"label":label,"tests":[],"stage":"load","threads":threads,"context":context,"prompt_count":limit,"reasoning_budget":budget,"answer_reserve":answer_budget}
+                          args=common.copy()
+                          for flag,v in (("--threads",threads),("--threads-batch",threads),("--ctx-size",context),("--reasoning-budget",budget)):
+                              if flag in args:args[args.index(flag)+1]=str(v)
+                          r["inference"].setdefault("attempts",[]).append(attempt)
+                          proc=None; logpath=root/(label+".log"); stop=threading.Event(); sampler=None; peaks={}
+                          def sample():
+                              while not stop.is_set():
+                                  try:
+                                      for k,v in read_metrics(proc.pid).items(): peaks[k]=max(peaks.get(k,0),v)
+                                  except (OSError,ValueError): pass
+                                  stop.wait(1)
+                          try:
+                              with logpath.open("wb") as log:
+                                  proc=subprocess.Popen(args,env={**env,**(extra_env or {})},stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+                                  sampler=threading.Thread(target=sample,daemon=True);sampler.start()
+                                  begin=time.monotonic()
+                                  while time.monotonic()-begin<900:
+                                      if proc.poll() is not None: break
+                                      try:
+                                          with urllib.request.urlopen("http://127.0.0.1:18089/health",timeout=3) as response:
+                                              if response.status==200:
+                                                  attempt["server_ready"]=True
+                                                  break
+                                      except Exception:
+                                          pass
+                                      time.sleep(3)
+                                  attempt["load_seconds"]=round(time.monotonic()-begin,2)
+                                  if not attempt.get("server_ready"): raise RuntimeError("server load failed")
+                                  attempt["stage"]="generate"
+                                  checkpoint("server_ready",{"label":label,"load_seconds":attempt["load_seconds"],"threads":threads,"context":context})
+                                  for level,test,domain,prompt,expected in selected:
+                                      if time.monotonic()+180>experiment_deadline:break
+                                      messages=[{"role":"system","content":("Count linear extensions by branching on available prerequisite-free tasks; independently check the sum with a second method. Give only the integer." if profile=="thinking" else "Solve carefully and give only the requested final answer.")},{"role":"user","content":prompt}]
+                                      payload={"messages":messages,"max_tokens":budget+answer_budget,"temperature":0,"seed":12345,"stream":False,"chat_template_kwargs":{"enable_thinking":True},"logprobs":True,"top_logprobs":5}
+                                      rec={"id":test,"level":level,"domain":domain,"prompt":prompt,"expected":expected,"reasoning_budget":budget,"answer_reserve":answer_budget}
+                                      start=time.monotonic()
+                                      try:
+                                          req=urllib.request.Request("http://127.0.0.1:18089/v1/chat/completions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"})
+                                          with urllib.request.urlopen(req,timeout=min(4800,max(20,experiment_deadline-time.monotonic()-45))) as response:out=json.load(response)
+                                          choice=out["choices"][0];msg=choice.get("message",{});content=str(msg.get("content") or "")
+                                          n=out.get("usage",{}).get("completion_tokens",0);elapsed=time.monotonic()-start
+                                          rec.update({"content":content,"reasoning_content":msg.get("reasoning_content"),"tokens_predicted":n,"stop_type":choice.get("finish_reason"),"elapsed_seconds":round(elapsed,3),"tokens_per_second":n/max(elapsed,.001),"correct":grade(content,expected),"probabilities_sha256":hashlib.sha256(json.dumps(choice["logprobs"],sort_keys=True).encode()).hexdigest() if choice.get("logprobs") else None})
+                                      except urllib.error.HTTPError as e:rec.update({"http_error":e.code,"content":"","tokens_predicted":0,"correct":False})
+                                      except Exception as e:rec.update({"error_type":type(e).__name__,"content":"","tokens_predicted":0,"correct":False})
+                                      # Separate a strict-format score from substantive numeric correctness.
+                                      # Only accept a standalone value or an explicit final-answer marker.
+                                      content=rec.get("content","").strip()
+                                      rec["strict_correct"]=bool(rec.get("correct"))
+                                      clean=content.strip(" \t\r\n.!?*\"'")
+                                      if not rec["strict_correct"]:
+                                          match=re.search(r"(?im)(?:^|\n)\s*(?:\*\*)?(?:answer|final answer|ответ|итог)\s*:\s*([^\n]+)\s*$",content)
+                                          if match:clean=match.group(1).strip(" \t\r\n.!?*\"'")
+                                      rec["correct"]=rec["strict_correct"] or clean.casefold()==expected.casefold()
+                                      rec["elapsed_seconds"]=round(time.monotonic()-start,3)
+                                      reason=rec.pop("reasoning_content",None) or ""
+                                      rec["reasoning_chars"]=len(reason)
+                                      rec["reasoning_sha256"]=hashlib.sha256(reason.encode()).hexdigest() if reason else None
+                                      rec["thinking_confirmed"]=bool(reason.strip())
+                                      rec["final_answer_complete"]=bool(rec.get("content","").strip()) and rec.get("stop_type")=="stop"
+                                      attempt["tests"].append(rec)
+                                      checkpoint("generation",{"label":label,**rec})
+                                      if proc.poll() is not None or rec.get("error_type") in ("TimeoutError","socket.timeout"):break
+                                  attempt["stage"]="complete"
+                                  attempt["generation_ok"]=len(attempt["tests"])==limit and all(x.get("thinking_confirmed") and x.get("final_answer_complete") for x in attempt["tests"])
+                                  attempt["objective_correct"]=sum(x.get("correct") is True for x in attempt["tests"])
+                                  attempt["objective_total"]=sum(x["expected"] is not None for x in attempt["tests"])
+                          except Exception as e:
+                              attempt["error_type"]=type(e).__name__
+                          finally:
+                              stop.set()
+                              if sampler: sampler.join(timeout=3)
+                              attempt["peak_memory"]=peaks
+                              if proc and proc.poll() is None:
+                                  os.killpg(proc.pid,signal.SIGTERM)
+                                  try: proc.wait(timeout=15)
+                                  except subprocess.TimeoutExpired:
+                                      os.killpg(proc.pid,signal.SIGKILL); proc.wait(timeout=10)
+                              if logpath.is_file():
+                                  with logpath.open("rb") as fp:
+                                      fp.seek(max(0,logpath.stat().st_size-1024*1024))
+                                      lines=fp.read().decode("utf-8",errors="replace").splitlines()
+                                  attempt["native_archive_markers"]=[line[:200] for line in lines if "K21_ARCHIVE_KERNEL" in line][-20:]
+                                  attempt["ngram_gather_markers"]=[line[:200] for line in lines if "K21_NGRAM_GATHER" in line][-20:]
+                                  attempt["diagnostic_tail"]=[line[:300] for line in lines if any(x in line.lower() for x in ("error","failed","out of memory","alloc","model size","mmap","fit_params"))][-15:]
+                          checkpoint("suite_summary",{k:v for k,v in attempt.items() if k!="tests"})
+                          return attempt
+                      primary=[]
+                      if profile=="runtime":
+                          # Create a verified exact archive of the full L4 Down
+                          # tensor from the pinned local GGUF; no source writes.
+                          subprocess.run([sys.executable,"-m","pip","install","--quiet","zstandard"],check=True,timeout=120,capture_output=True)
+                          import numpy as np,struct,zstandard as zstd
+                          subprocess.run([sys.executable,"-m","pip","install","--quiet","gguf @ git+https://github.com/ggml-org/llama.cpp.git@b12966#subdirectory=gguf-py"],check=True,timeout=240,capture_output=True)
+                          from gguf import GGUFReader
+                          shard=next(modeldir/e["path"] for e in manifest if "-00002-of-" in e["path"])
+                          reader=GGUFReader(str(shard))
+                          tensor=next(t for t in reader.tensors if t.name=="blk.4.ffn_down_exps.weight")
+                          assert int(tensor.tensor_type)==42 and int(tensor.n_bytes)==235929600
+                          offset=int(tensor.data_offset);size=int(tensor.n_bytes);step=262144//18*18
+                          del tensor,reader
+                          archive=root/"l4.k21x";h=hashlib.sha256();restored=hashlib.sha256()
+                          c=zstd.ZstdCompressor(level=9);d=zstd.ZstdDecompressor()
+                          with shard.open("rb") as src,archive.open("wb") as out:
+                              src.seek(offset);count=(size+step-1)//step
+                              out.write(struct.pack("<4sQII",b"K21X",size,step,count))
+                              for i in range(count):
+                                  raw=src.read(min(step,size-i*step));assert len(raw)%18==0 and raw
+                                  plane=np.frombuffer(raw,np.uint8).reshape(-1,18).T.copy().tobytes()
+                                  enc=c.compress(plane);mode=int(len(enc)<len(raw));data=enc if mode else raw
+                                  rec=np.frombuffer(d.decompress(data),np.uint8).reshape(18,-1).T.copy().tobytes() if mode else data
+                                  assert raw==rec;h.update(raw);restored.update(rec)
+                                  out.write(struct.pack("<BI",mode,len(data)));out.write(data)
+                              assert h.digest()==restored.digest() and h.hexdigest()=="ed0d09809a6cdc93529a434f2dfa64b63bf6d63bb1094291f986470041584ebc"
+                              out.write(h.digest())
+                          r["archive"]={"source_bytes":size,"archive_bytes":archive.stat().st_size,"archive_bpp":8*archive.stat().st_size/838860800,"source_sha256":h.hexdigest(),"byte_exact":True,"step":step,"raw_backing_shard_retained":True}
+                          checkpoint("native_archive_prepared",r["archive"])
+                          base=generate_suite("native_reference",tasks,context=512,budget=64,answer_budget=96,extra_env={"K21_TARGET":"1"})
+                          primary.extend(base["tests"])
+                          if base.get("server_ready") and time.monotonic()+360<experiment_deadline:
+                              alt=generate_suite("native_archive",tasks,context=512,budget=64,answer_budget=96,extra_env={"K21_TARGET":"1","K21_ARCHIVE":str(archive)})
+                              primary.extend(alt["tests"])
+                              b0={x["id"]:x for x in base["tests"]};b1={x["id"]:x for x in alt["tests"]}
+                              ids=sorted(b0.keys()&b1.keys())
+                              same=[i for i in ids if all(b0[i].get(k)==b1[i].get(k) for k in ("content","reasoning_sha256","tokens_predicted","probabilities_sha256")) and b0[i].get("final_answer_complete") and b1[i].get("final_answer_complete")]
+                              r["native_validation"]={"paired":len(ids),"exact_generation_matches":len(same),"kernel_markers":alt.get("native_archive_markers",[]),"inference_from_archive_verified":bool(len(ids)==len(tasks)==len(same) and alt.get("native_archive_markers")),"raw_backing_shard_retained":True,"full_model_packed":False}
+                              checkpoint("native_validation",r["native_validation"])
+                      elif profile=="activation":
+                          import struct,base64,numpy as np
+                          trace=root/"ngram-trace.bin"
+                          attempt=generate_suite("real_ngram_trace",tasks,context=512,budget=64,answer_budget=96,extra_env={"K21_TRACE":str(trace)})
+                          primary=attempt["tests"];rows=[]
+                          if trace.is_file():
+                              raw=trace.read_bytes();width=32+256*4
+                              assert len(raw)%width==0
+                              for off in range(0,len(raw),width):
+                                  row,byte_off,nc,at=struct.unpack_from("<QQQQ",raw,off)
+                                  values=raw[off+32:off+width];v=np.frombuffer(values,dtype="<f4")
+                                  assert np.isfinite(v).all() and at+256<=nc
+                                  item={"row_id":row,"tensor_byte_offset":byte_off,"row_width":nc,"sample_start":at,"samples":256,"rms":float(np.sqrt(np.mean(v.astype(np.float64)**2))),"max_abs":float(np.max(abs(v))),"values_f32_b64":base64.b64encode(values).decode()}
+                                  rows.append(item);checkpoint("ngram_real_row",item)
+                          r["real_activation"]={"observed_rows":len(rows),"unique_rows":len({x["row_id"] for x in rows}),"sample_values":sum(x["samples"] for x in rows),"trace_confirmed":bool(rows),"gather_markers":attempt.get("ngram_gather_markers",[]),"note":"Real dequantized embedding row outputs, not downstream gradients or complete activation coverage."}
+                          checkpoint("ngram_trace_summary",r["real_activation"])
+                      else:
+                          attempt=generate_suite("thinking_recovery",tasks,context=4096,budget=2048,answer_budget=192)
+                          primary=attempt["tests"]
+                      r["benchmark"]["primary"]=primary
+                      r["benchmark"]["attempted_total"]=len(primary)
+                      r["benchmark"]["correct_total"]=sum(x.get("correct") is True and x.get("final_answer_complete") is True for x in primary)
+                      r["benchmark"]["complete_total"]=sum(x.get("final_answer_complete") is True for x in primary)
+                      r["inference"]["stage"]="complete"
+                      checkpoint("benchmark_summary",{k:v for k,v in r["benchmark"].items() if k not in ("tasks","primary")})
+              except Exception as e:
+                  r["runtime"]["error_type"]=type(e).__name__
+          r["nonce"]=__PROBE_NONCE_VALUE__
+          '''
+                  import ast
+                  seconds=max(1,int(os.environ["K2_MINUTES"])*60-240-int(time.monotonic()-workflow_started))
+                  code=code.replace("__PROBE_NONCE_VALUE__",repr(nonce)).replace("__BENCHMARK_SECONDS__",str(seconds)).replace("__K2_PROFILE__",repr(os.environ["K2_PROFILE"]))
+                  compile(code,"gpu_runtime_probe","exec")
+                  value=execute(code,"json.dumps(r)",seconds+60)
+                  if value is None: return "REMOTE_PROBE_NO_REPLY"
+                  report=json.loads(ast.literal_eval(value))
+                  if report.pop("nonce",None)!=nonce: return "PROBE_NONCE_MISMATCH"
+                  print("JUPYTER_PROBE_REPORT",json.dumps(report,ensure_ascii=False),flush=True)
+                  from pathlib import Path
+                  Path("cpu-report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
+                  if not report.get("cpu_only"): return "CPU_ONLY_NOT_VERIFIED"
+                  if not all(report.get("network",{}).get(h,{}).get("http") for h in ("huggingface.co","github.com","pypi.org")): return "NETWORK_NOT_VERIFIED"
+                  if not report.get("model",{}).get("iq1_total_bytes"): return "MODEL_MANIFEST_UNVERIFIED"
+                  if not report.get("runtime",{}).get("cpu_engine_verified") or not report.get("runtime",{}).get("first_shard_verified"): return "RUNTIME_OR_SHARD_NOT_VERIFIED"
+                  benchmark=report.get("benchmark",{})
+                  if not benchmark.get("attempted_total"):return "CAPABILITY_BENCHMARK_NO_RESULTS"
+                  if os.environ["K2_PROFILE"]=="runtime" and not report.get("native_validation",{}).get("inference_from_archive_verified"):return "NATIVE_ARCHIVE_INFERENCE_NOT_VERIFIED"
+                  if os.environ["K2_PROFILE"]=="activation" and not report.get("real_activation",{}).get("trace_confirmed"):return "REAL_NGRAM_TRACE_NOT_VERIFIED"
+                  return "CAPABILITY_BENCHMARK_RECORDED"
+              except Exception as e:
+                  print("JUPYTER_ERROR_TYPE",type(e).__name__,flush=True)
+                  return "JUPYTER_CONNECTION_OR_EXECUTION_FAILED"
+              finally:
+                  if ws:
+                      try: ws.close()
+                      except Exception: pass
+                  if kid:
+                      try:
+                          rr=http.delete(base+"/api/kernels/"+kid,headers=headers,timeout=15,allow_redirects=False)
+                          print("JUPYTER_KERNEL_DELETE_HTTP",rr.status_code,flush=True)
+                      except Exception:
+                          print("JUPYTER_KERNEL_DELETE_UNCONFIRMED",flush=True)
+                  http.close()
+          ids=set()
+          endpoints=[]
+          op=None
+          cancelled=False
+          result="UNCONFIRMED"
+          try:
+              with api.build_kaggle_client() as client:
+                  op=client.kernels.kernels_api_client.create_kernel_session(req)
+                  for i in range(113):
+                      ids.update(session_ids(op.metadata))
+                      ids.update(session_ids(op.response))
+                      endpoints.extend(urls(op.metadata))
+                      endpoints.extend(urls(op.response))
+                      print("INTERACTIVE_OPERATION",{"poll":i,"done":op.done,"session_id_present":bool(ids),"metadata":safe_fields(op.metadata),"response":safe_fields(op.response)},flush=True)
+                      if op.error:
+                          print("INTERACTIVE_REJECTED",{"code":op.error.code,"detail":safe_error(ValueError(op.error.message))},flush=True)
+                          result="REJECTED"
+                          break
+                      if op.done:
+                          result=execute_probe(endpoints) if op.response else "DONE_WITHOUT_RESPONSE"
+                          break
+                      if not op.name:
+                          result="NO_OPERATION_NAME"
+                          break
+                      time.sleep(8)
+                      op=client.common.operations_client.get_operation(name=op.name)
+                  else:
+                      result="OPERATION_POLL_LIMIT"
+          except Exception as e:
+              print("INTERACTIVE_API_ERROR",safe_error(e),flush=True)
+              result="API_ERROR"
+          finally:
+              for sid in ids:
+                  try:
+                      cancel=ApiCancelKernelSessionRequest()
+                      cancel.kernel_session_id=sid
+                      with api.build_kaggle_client() as client:
+                          response=client.kernels.kernels_api_client.cancel_kernel_session(cancel)
+                      if response.error_message:
+                          print("CANCEL_REJECTED",safe_error(ValueError(response.error_message)),flush=True)
+                      else:
+                          cancelled=True
+                          print("SESSION_CANCEL_ACCEPTED",flush=True)
+                  except Exception as e:
+                      print("CANCEL_ERROR",safe_error(e),flush=True)
+              if op is not None and not cancelled and result not in ("REJECTED",):
+                  print("CLEANUP_UNCONFIRMED_CHECK_PRIVATE_NOTEBOOK",slug,flush=True)
+          print("INTERACTIVE_RESULT",result,"cleanup_accepted",cancelled,flush=True)
+          if result!="CAPABILITY_BENCHMARK_RECORDED" or not cancelled:
+              sys.exit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kaggle2-k021-runtime
+          path: cpu-*.json*
+          if-no-files-found: ignore
+          retention-days: 30
+
+  real_activations:
+    needs: native_runtime
+    if: always() && !cancelled() && github.repository == 'Kamara229/JessicaCore' && github.ref == 'refs/heads/research/qwen-kaggle' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - name: K2-021 instrumented CPU inference
+        env:
+          K2_PROFILE: activation
+          K2_MINUTES: "60"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, re, subprocess, time, sys
+          workflow_started=time.monotonic()
+          from kaggle.api.kaggle_api_extended import KaggleApi
+          from kagglesdk.kernels.types.kernels_api_service import (
+              ApiSaveKernelRequest, ApiCreateKernelSessionRequest, ApiCancelKernelSessionRequest)
+          from kagglesdk.kernels.types.kernels_enums import KernelExecutionType
+          def safe_error(e):
+              msg=str(e).lower()
+              resp=getattr(e,"response",None)
+              return {"type":type(e).__name__,"http":getattr(resp,"status_code",None),
+                      "signals":[k for k in ("forbidden","unauthorized","permission","phone","verification","quota","accelerator","internet","not found","unsupported","invalid","not allowed") if k in msg]}
+          def cli(*args):
+              return subprocess.run(["kaggle",*args],capture_output=True,text=True,timeout=60)
+          c=cli("config","view")
+          m=re.search(r"(?im)^\s*(?:-\s*)?username\s*:\s*([a-z0-9][a-z0-9_-]*)\s*$",c.stdout)
+          if c.returncode or not m: sys.exit("ACCOUNT_UNRESOLVED")
+          owner=m.group(1)
+          print("::add-mask::"+owner)
+          # K2-010 already received successful deletion acknowledgement.
+          # Verify absence independently using the authenticated owner's listing,
+          # and check statuses of all notebooks returned before requesting L4.
+          import csv, io
+          old_slug="kaggle2-k008b-batch-49122776829"
+          old_handle=owner+"/"+old_slug
+          def diag(p):
+              msg=(p.stdout+"\n"+p.stderr).lower()
+              return {"exit":p.returncode,"signals":[k for k in ("404","not found","does not exist","no kernel","not exist","not accessible","permission","forbidden","unauthorized","401","403","429","500","503","error","unrecognized arguments","traceback") if k in msg]}
+          p=cli("kernels","status",old_handle)
+          print("REMOVED_BATCH_STATUS",json.dumps(diag(p)),flush=True)
+          help_result=cli("kernels","list","--help")
+          if help_result.returncode or not all(flag in help_result.stdout for flag in ("--mine","--csv","--page")):
+              print("LIST_FLAGS",json.dumps({"mine":"--mine" in help_result.stdout,"csv":"--csv" in help_result.stdout,"page":"--page" in help_result.stdout}),flush=True)
+              sys.exit("OWNED_LIST_UNAVAILABLE")
+          refs=set()
+          for page in range(1,51):
+              ls=cli("kernels","list","--mine","--csv","--page",str(page))
+              if ls.returncode:
+                  print("OWNED_LIST_ERROR",json.dumps(diag(ls)),flush=True); sys.exit("OWNED_LIST_FAILED")
+              rows=list(csv.DictReader(io.StringIO(ls.stdout.lstrip("\ufeff"))))
+              if not rows:
+                  print("OWNED_LIST_END",page,flush=True); break
+              found=set()
+              for row in rows:
+                  ref=row.get("ref") or row.get("slug") or row.get("kernelRef")
+                  if not isinstance(ref,str) or not re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+",ref):
+                      print("OWNED_LIST_SCHEMA",list(row.keys()),flush=True); sys.exit("OWNED_LIST_SCHEMA_UNKNOWN")
+                  if ref.split("/")[0].lower()==owner.lower(): found.add(ref)
+              print("OWNED_LIST_PAGE",json.dumps({"page":page,"rows":len(rows),"owned":len(found)}),flush=True)
+              if not found or found.issubset(refs): sys.exit("OWNED_LIST_PAGINATION_UNVERIFIED")
+              refs.update(found)
+          else: sys.exit("OWNED_LIST_LIMIT")
+          if old_handle in refs: sys.exit("DELETED_BATCH_STILL_LISTED")
+          print("DELETED_BATCH_ABSENT_FROM_OWNED_LIST",flush=True)
+          # Check status of each listed notebook; QUICK_SAVE-only notebooks may
+          # report no batch version. Do not equate unrelated API errors with idle.
+          active=[]; uncertain=[]; no_batch=0
+          for ref in sorted(refs):
+              st=cli("kernels","status",ref)
+              msg=st.stdout+"\n"+st.stderr
+              m=re.search(r"(?i)KernelWorkerStatus\.([A-Z_]+)",msg)
+              if not m: m=re.search(r"(?i)\b(?:status|has status)\s*[:\"']*\s*(complete|running|queued|pending|error|cancelled|canceled|failed|cancel_acknowledged|cancel_requested)\b",msg)
+              state=m.group(1).upper() if m else "UNKNOWN"
+              if st.returncode==0 and state in ("COMPLETE","ERROR","CANCELLED","CANCELED","FAILED","CANCEL_ACKNOWLEDGED"): continue
+              if st.returncode==0 and state in ("RUNNING","QUEUED","PENDING","CANCEL_REQUESTED","INITIALIZING"): active.append(state); continue
+              if st.returncode==0 and state in ("NOT_STARTED","NONE","UNSPECIFIED","NOT_RUN","DRAFT","INACTIVE"): no_batch+=1; continue
+              if re.search(r"(?i)no (?:kernel )?(?:run|version|execution|session)|not (?:yet )?(?:run|executed)|has not been run",msg) and not re.search(r"(?i)401|403|429|forbidden|unauthorized",msg): no_batch+=1; continue
+              # Historical QUICK_SAVE notebooks from our own experiments are
+              # not batch submissions; still stop on unrecognized errors.
+              uncertain.append({"state":state,**diag(st)})
+          print("OWNED_BATCH_AUDIT",json.dumps({"owned":len(refs),"active":active,"no_batch":no_batch,"unknown":uncertain[:10],"unknown_count":len(uncertain)}),flush=True)
+          if active: sys.exit("OTHER_BATCH_ACTIVE")
+          if uncertain: sys.exit("OWNED_BATCH_STATE_UNVERIFIED")
+          print("OWNED_BATCH_QUEUE_CLEAR",flush=True)
+
+          slug="kaggle2-k021-"+os.environ["K2_PROFILE"]+"-"+os.environ["GITHUB_RUN_ID"]
+          handle=owner+"/"+slug
+          print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
+          api=KaggleApi()
+          api.authenticate()
+          request=ApiSaveKernelRequest()
+          request.slug=handle
+          request.new_title=slug.replace("-"," ")
+          request.language="python"
+          request.kernel_type="notebook"
+          request.is_private=True
+          request.enable_gpu=False
+          request.enable_internet=True
+          request.machine_shape="None"
+          request.kernel_execution_type=KernelExecutionType.QUICK_SAVE
+          request.text=json.dumps({"nbformat":4,"nbformat_minor":5,"metadata":{"kernelspec":{"display_name":"Python 3","language":"python","name":"python3"}},"cells":[{"id":"probe","cell_type":"code","execution_count":None,"metadata":{},"outputs":[],"source":"import torch\nprint(torch.cuda.is_available())"}]})
+          try:
+              with api.build_kaggle_client() as client:
+                  saved=client.kernels.kernels_api_client.save_kernel(request)
+          except Exception as e:
+              print("SAVE_ERROR",safe_error(e),flush=True)
+              sys.exit(1)
+          if saved.error:
+              print("SAVE_REJECTED",safe_error(ValueError(saved.error)),flush=True)
+              sys.exit(1)
+          print("QUICK_SAVE_OK",saved.version_number,flush=True)
+          req=ApiCreateKernelSessionRequest()
+          req.slug=handle
+          req.language="python"
+          req.kernel_type="notebook"
+          req.machine_shape="None"
+          req.enable_internet=True
+          def session_ids(v):
+              if isinstance(v,dict):
+                  for k,x in v.items():
+                      if k.replace("_","").lower() in ("kernelsessionid","sessionid") and str(x).isdigit() and int(x)>0:
+                          yield int(x)
+                      elif isinstance(x,(dict,list)):
+                          yield from session_ids(x)
+              elif isinstance(v,list):
+                  for x in v: yield from session_ids(x)
+          def safe_fields(v):
+              # Never print operation payloads, endpoints or connection credentials.
+              if not isinstance(v,dict): return {}
+              allowed={"machineshape","accelerator","status","state","enableinternet","enablegpu"}
+              return {k:x for k,x in v.items() if k.replace("_","").lower() in allowed and (isinstance(x,bool) or (isinstance(x,str) and re.fullmatch(r"[a-zA-Z0-9_ -]{1,60}",x)))}
+          import requests, websocket, uuid, datetime
+          from urllib.parse import urlsplit, urlunsplit, parse_qsl
+          def urls(v):
+              if isinstance(v,dict):
+                  for k,x in v.items():
+                      if k.replace("_","").lower() in ("jupyterurl","tokenizedjupyterurl","vscodecompatibleurl","jupyterserverurl","colabcompatibleurl") and isinstance(x,str):
+                          yield x
+                      elif isinstance(x,(dict,list)):
+                          yield from urls(x)
+              elif isinstance(v,list):
+                  for x in v: yield from urls(x)
+          def allowed_url(raw):
+              p=urlsplit(raw)
+              host=p.hostname or ""
+              if p.scheme!="https" or p.username or p.password or p.port not in (None,443) or p.fragment:
+                  return False
+              if not host.endswith(".jupyter-proxy.kaggle.net"):
+                  return False
+              return bool(re.fullmatch(r"/k/[0-9]+/[A-Za-z0-9_.~-]+/proxy/?",p.path))
+          def execute_probe(candidates):
+              valid=[u for u in candidates if allowed_url(u)]
+              print("JUPYTER_ENDPOINT_AVAILABLE",bool(valid),flush=True)
+              if not valid:
+                  return "JUPYTER_ENDPOINT_UNAVAILABLE"
+              raw=valid[0]
+              p=urlsplit(raw)
+              base=urlunsplit((p.scheme,p.netloc,p.path.rstrip("/"),"",""))
+              params=dict(parse_qsl(p.query,keep_blank_values=True))
+              # Credentials stay in process memory; never print URLs, headers or exceptions.
+              token=params.get("token")
+              if token:
+                  headers={"Authorization":"token "+token}
+              else:
+                  headers={"Authorization":"Bearer "+os.environ["KAGGLE_API_TOKEN"]}
+              http=requests.Session()
+              http.trust_env=False
+              kid=None
+              ws=None
+              nonce=uuid.uuid4().hex
+              try:
+                  rr=http.get(base+"/api/kernelspecs",headers=headers,timeout=20,allow_redirects=False)
+                  print("JUPYTER_KERNELSPECS_HTTP",rr.status_code,flush=True)
+                  if rr.status_code!=200:
+                      return "JUPYTER_AUTH_OR_ENDPOINT_FAILED"
+                  specs=rr.json().get("kernelspecs",{})
+                  name="python3" if "python3" in specs else rr.json().get("default")
+                  if not isinstance(name,str) or name not in specs:
+                      return "NO_PYTHON_KERNEL"
+                  rr=http.post(base+"/api/kernels",headers=headers,json={"name":name},timeout=30,allow_redirects=False)
+                  print("JUPYTER_CREATE_KERNEL_HTTP",rr.status_code,flush=True)
+                  if rr.status_code not in (200,201):
+                      return "JUPYTER_KERNEL_CREATE_FAILED"
+                  kid=rr.json().get("id")
+                  if not isinstance(kid,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",kid):
+                      kid=None
+                      return "KERNEL_ID_INVALID"
+                  session=uuid.uuid4().hex
+                  channel="wss://"+p.netloc+p.path.rstrip("/")+"/api/kernels/"+kid+"/channels?session_id="+session
+                  ws=websocket.create_connection(channel,header=[k+": "+v for k,v in headers.items()],timeout=15,redirect_limit=0)
+                  print("WEBSOCKET_CONNECTED",flush=True)
+                  import struct
+                  def send(kind,content):
+                      mid=uuid.uuid4().hex
+                      msg={"header":{"msg_id":mid,"username":"runtime","session":session,"date":datetime.datetime.now(datetime.timezone.utc).isoformat(),"msg_type":kind,"version":"5.3"},"parent_header":{},"metadata":{},"content":content,"channel":"shell","buffers":[]}
+                      ws.send(json.dumps(msg))
+                      return mid
+                  def receive(mid, expected, seconds):
+                      until=time.monotonic()+seconds
+                      counts={}
+                      last_ping=time.monotonic()
+                      while time.monotonic()<until:
+                          try:
+                              data=ws.recv()
+                          except websocket.WebSocketTimeoutException:
+                              if time.monotonic()-last_ping>25:
+                                  ws.ping();last_ping=time.monotonic()
+                              continue
+                          if isinstance(data,bytes):
+                              try:
+                                  n,off=struct.unpack_from("!II",data)
+                                  if not 1<=n<=1000 or not 8<=off<len(data): continue
+                                  end=struct.unpack_from("!I",data,8)[0] if n>1 else len(data)
+                                  data=data[off:end].decode("utf-8")
+                              except (ValueError,UnicodeError,struct.error): continue
+                          try: ev=json.loads(data)
+                          except (ValueError,TypeError): continue
+                          if not isinstance(ev,dict): continue
+                          kind=ev.get("msg_type",ev.get("header",{}).get("msg_type"))
+                          if not isinstance(kind,str) or not re.fullmatch(r"[a-z_]{1,60}",kind): continue
+                          counts[kind]=counts.get(kind,0)+1
+                          if ev.get("parent_header",{}).get("msg_id")!=mid: continue
+                          if kind=="stream":
+                              for line in str(ev.get("content",{}).get("text","")).splitlines():
+                                  if line.startswith("K2_CPU_PROGRESS "):
+                                      try:
+                                          parsed=json.loads(line[len("K2_CPU_PROGRESS "):])
+                                          print("K2_CPU_PROGRESS",json.dumps(parsed,ensure_ascii=False),flush=True)
+                                          from pathlib import Path
+                                          with Path("cpu-progress.jsonl").open("a") as out:out.write(json.dumps(parsed,ensure_ascii=False)+"\n")
+                                      except (ValueError,OSError):pass
+                          if kind==expected:
+                              print("JUPYTER_REPLY",kind,"frames",counts,flush=True)
+                              return ev.get("content",{})
+                      print("JUPYTER_REPLY_TIMEOUT",expected,"frames",counts,flush=True)
+                      return None
+                  def execute(code,expr,seconds):
+                      mid=send("execute_request",{"code":code,"silent":False,"store_history":False,"user_expressions":{"answer":expr},"allow_stdin":False,"stop_on_error":True})
+                      result=receive(mid,"execute_reply",seconds)
+                      if result is None: return None
+                      if result.get("status")!="ok":
+                          print("EXECUTE_REPLY_ERROR",str(result.get("ename","unknown"))[:50],flush=True)
+                          return None
+                      ans=result.get("user_expressions",{}).get("answer",{})
+                      return ans.get("data",{}).get("text/plain") if ans.get("status")=="ok" else None
+                  ws.settimeout(4)
+                  ready=False
+                  for _ in range(3):
+                      if receive(send("kernel_info_request",{}),"kernel_info_reply",20) is not None:
+                          ready=True
+                          break
+                  if not ready: return "KERNEL_NOT_READY"
+                  if execute("","2+2",30)!="4": return "ARITHMETIC_NOT_VERIFIED"
+                  print("REMOTE_ARITHMETIC_VERIFIED",flush=True)
+                  code=r'''import json, socket, urllib.request, urllib.error, subprocess, shutil, os, time, sys
+          from pathlib import Path
+          import platform
+          cpuinfo=Path("/proc/cpuinfo").read_text()
+          flags=set(next((line.split(":",1)[1].split() for line in cpuinfo.splitlines() if line.startswith("flags")),[]))
+          cpu_model=next((line.split(":",1)[1].strip() for line in cpuinfo.splitlines() if line.startswith("model name")),"unknown")
+          affinity=len(os.sched_getaffinity(0))
+          quota=Path("/sys/fs/cgroup/cpu.max")
+          cores=affinity
+          if quota.is_file():
+              q,p=quota.read_text().split()
+              if q!="max": cores=max(1,min(affinity,int(q)//int(p)))
+          r={"cpu_only":True,"cpu":{"model":cpu_model,"affinity_cpus":affinity,"effective_threads":cores,"flags":sorted(flags.intersection({"avx","avx2","avx512f","avx512_vnni","avx_vnni","fma","bmi2","amx_int8"})),"architecture":platform.machine()},"gpu_device_nodes":len(list(Path("/dev").glob("nvidia[0-9]*")))}
+          r["cpu_only"]=r["gpu_device_nodes"]==0
+          experiment_deadline=time.monotonic()+__BENCHMARK_SECONDS__
+          r["network"]={}
+          for host in ("huggingface.co","github.com","pypi.org"):
+              try:
+                  socket.getaddrinfo(host,443)
+                  with urllib.request.urlopen("https://"+host+"/",timeout=8) as response:
+                      r["network"][host]={"http":response.status}
+              except urllib.error.HTTPError as e:
+                  r["network"][host]={"http":e.code}
+              except Exception as e:
+                  r["network"][host]={"error_type":type(e).__name__}
+          r["storage_free"]={p:shutil.disk_usage(p).free for p in ("/tmp","/kaggle/working") if os.path.isdir(p)}
+          from pathlib import Path
+          r["ram"]={}
+          for line in Path("/proc/meminfo").read_text().splitlines():
+              k,_,v=line.partition(":")
+              if k in ("MemTotal","MemAvailable"): r["ram"][k]=int(v.split()[0])*1024
+          for p in ("/sys/fs/cgroup/memory.max","/sys/fs/cgroup/memory/memory.limit_in_bytes","/sys/fs/cgroup/memory.current"):
+              if Path(p).is_file():
+                  v=Path(p).read_text().strip()
+                  r["ram"][p]=int(v) if v.isdigit() else v
+
+          r["tools"]={x:bool(shutil.which(x)) for x in ("cmake","git","nvcc","g++","nvidia-smi")}
+          r["model"]={}
+          try:
+              from huggingface_hub import HfApi
+              api=HfApi()
+              base=api.model_info("Qwen/Qwen3.8-Flash-Next",timeout=15)
+              quant=api.model_info("unsloth/Qwen3.8-Flash-Next-GGUF",revision="f5d175de2cf7f720d45d6064019a81fcf056e986",files_metadata=True,timeout=20)
+              files=[{"path":x.rfilename,"bytes":x.size} for x in quant.siblings if x.rfilename.lower().endswith(".gguf") and "ud-iq1_s" in x.rfilename.lower() and "mtp" not in x.rfilename.lower()]
+              r["model"]={"base_exists":True,"quant_revision":quant.sha,"base_revision":base.sha,"iq1_files":files,"iq1_total_bytes":sum(x["bytes"] for x in files) if files and all(isinstance(x["bytes"],int) for x in files) else None}
+          except Exception as e:
+              r["model"]={"error_type":type(e).__name__}
+          import hashlib, tarfile, tempfile, time
+          r["runtime"]={}
+          if r["cpu_only"] and r.get("model",{}).get("iq1_total_bytes")==66379180698:
+              try:
+                  from huggingface_hub import hf_hub_download
+                  # Build the same pinned revision, CPU native ISA, no GPU backends.
+                  with tempfile.TemporaryDirectory(prefix="qwen-k014-",dir="/tmp") as tmp:
+                      root=Path(tmp)
+                      r["runtime"]["stage"]="preflight"
+                      if shutil.disk_usage(root).free<80_000_000_000: raise RuntimeError("insufficient disk")
+                      if not r["cpu_only"]: raise RuntimeError("unexpected accelerator")
+                      # Small sequential I/O measurement; no drop_caches or host changes.
+                      probe=root/"io-probe"
+                      block=os.urandom(4*1024*1024)
+                      begin=time.monotonic()
+                      with probe.open("wb") as stream:
+                          for _ in range(32): stream.write(block)
+                          stream.flush(); os.fsync(stream.fileno())
+                      r["storage_write_mbps"]=round(134.217728/max(time.monotonic()-begin,0.001),2)
+                      probe.unlink()
+                      source=root/"llama-src"; build=root/"build"
+                      env=os.environ.copy()
+                      env.update({"CUDA_VISIBLE_DEVICES":"","OMP_NUM_THREADS":str(cores),"OPENBLAS_NUM_THREADS":str(cores),"MKL_NUM_THREADS":str(cores)})
+                      r["runtime"]["stage"]="build"
+                      buildlog=root/"build.log"
+                      with buildlog.open("wb") as log:
+                          subprocess.run(["git","clone","--depth","1","--branch","b12966","https://github.com/ggml-org/llama.cpp.git",str(source)],check=True,timeout=180,stdout=log,stderr=log)
+                          r["runtime"]["commit"]=subprocess.check_output(["git","-C",str(source),"rev-parse","HEAD"],text=True,timeout=20).strip()
+                          if __K2_PROFILE__!="thinking":
+                              patch_source="\"\"\"K2-021 opt-in CPU-only experimental hooks; exact archive and activation trace.\"\"\"\nfrom pathlib import Path\nimport sys\nroot=Path(sys.argv[1])\ncpu=root/\"ggml/src/ggml-cpu/ggml-cpu.c\"\nops=root/\"ggml/src/ggml-cpu/ops.cpp\"\ns=cpu.read_text()\nanchor=\"// ggml_compute_forward_mul_mat_id\\n\"\nassert s.count(anchor)==1\npreamble=r\u0027\u0027\u0027\n#include <stdio.h>\n#include <stdlib.h>\n#include <stdint.h>\n#include <string.h>\n#include <dlfcn.h>\n\n/* Thread-local, bounded scratch; opt-in and fail closed. K21X is little endian:\n * magic, raw bytes u64, step u32, chunk count u32, then mode/u32 size/payload.\n * Each compressed chunk contains byte-plane transposed Q2_0 blocks. */\nstruct k21_index { long pos; uint32_t len; unsigned char mode; };\nstatic _Thread_local FILE * k21_fp;\nstatic _Thread_local struct k21_index * k21_ix;\nstatic _Thread_local uint32_t k21_step, k21_count;\nstatic _Thread_local uint64_t k21_size;\nstatic _Thread_local unsigned char * k21_encoded, * k21_planes, * k21_raw, * k21_expert;\nstatic _Thread_local size_t k21_expert_cap;\nstatic _Thread_local int64_t k21_cached = -1;\nstatic _Thread_local unsigned long k21_reads = 0, k21_misses = 0;\ntypedef size_t (*k21_dec_t)(void *,size_t,const void *,size_t);\ntypedef unsigned (*k21_err_t)(size_t);\nstatic _Thread_local k21_dec_t k21_dec;\nstatic _Thread_local k21_err_t k21_err;\nstatic void k21_read_exact(void * out,size_t n,FILE * f) {\n    GGML_ASSERT(fread(out,1,n,f)==n);\n}\nstatic void k21_open(const char * path) {\n    k21_fp=fopen(path,\"rb\"); GGML_ASSERT(k21_fp);\n    char magic[4];k21_read_exact(magic,4,k21_fp);GGML_ASSERT(memcmp(magic,\"K21X\",4)==0);\n    k21_read_exact(&k21_size,8,k21_fp);k21_read_exact(&k21_step,4,k21_fp);k21_read_exact(&k21_count,4,k21_fp);\n    GGML_ASSERT(k21_size==235929600ULL && k21_step%18==0 && k21_step<=1048576 && k21_step>0);\n    GGML_ASSERT(k21_count==(k21_size+k21_step-1)/k21_step);\n    k21_ix=calloc(k21_count,sizeof(*k21_ix)); GGML_ASSERT(k21_ix);\n    for(uint32_t i=0;i<k21_count;i++){\n        k21_read_exact(&k21_ix[i].mode,1,k21_fp);k21_read_exact(&k21_ix[i].len,4,k21_fp);\n        uint64_t remain=k21_size-(uint64_t)i*k21_step;\n        size_t want=remain<k21_step?remain:k21_step;\n        GGML_ASSERT(k21_ix[i].mode<=1 && k21_ix[i].len>0 && k21_ix[i].len<=want);\n        if(!k21_ix[i].mode)GGML_ASSERT(k21_ix[i].len==want);\n        k21_ix[i].pos=ftell(k21_fp);GGML_ASSERT(k21_ix[i].pos>=0);\n        GGML_ASSERT(fseek(k21_fp,k21_ix[i].len,SEEK_CUR)==0);\n    }\n    unsigned char footer[32];k21_read_exact(footer,32,k21_fp);GGML_ASSERT(fgetc(k21_fp)==EOF);\n    k21_encoded=malloc(k21_step);k21_planes=malloc(k21_step);k21_raw=malloc(k21_step);\n    GGML_ASSERT(k21_encoded && k21_planes && k21_raw);\n    void * handle=dlopen(\"libzstd.so.1\",RTLD_NOW|RTLD_LOCAL);GGML_ASSERT(handle);\n    k21_dec=(k21_dec_t)dlsym(handle,\"ZSTD_decompress\");k21_err=(k21_err_t)dlsym(handle,\"ZSTD_isError\");\n    GGML_ASSERT(k21_dec && k21_err);\n}\nstatic size_t k21_chunk(uint32_t i) {\n    GGML_ASSERT(i<k21_count);\n    uint64_t remain=k21_size-(uint64_t)i*k21_step;\n    size_t n=remain<k21_step?remain:k21_step;\n    if(k21_cached==(int64_t)i)return n;\n    struct k21_index e=k21_ix[i];GGML_ASSERT(fseek(k21_fp,e.pos,SEEK_SET)==0);\n    if(!e.mode) k21_read_exact(k21_raw,n,k21_fp);\n    else {\n        k21_read_exact(k21_encoded,e.len,k21_fp);\n        size_t got=k21_dec(k21_planes,n,k21_encoded,e.len);\n        GGML_ASSERT(!k21_err(got)&&got==n);\n        size_t nb=n/18;\n        for(size_t j=0;j<nb;j++)for(size_t k=0;k<18;k++)k21_raw[j*18+k]=k21_planes[k*nb+j];\n    }\n    k21_cached=i;k21_misses++;return n;\n}\nstatic const char * k21_read_expert(const char * path,uint64_t off,size_t n,int ith,int expert){\n    if(!k21_fp)k21_open(path);\n    GGML_ASSERT(off+n<=k21_size && n<=2*1024*1024);\n    if(k21_expert_cap<n){free(k21_expert);k21_expert=malloc(n);GGML_ASSERT(k21_expert);k21_expert_cap=n;}\n    size_t done=0;\n    while(done<n){\n        uint32_t i=(uint32_t)((off+done)/k21_step);size_t inner=(off+done)%k21_step;\n        size_t avail=k21_chunk(i)-inner;size_t take=n-done<avail?n-done:avail;\n        memcpy(k21_expert+done,k21_raw+inner,take);done+=take;\n    }\n    k21_reads++;\n    if(ith==0 && (k21_reads<=8 || k21_reads%256==0))\n        fprintf(stderr,\"K21_ARCHIVE_KERNEL expert=%d reads=%lu misses=%lu bytes=%zu\\n\",expert,k21_reads,k21_misses,n);\n    return (const char *) k21_expert;\n}\n\u0027\u0027\u0027\ns=s.replace(anchor,preamble+\"\\n\"+anchor)\nneedle=\u0027        if (ggml_compute_forward_mul_mat_id_tiled(params, dst, cur_a, cne1, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), tiled_scratch)) {\u0027\nassert s.count(needle)==1\ns=s.replace(needle,\u0027\u0027\u0027        const bool k21_target = getenv(\"K21_TARGET\") && strcmp(src0->name,\"blk.4.ffn_down_exps.weight\")==0 &&\n                                ggml_nbytes(src0)==235929600ULL && src0->type==GGML_TYPE_Q2_0;\n        const char * k21_path = k21_target ? getenv(\"K21_ARCHIVE\") : NULL;\n        if (!k21_target && ggml_compute_forward_mul_mat_id_tiled(params, dst, cur_a, cne1, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), tiled_scratch)) {\u0027\u0027\u0027)\nneedle=\u0027        const char * src0_cur = (const char *) src0->data + cur_a * nb02;\u0027\nassert s.count(needle)==1\ns=s.replace(needle,needle+\u0027\u0027\u0027\n        if (k21_path && *k21_path) {\n            GGML_ASSERT((uint64_t)nb02*ne02==235929600ULL);\n            src0_cur=k21_read_expert(k21_path,(uint64_t)cur_a*nb02,nb02,ith,cur_a);\n        }\u0027\u0027\u0027)\ncpu.write_text(s)\ns=ops.read_text()\na=s.index(\"static void ggml_compute_forward_get_rows_q(\")\nb=s.index(\"static void ggml_compute_forward_get_rows_f16(\",a)\npart=s[a:b]\nneedle=\u0027                     (float *) ((char *)  dst->data + i10*nb1  + i11*nb2  + i12*nb3), nc);\u0027\nassert part.count(needle)==1\n# Trace real row gather outputs. Use a binary fixed record, capped to 64 rows;\n# record actual row offset and 256 contiguous dequantized values.\npart=part.replace(needle,needle+r\u0027\u0027\u0027\n        const char * trace_path=std::getenv(\"K21_TRACE\");\n        if (trace_path && src0->type==GGML_TYPE_IQ4_NL &&\n            std::strcmp(src0->name,\"per_layer_token_embd.weight\")==0 &&\n            ggml_nbytes(src0)==28800138240ULL && nc>=256) {\n            static std::mutex trace_mutex;\n            static unsigned trace_rows=0;\n            std::lock_guard<std::mutex> guard(trace_mutex);\n            if(trace_rows<64){\n                const float * values=(const float *)((char *)dst->data+i10*nb1+i11*nb2+i12*nb3);\n                uint64_t meta[3]={(uint64_t)i01,(uint64_t)(i01*nb01+i11*nb02+i12*nb03),(uint64_t)nc};\n                FILE * f=std::fopen(trace_path,\"ab\");\n                GGML_ASSERT(f);\n                GGML_ASSERT(std::fwrite(meta,sizeof(meta),1,f)==1);\n                // Deterministic aligned segment within the observed row.\n                uint64_t at=((uint64_t)(trace_rows*997)%((uint64_t)nc/256))*256;\n                GGML_ASSERT(std::fwrite(&at,sizeof(at),1,f)==1);\n                GGML_ASSERT(std::fwrite(values+at,sizeof(float),256,f)==256);\n                std::fclose(f);trace_rows++;\n                if(trace_rows<=4 || trace_rows==64)std::fprintf(stderr,\"K21_NGRAM_GATHER row=%lld nc=%lld count=%u\\n\",(long long)i01,(long long)nc,trace_rows);\n            }\n        }\n\u0027\u0027\u0027)\ns=s[:a]+part+s[b:]\ns=\u0027#include <mutex>\\n#include <cstdlib>\\n#include <cstdio>\\n#include <cstring>\\n#include <cstdint>\\n\u0027+s\nops.write_text(s)\nprint(\"K21_NATIVE_PATCH_APPLIED\",flush=True)\n"
+                              patch_file=root/"native_patch.py";patch_file.write_text(patch_source)
+                              subprocess.run([sys.executable,str(patch_file),str(source)],check=True,timeout=30,stdout=log,stderr=log)
+                          subprocess.run(["cmake","-S",str(source),"-B",str(build),"-DCMAKE_BUILD_TYPE=Release","-DGGML_NATIVE=ON","-DCMAKE_SHARED_LINKER_FLAGS=-ldl","-DGGML_CUDA=OFF","-DGGML_VULKAN=OFF","-DGGML_BLAS=OFF","-DLLAMA_BUILD_TESTS=OFF","-DLLAMA_BUILD_EXAMPLES=OFF","-DLLAMA_BUILD_SERVER=ON"],check=True,timeout=180,stdout=log,stderr=log)
+                          subprocess.run(["cmake","--build",str(build),"--target","llama-server","-j",str(min(cores,6))],check=True,timeout=1800,stdout=log,stderr=log)
+                      server=build/"bin"/"llama-server"
+                      if not server.is_file(): raise RuntimeError("server unavailable")
+                      def run(args):
+                          p=subprocess.run(args,env=env,capture_output=True,text=True,timeout=30)
+                          return p.returncode,(p.stdout+"\n"+p.stderr)
+                      rc,helptext=run([str(server),"--help"])
+                      r["runtime"]["help_exit"]=rc
+                      r["runtime"]["memory_flags"]={x:x in helptext for x in ("--mmap","--load-mode","--ngram-on-disk","--no-warmup","--fit","--no-kv-offload","--reasoning-budget","--threads-batch")}
+                      if rc or "--load-mode" not in helptext: raise RuntimeError("mmap unavailable")
+                      r["runtime"]["cpu_engine_verified"]=True
+                      first="UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf"
+                      p=Path(hf_hub_download("unsloth/Qwen3.8-Flash-Next-GGUF",first,revision="f5d175de2cf7f720d45d6064019a81fcf056e986",local_dir=str(root/"model")))
+                      with p.open("rb") as fp: magic=fp.read(4)
+                      r["runtime"]["first_shard_bytes"]=p.stat().st_size
+                      r["runtime"]["first_shard_verified"]=magic==b"GGUF" and p.stat().st_size==10946618
+                      r["runtime"]["first_shard_sha256"]=hashlib.sha256(p.read_bytes()).hexdigest()
+                      r["inference"]={"stage":"download"}
+                      if not r["runtime"]["cpu_engine_verified"] or not r["runtime"]["first_shard_verified"]: raise RuntimeError("runtime not verified")
+                      if shutil.disk_usage(root).free < 75_000_000_000: raise RuntimeError("insufficient reported disk")
+                      if r["runtime"]["first_shard_sha256"]!="df6ba2c00267aa4853231fdb203ba76b67b7eadcfb372df65842760b9efa1a8d": raise RuntimeError("first shard digest mismatch")
+                      import sys
+                      revision="f5d175de2cf7f720d45d6064019a81fcf056e986"
+                      modeldir=root/"model"
+                      manifest=r["model"]["iq1_files"]
+                      start=time.monotonic()
+                      for entry in manifest:
+                          fp=modeldir/entry["path"]
+                          if not fp.is_file():
+                              download_code="from huggingface_hub import hf_hub_download; import sys; hf_hub_download('unsloth/Qwen3.8-Flash-Next-GGUF',sys.argv[1],revision=sys.argv[2],local_dir=sys.argv[3])"
+                              with (root/"download.log").open("ab") as log:
+                                  subprocess.run([sys.executable,"-c",download_code,entry["path"],revision,str(modeldir)],stdout=log,stderr=log,check=True,timeout=max(1,2400-(time.monotonic()-start)))
+                          if fp.stat().st_size!=entry["bytes"]: raise RuntimeError("shard size mismatch")
+                          with fp.open("rb") as stream:
+                              if stream.read(4)!=b"GGUF": raise RuntimeError("invalid GGUF")
+                          r["inference"]["downloaded_bytes"]=r["inference"].get("downloaded_bytes",0)+fp.stat().st_size
+                      r["inference"]["download_seconds"]=round(time.monotonic()-start,2)
+                      import signal, re, itertools, math
+                      r["inference"]["stage"]="benchmark"
+                      if server.name!="llama-server":raise RuntimeError("server unavailable")
+                      common=[str(server),"-m",str(modeldir/first),"--load-mode","mmap","--n-gpu-layers","0","--ctx-size","256","--parallel","1","--batch-size","32","--ubatch-size","16","--threads",str(cores),"--no-warmup","--host","127.0.0.1","--port","18089"]
+                      if "--fit" in helptext: common+=["--fit","off"]
+                      if "--threads-batch" in helptext: common+=["--threads-batch",str(cores)]
+                      if "--no-kv-offload" in helptext: common+=["--no-kv-offload"]
+                      # Only enable optional disk PLE when the pinned binary advertises it.
+                      # Handle explicit on/off syntax rather than assuming a boolean switch.
+                      flagline=next((l for l in helptext.splitlines() if "--ngram-on-disk" in l),"")
+                      if flagline and re.search(r"(?i)(on.off|on\|off|auto|MODE)",flagline):
+                          common+=["--ngram-on-disk","on"]
+                      elif flagline:
+                          common+=["--ngram-on-disk"]
+                      for flag in ("--reasoning","--reasoning-budget","--reasoning-format"):
+                          if flag not in helptext:raise RuntimeError("required reasoning flag unsupported: "+flag)
+                      common+=["--reasoning","on","--reasoning-budget","64","--reasoning-format","deepseek"]
+                      if "--cache-ram" in helptext:common+=["--cache-ram","0"]
+                      r["runtime"]["reasoning_help"]=[l.strip() for l in helptext.splitlines() if "--reasoning" in l or "--cache-ram" in l]
+                      r["runtime"]["flags"]=common[3:]
+                      r["runtime"]["ngram_disk_requested"]="--ngram-on-disk" in common
+                      import threading
+                      def read_metrics(pid):
+                          values={}
+                          for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+                              k,_,v=line.partition(":")
+                              if k in ("VmRSS","VmHWM","RssAnon","RssFile","VmSwap"):
+                                  values[k+"_bytes"]=int(v.split()[0])*1024
+                          for key in ("memory.current","memory.peak"):
+                              p=Path("/sys/fs/cgroup")/key
+                              if p.is_file():
+                                  v=p.read_text().strip()
+                                  if v.isdigit(): values["cgroup_"+key+"_bytes"]=int(v)
+                          return values
+                      profile=__K2_PROFILE__
+                      from itertools import permutations
+                      if profile=="thinking":
+                          edges=[("A","D"),("B","D"),("B","E"),("C","E"),("D","F"),("E","F")]
+                          n=sum(all(p.index(x)<p.index(y) for x,y in edges) for p in permutations("ABCDEF"))
+                          fresh=[("A","C"),("B","C"),("A","D"),("C","E"),("D","E"),("E","F")]
+                          k=sum(all(p.index(x)<p.index(y) for x,y in fresh) for p in permutations("ABCDEF"))
+                          tasks=[(3,"schedule_recovery","logic","Six tasks A,B,C,D,E,F each occur once. A before D, B before D and E, C before E, D and E before F. Count valid linear orders. Only the integer.",str(n)),(3,"new_schedule","logic","Six tasks A,B,C,D,E,F each occur once. A before C and D, B before C, C and D before E, E before F. Count valid linear orders. Only the integer.",str(k))]
+                          assert n==16
+                      else:
+                          tasks=[(1,"ru","math","Вычисли 17+28. Ответь только числом.","45"),(1,"en","logic","All glims are blue. No blue object is square. Can a glim be square? Answer yes or no only.","no")]
+                      r["benchmark"]={"protocol":"K2-021-v1","profile":profile,"model_modified":False,"tasks":[{"level":l,"id":i,"domain":d,"prompt":p,"expected":e} for l,i,d,p,e in tasks],"planned_count":len(tasks)}
+                      def checkpoint(label,data):
+                          print("K2_CPU_PROGRESS "+json.dumps({"stage":label,**data},ensure_ascii=False),flush=True)
+                      checkpoint("hardware",{"cpu":r["cpu"],"ram":r["ram"],"model_bytes":r["model"]["iq1_total_bytes"],"runtime_flags":r["runtime"]["flags"]})
+                      def grade(content,expected):
+                          clean=content.strip()
+                          if not clean or ("<think>" in clean and "</think>" not in clean):return False
+                          if "</think>" in clean:clean=clean.rsplit("</think>",1)[-1].strip()
+                          if not clean:return False
+                          if expected is None:return None
+                          return clean.casefold().strip(" \t\r\n.!?*\"'")==expected.casefold()
+                      def generate_suite(label,selected,threads=cores,context=512,budget=64,answer_budget=96,extra_env=None):
+                          limit=len(selected)
+                          attempt={"label":label,"tests":[],"stage":"load","threads":threads,"context":context,"prompt_count":limit,"reasoning_budget":budget,"answer_reserve":answer_budget}
+                          args=common.copy()
+                          for flag,v in (("--threads",threads),("--threads-batch",threads),("--ctx-size",context),("--reasoning-budget",budget)):
+                              if flag in args:args[args.index(flag)+1]=str(v)
+                          r["inference"].setdefault("attempts",[]).append(attempt)
+                          proc=None; logpath=root/(label+".log"); stop=threading.Event(); sampler=None; peaks={}
+                          def sample():
+                              while not stop.is_set():
+                                  try:
+                                      for k,v in read_metrics(proc.pid).items(): peaks[k]=max(peaks.get(k,0),v)
+                                  except (OSError,ValueError): pass
+                                  stop.wait(1)
+                          try:
+                              with logpath.open("wb") as log:
+                                  proc=subprocess.Popen(args,env={**env,**(extra_env or {})},stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+                                  sampler=threading.Thread(target=sample,daemon=True);sampler.start()
+                                  begin=time.monotonic()
+                                  while time.monotonic()-begin<900:
+                                      if proc.poll() is not None: break
+                                      try:
+                                          with urllib.request.urlopen("http://127.0.0.1:18089/health",timeout=3) as response:
+                                              if response.status==200:
+                                                  attempt["server_ready"]=True
+                                                  break
+                                      except Exception:
+                                          pass
+                                      time.sleep(3)
+                                  attempt["load_seconds"]=round(time.monotonic()-begin,2)
+                                  if not attempt.get("server_ready"): raise RuntimeError("server load failed")
+                                  attempt["stage"]="generate"
+                                  checkpoint("server_ready",{"label":label,"load_seconds":attempt["load_seconds"],"threads":threads,"context":context})
+                                  for level,test,domain,prompt,expected in selected:
+                                      if time.monotonic()+180>experiment_deadline:break
+                                      messages=[{"role":"system","content":("Count linear extensions by branching on available prerequisite-free tasks; independently check the sum with a second method. Give only the integer." if profile=="thinking" else "Solve carefully and give only the requested final answer.")},{"role":"user","content":prompt}]
+                                      payload={"messages":messages,"max_tokens":budget+answer_budget,"temperature":0,"seed":12345,"stream":False,"chat_template_kwargs":{"enable_thinking":True},"logprobs":True,"top_logprobs":5}
+                                      rec={"id":test,"level":level,"domain":domain,"prompt":prompt,"expected":expected,"reasoning_budget":budget,"answer_reserve":answer_budget}
+                                      start=time.monotonic()
+                                      try:
+                                          req=urllib.request.Request("http://127.0.0.1:18089/v1/chat/completions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"})
+                                          with urllib.request.urlopen(req,timeout=min(4800,max(20,experiment_deadline-time.monotonic()-45))) as response:out=json.load(response)
+                                          choice=out["choices"][0];msg=choice.get("message",{});content=str(msg.get("content") or "")
+                                          n=out.get("usage",{}).get("completion_tokens",0);elapsed=time.monotonic()-start
+                                          rec.update({"content":content,"reasoning_content":msg.get("reasoning_content"),"tokens_predicted":n,"stop_type":choice.get("finish_reason"),"elapsed_seconds":round(elapsed,3),"tokens_per_second":n/max(elapsed,.001),"correct":grade(content,expected),"probabilities_sha256":hashlib.sha256(json.dumps(choice["logprobs"],sort_keys=True).encode()).hexdigest() if choice.get("logprobs") else None})
+                                      except urllib.error.HTTPError as e:rec.update({"http_error":e.code,"content":"","tokens_predicted":0,"correct":False})
+                                      except Exception as e:rec.update({"error_type":type(e).__name__,"content":"","tokens_predicted":0,"correct":False})
+                                      # Separate a strict-format score from substantive numeric correctness.
+                                      # Only accept a standalone value or an explicit final-answer marker.
+                                      content=rec.get("content","").strip()
+                                      rec["strict_correct"]=bool(rec.get("correct"))
+                                      clean=content.strip(" \t\r\n.!?*\"'")
+                                      if not rec["strict_correct"]:
+                                          match=re.search(r"(?im)(?:^|\n)\s*(?:\*\*)?(?:answer|final answer|ответ|итог)\s*:\s*([^\n]+)\s*$",content)
+                                          if match:clean=match.group(1).strip(" \t\r\n.!?*\"'")
+                                      rec["correct"]=rec["strict_correct"] or clean.casefold()==expected.casefold()
+                                      rec["elapsed_seconds"]=round(time.monotonic()-start,3)
+                                      reason=rec.pop("reasoning_content",None) or ""
+                                      rec["reasoning_chars"]=len(reason)
+                                      rec["reasoning_sha256"]=hashlib.sha256(reason.encode()).hexdigest() if reason else None
+                                      rec["thinking_confirmed"]=bool(reason.strip())
+                                      rec["final_answer_complete"]=bool(rec.get("content","").strip()) and rec.get("stop_type")=="stop"
+                                      attempt["tests"].append(rec)
+                                      checkpoint("generation",{"label":label,**rec})
+                                      if proc.poll() is not None or rec.get("error_type") in ("TimeoutError","socket.timeout"):break
+                                  attempt["stage"]="complete"
+                                  attempt["generation_ok"]=len(attempt["tests"])==limit and all(x.get("thinking_confirmed") and x.get("final_answer_complete") for x in attempt["tests"])
+                                  attempt["objective_correct"]=sum(x.get("correct") is True for x in attempt["tests"])
+                                  attempt["objective_total"]=sum(x["expected"] is not None for x in attempt["tests"])
+                          except Exception as e:
+                              attempt["error_type"]=type(e).__name__
+                          finally:
+                              stop.set()
+                              if sampler: sampler.join(timeout=3)
+                              attempt["peak_memory"]=peaks
+                              if proc and proc.poll() is None:
+                                  os.killpg(proc.pid,signal.SIGTERM)
+                                  try: proc.wait(timeout=15)
+                                  except subprocess.TimeoutExpired:
+                                      os.killpg(proc.pid,signal.SIGKILL); proc.wait(timeout=10)
+                              if logpath.is_file():
+                                  with logpath.open("rb") as fp:
+                                      fp.seek(max(0,logpath.stat().st_size-1024*1024))
+                                      lines=fp.read().decode("utf-8",errors="replace").splitlines()
+                                  attempt["native_archive_markers"]=[line[:200] for line in lines if "K21_ARCHIVE_KERNEL" in line][-20:]
+                                  attempt["ngram_gather_markers"]=[line[:200] for line in lines if "K21_NGRAM_GATHER" in line][-20:]
+                                  attempt["diagnostic_tail"]=[line[:300] for line in lines if any(x in line.lower() for x in ("error","failed","out of memory","alloc","model size","mmap","fit_params"))][-15:]
+                          checkpoint("suite_summary",{k:v for k,v in attempt.items() if k!="tests"})
+                          return attempt
+                      primary=[]
+                      if profile=="runtime":
+                          # Create a verified exact archive of the full L4 Down
+                          # tensor from the pinned local GGUF; no source writes.
+                          subprocess.run([sys.executable,"-m","pip","install","--quiet","zstandard"],check=True,timeout=120,capture_output=True)
+                          import numpy as np,struct,zstandard as zstd
+                          subprocess.run([sys.executable,"-m","pip","install","--quiet","gguf @ git+https://github.com/ggml-org/llama.cpp.git@b12966#subdirectory=gguf-py"],check=True,timeout=240,capture_output=True)
+                          from gguf import GGUFReader
+                          shard=next(modeldir/e["path"] for e in manifest if "-00002-of-" in e["path"])
+                          reader=GGUFReader(str(shard))
+                          tensor=next(t for t in reader.tensors if t.name=="blk.4.ffn_down_exps.weight")
+                          assert int(tensor.tensor_type)==42 and int(tensor.n_bytes)==235929600
+                          offset=int(tensor.data_offset);size=int(tensor.n_bytes);step=262144//18*18
+                          del tensor,reader
+                          archive=root/"l4.k21x";h=hashlib.sha256();restored=hashlib.sha256()
+                          c=zstd.ZstdCompressor(level=9);d=zstd.ZstdDecompressor()
+                          with shard.open("rb") as src,archive.open("wb") as out:
+                              src.seek(offset);count=(size+step-1)//step
+                              out.write(struct.pack("<4sQII",b"K21X",size,step,count))
+                              for i in range(count):
+                                  raw=src.read(min(step,size-i*step));assert len(raw)%18==0 and raw
+                                  plane=np.frombuffer(raw,np.uint8).reshape(-1,18).T.copy().tobytes()
+                                  enc=c.compress(plane);mode=int(len(enc)<len(raw));data=enc if mode else raw
+                                  rec=np.frombuffer(d.decompress(data),np.uint8).reshape(18,-1).T.copy().tobytes() if mode else data
+                                  assert raw==rec;h.update(raw);restored.update(rec)
+                                  out.write(struct.pack("<BI",mode,len(data)));out.write(data)
+                              assert h.digest()==restored.digest() and h.hexdigest()=="ed0d09809a6cdc93529a434f2dfa64b63bf6d63bb1094291f986470041584ebc"
+                              out.write(h.digest())
+                          r["archive"]={"source_bytes":size,"archive_bytes":archive.stat().st_size,"archive_bpp":8*archive.stat().st_size/838860800,"source_sha256":h.hexdigest(),"byte_exact":True,"step":step,"raw_backing_shard_retained":True}
+                          checkpoint("native_archive_prepared",r["archive"])
+                          base=generate_suite("native_reference",tasks,context=512,budget=64,answer_budget=96,extra_env={"K21_TARGET":"1"})
+                          primary.extend(base["tests"])
+                          if base.get("server_ready") and time.monotonic()+360<experiment_deadline:
+                              alt=generate_suite("native_archive",tasks,context=512,budget=64,answer_budget=96,extra_env={"K21_TARGET":"1","K21_ARCHIVE":str(archive)})
+                              primary.extend(alt["tests"])
+                              b0={x["id"]:x for x in base["tests"]};b1={x["id"]:x for x in alt["tests"]}
+                              ids=sorted(b0.keys()&b1.keys())
+                              same=[i for i in ids if all(b0[i].get(k)==b1[i].get(k) for k in ("content","reasoning_sha256","tokens_predicted","probabilities_sha256")) and b0[i].get("final_answer_complete") and b1[i].get("final_answer_complete")]
+                              r["native_validation"]={"paired":len(ids),"exact_generation_matches":len(same),"kernel_markers":alt.get("native_archive_markers",[]),"inference_from_archive_verified":bool(len(ids)==len(tasks)==len(same) and alt.get("native_archive_markers")),"raw_backing_shard_retained":True,"full_model_packed":False}
+                              checkpoint("native_validation",r["native_validation"])
+                      elif profile=="activation":
+                          import struct,base64,numpy as np
+                          trace=root/"ngram-trace.bin"
+                          attempt=generate_suite("real_ngram_trace",tasks,context=512,budget=64,answer_budget=96,extra_env={"K21_TRACE":str(trace)})
+                          primary=attempt["tests"];rows=[]
+                          if trace.is_file():
+                              raw=trace.read_bytes();width=32+256*4
+                              assert len(raw)%width==0
+                              for off in range(0,len(raw),width):
+                                  row,byte_off,nc,at=struct.unpack_from("<QQQQ",raw,off)
+                                  values=raw[off+32:off+width];v=np.frombuffer(values,dtype="<f4")
+                                  assert np.isfinite(v).all() and at+256<=nc
+                                  item={"row_id":row,"tensor_byte_offset":byte_off,"row_width":nc,"sample_start":at,"samples":256,"rms":float(np.sqrt(np.mean(v.astype(np.float64)**2))),"max_abs":float(np.max(abs(v))),"values_f32_b64":base64.b64encode(values).decode()}
+                                  rows.append(item);checkpoint("ngram_real_row",item)
+                          r["real_activation"]={"observed_rows":len(rows),"unique_rows":len({x["row_id"] for x in rows}),"sample_values":sum(x["samples"] for x in rows),"trace_confirmed":bool(rows),"gather_markers":attempt.get("ngram_gather_markers",[]),"note":"Real dequantized embedding row outputs, not downstream gradients or complete activation coverage."}
+                          checkpoint("ngram_trace_summary",r["real_activation"])
+                      else:
+                          attempt=generate_suite("thinking_recovery",tasks,context=4096,budget=2048,answer_budget=192)
+                          primary=attempt["tests"]
+                      r["benchmark"]["primary"]=primary
+                      r["benchmark"]["attempted_total"]=len(primary)
+                      r["benchmark"]["correct_total"]=sum(x.get("correct") is True and x.get("final_answer_complete") is True for x in primary)
+                      r["benchmark"]["complete_total"]=sum(x.get("final_answer_complete") is True for x in primary)
+                      r["inference"]["stage"]="complete"
+                      checkpoint("benchmark_summary",{k:v for k,v in r["benchmark"].items() if k not in ("tasks","primary")})
+              except Exception as e:
+                  r["runtime"]["error_type"]=type(e).__name__
+          r["nonce"]=__PROBE_NONCE_VALUE__
+          '''
+                  import ast
+                  seconds=max(1,int(os.environ["K2_MINUTES"])*60-240-int(time.monotonic()-workflow_started))
+                  code=code.replace("__PROBE_NONCE_VALUE__",repr(nonce)).replace("__BENCHMARK_SECONDS__",str(seconds)).replace("__K2_PROFILE__",repr(os.environ["K2_PROFILE"]))
+                  compile(code,"gpu_runtime_probe","exec")
+                  value=execute(code,"json.dumps(r)",seconds+60)
+                  if value is None: return "REMOTE_PROBE_NO_REPLY"
+                  report=json.loads(ast.literal_eval(value))
+                  if report.pop("nonce",None)!=nonce: return "PROBE_NONCE_MISMATCH"
+                  print("JUPYTER_PROBE_REPORT",json.dumps(report,ensure_ascii=False),flush=True)
+                  from pathlib import Path
+                  Path("cpu-report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
+                  if not report.get("cpu_only"): return "CPU_ONLY_NOT_VERIFIED"
+                  if not all(report.get("network",{}).get(h,{}).get("http") for h in ("huggingface.co","github.com","pypi.org")): return "NETWORK_NOT_VERIFIED"
+                  if not report.get("model",{}).get("iq1_total_bytes"): return "MODEL_MANIFEST_UNVERIFIED"
+                  if not report.get("runtime",{}).get("cpu_engine_verified") or not report.get("runtime",{}).get("first_shard_verified"): return "RUNTIME_OR_SHARD_NOT_VERIFIED"
+                  benchmark=report.get("benchmark",{})
+                  if not benchmark.get("attempted_total"):return "CAPABILITY_BENCHMARK_NO_RESULTS"
+                  if os.environ["K2_PROFILE"]=="runtime" and not report.get("native_validation",{}).get("inference_from_archive_verified"):return "NATIVE_ARCHIVE_INFERENCE_NOT_VERIFIED"
+                  if os.environ["K2_PROFILE"]=="activation" and not report.get("real_activation",{}).get("trace_confirmed"):return "REAL_NGRAM_TRACE_NOT_VERIFIED"
+                  return "CAPABILITY_BENCHMARK_RECORDED"
+              except Exception as e:
+                  print("JUPYTER_ERROR_TYPE",type(e).__name__,flush=True)
+                  return "JUPYTER_CONNECTION_OR_EXECUTION_FAILED"
+              finally:
+                  if ws:
+                      try: ws.close()
+                      except Exception: pass
+                  if kid:
+                      try:
+                          rr=http.delete(base+"/api/kernels/"+kid,headers=headers,timeout=15,allow_redirects=False)
+                          print("JUPYTER_KERNEL_DELETE_HTTP",rr.status_code,flush=True)
+                      except Exception:
+                          print("JUPYTER_KERNEL_DELETE_UNCONFIRMED",flush=True)
+                  http.close()
+          ids=set()
+          endpoints=[]
+          op=None
+          cancelled=False
+          result="UNCONFIRMED"
+          try:
+              with api.build_kaggle_client() as client:
+                  op=client.kernels.kernels_api_client.create_kernel_session(req)
+                  for i in range(113):
+                      ids.update(session_ids(op.metadata))
+                      ids.update(session_ids(op.response))
+                      endpoints.extend(urls(op.metadata))
+                      endpoints.extend(urls(op.response))
+                      print("INTERACTIVE_OPERATION",{"poll":i,"done":op.done,"session_id_present":bool(ids),"metadata":safe_fields(op.metadata),"response":safe_fields(op.response)},flush=True)
+                      if op.error:
+                          print("INTERACTIVE_REJECTED",{"code":op.error.code,"detail":safe_error(ValueError(op.error.message))},flush=True)
+                          result="REJECTED"
+                          break
+                      if op.done:
+                          result=execute_probe(endpoints) if op.response else "DONE_WITHOUT_RESPONSE"
+                          break
+                      if not op.name:
+                          result="NO_OPERATION_NAME"
+                          break
+                      time.sleep(8)
+                      op=client.common.operations_client.get_operation(name=op.name)
+                  else:
+                      result="OPERATION_POLL_LIMIT"
+          except Exception as e:
+              print("INTERACTIVE_API_ERROR",safe_error(e),flush=True)
+              result="API_ERROR"
+          finally:
+              for sid in ids:
+                  try:
+                      cancel=ApiCancelKernelSessionRequest()
+                      cancel.kernel_session_id=sid
+                      with api.build_kaggle_client() as client:
+                          response=client.kernels.kernels_api_client.cancel_kernel_session(cancel)
+                      if response.error_message:
+                          print("CANCEL_REJECTED",safe_error(ValueError(response.error_message)),flush=True)
+                      else:
+                          cancelled=True
+                          print("SESSION_CANCEL_ACCEPTED",flush=True)
+                  except Exception as e:
+                      print("CANCEL_ERROR",safe_error(e),flush=True)
+              if op is not None and not cancelled and result not in ("REJECTED",):
+                  print("CLEANUP_UNCONFIRMED_CHECK_PRIVATE_NOTEBOOK",slug,flush=True)
+          print("INTERACTIVE_RESULT",result,"cleanup_accepted",cancelled,flush=True)
+          if result!="CAPABILITY_BENCHMARK_RECORDED" or not cancelled:
+              sys.exit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kaggle2-k021-activation
+          path: cpu-*.json*
+          if-no-files-found: ignore
+          retention-days: 30
+
+  thinking_recovery:
+    needs: real_activations
+    if: always() && !cancelled() && github.repository == 'Kamara229/JessicaCore' && github.ref == 'refs/heads/research/qwen-kaggle' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - name: K2-021 instrumented CPU inference
+        env:
+          K2_PROFILE: thinking
+          K2_MINUTES: "60"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, re, subprocess, time, sys
+          workflow_started=time.monotonic()
+          from kaggle.api.kaggle_api_extended import KaggleApi
+          from kagglesdk.kernels.types.kernels_api_service import (
+              ApiSaveKernelRequest, ApiCreateKernelSessionRequest, ApiCancelKernelSessionRequest)
+          from kagglesdk.kernels.types.kernels_enums import KernelExecutionType
+          def safe_error(e):
+              msg=str(e).lower()
+              resp=getattr(e,"response",None)
+              return {"type":type(e).__name__,"http":getattr(resp,"status_code",None),
+                      "signals":[k for k in ("forbidden","unauthorized","permission","phone","verification","quota","accelerator","internet","not found","unsupported","invalid","not allowed") if k in msg]}
+          def cli(*args):
+              return subprocess.run(["kaggle",*args],capture_output=True,text=True,timeout=60)
+          c=cli("config","view")
+          m=re.search(r"(?im)^\s*(?:-\s*)?username\s*:\s*([a-z0-9][a-z0-9_-]*)\s*$",c.stdout)
+          if c.returncode or not m: sys.exit("ACCOUNT_UNRESOLVED")
+          owner=m.group(1)
+          print("::add-mask::"+owner)
+          # K2-010 already received successful deletion acknowledgement.
+          # Verify absence independently using the authenticated owner's listing,
+          # and check statuses of all notebooks returned before requesting L4.
+          import csv, io
+          old_slug="kaggle2-k008b-batch-49122776829"
+          old_handle=owner+"/"+old_slug
+          def diag(p):
+              msg=(p.stdout+"\n"+p.stderr).lower()
+              return {"exit":p.returncode,"signals":[k for k in ("404","not found","does not exist","no kernel","not exist","not accessible","permission","forbidden","unauthorized","401","403","429","500","503","error","unrecognized arguments","traceback") if k in msg]}
+          p=cli("kernels","status",old_handle)
+          print("REMOVED_BATCH_STATUS",json.dumps(diag(p)),flush=True)
+          help_result=cli("kernels","list","--help")
+          if help_result.returncode or not all(flag in help_result.stdout for flag in ("--mine","--csv","--page")):
+              print("LIST_FLAGS",json.dumps({"mine":"--mine" in help_result.stdout,"csv":"--csv" in help_result.stdout,"page":"--page" in help_result.stdout}),flush=True)
+              sys.exit("OWNED_LIST_UNAVAILABLE")
+          refs=set()
+          for page in range(1,51):
+              ls=cli("kernels","list","--mine","--csv","--page",str(page))
+              if ls.returncode:
+                  print("OWNED_LIST_ERROR",json.dumps(diag(ls)),flush=True); sys.exit("OWNED_LIST_FAILED")
+              rows=list(csv.DictReader(io.StringIO(ls.stdout.lstrip("\ufeff"))))
+              if not rows:
+                  print("OWNED_LIST_END",page,flush=True); break
+              found=set()
+              for row in rows:
+                  ref=row.get("ref") or row.get("slug") or row.get("kernelRef")
+                  if not isinstance(ref,str) or not re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+",ref):
+                      print("OWNED_LIST_SCHEMA",list(row.keys()),flush=True); sys.exit("OWNED_LIST_SCHEMA_UNKNOWN")
+                  if ref.split("/")[0].lower()==owner.lower(): found.add(ref)
+              print("OWNED_LIST_PAGE",json.dumps({"page":page,"rows":len(rows),"owned":len(found)}),flush=True)
+              if not found or found.issubset(refs): sys.exit("OWNED_LIST_PAGINATION_UNVERIFIED")
+              refs.update(found)
+          else: sys.exit("OWNED_LIST_LIMIT")
+          if old_handle in refs: sys.exit("DELETED_BATCH_STILL_LISTED")
+          print("DELETED_BATCH_ABSENT_FROM_OWNED_LIST",flush=True)
+          # Check status of each listed notebook; QUICK_SAVE-only notebooks may
+          # report no batch version. Do not equate unrelated API errors with idle.
+          active=[]; uncertain=[]; no_batch=0
+          for ref in sorted(refs):
+              st=cli("kernels","status",ref)
+              msg=st.stdout+"\n"+st.stderr
+              m=re.search(r"(?i)KernelWorkerStatus\.([A-Z_]+)",msg)
+              if not m: m=re.search(r"(?i)\b(?:status|has status)\s*[:\"']*\s*(complete|running|queued|pending|error|cancelled|canceled|failed|cancel_acknowledged|cancel_requested)\b",msg)
+              state=m.group(1).upper() if m else "UNKNOWN"
+              if st.returncode==0 and state in ("COMPLETE","ERROR","CANCELLED","CANCELED","FAILED","CANCEL_ACKNOWLEDGED"): continue
+              if st.returncode==0 and state in ("RUNNING","QUEUED","PENDING","CANCEL_REQUESTED","INITIALIZING"): active.append(state); continue
+              if st.returncode==0 and state in ("NOT_STARTED","NONE","UNSPECIFIED","NOT_RUN","DRAFT","INACTIVE"): no_batch+=1; continue
+              if re.search(r"(?i)no (?:kernel )?(?:run|version|execution|session)|not (?:yet )?(?:run|executed)|has not been run",msg) and not re.search(r"(?i)401|403|429|forbidden|unauthorized",msg): no_batch+=1; continue
+              # Historical QUICK_SAVE notebooks from our own experiments are
+              # not batch submissions; still stop on unrecognized errors.
+              uncertain.append({"state":state,**diag(st)})
+          print("OWNED_BATCH_AUDIT",json.dumps({"owned":len(refs),"active":active,"no_batch":no_batch,"unknown":uncertain[:10],"unknown_count":len(uncertain)}),flush=True)
+          if active: sys.exit("OTHER_BATCH_ACTIVE")
+          if uncertain: sys.exit("OWNED_BATCH_STATE_UNVERIFIED")
+          print("OWNED_BATCH_QUEUE_CLEAR",flush=True)
+
+          slug="kaggle2-k021-"+os.environ["K2_PROFILE"]+"-"+os.environ["GITHUB_RUN_ID"]
+          handle=owner+"/"+slug
+          print("PRIVATE_NOTEBOOK_SLUG",slug,flush=True)
+          api=KaggleApi()
+          api.authenticate()
+          request=ApiSaveKernelRequest()
+          request.slug=handle
+          request.new_title=slug.replace("-"," ")
+          request.language="python"
+          request.kernel_type="notebook"
+          request.is_private=True
+          request.enable_gpu=False
+          request.enable_internet=True
+          request.machine_shape="None"
+          request.kernel_execution_type=KernelExecutionType.QUICK_SAVE
+          request.text=json.dumps({"nbformat":4,"nbformat_minor":5,"metadata":{"kernelspec":{"display_name":"Python 3","language":"python","name":"python3"}},"cells":[{"id":"probe","cell_type":"code","execution_count":None,"metadata":{},"outputs":[],"source":"import torch\nprint(torch.cuda.is_available())"}]})
+          try:
+              with api.build_kaggle_client() as client:
+                  saved=client.kernels.kernels_api_client.save_kernel(request)
+          except Exception as e:
+              print("SAVE_ERROR",safe_error(e),flush=True)
+              sys.exit(1)
+          if saved.error:
+              print("SAVE_REJECTED",safe_error(ValueError(saved.error)),flush=True)
+              sys.exit(1)
+          print("QUICK_SAVE_OK",saved.version_number,flush=True)
+          req=ApiCreateKernelSessionRequest()
+          req.slug=handle
+          req.language="python"
+          req.kernel_type="notebook"
+          req.machine_shape="None"
+          req.enable_internet=True
+          def session_ids(v):
+              if isinstance(v,dict):
+                  for k,x in v.items():
+                      if k.replace("_","").lower() in ("kernelsessionid","sessionid") and str(x).isdigit() and int(x)>0:
+                          yield int(x)
+                      elif isinstance(x,(dict,list)):
+                          yield from session_ids(x)
+              elif isinstance(v,list):
+                  for x in v: yield from session_ids(x)
+          def safe_fields(v):
+              # Never print operation payloads, endpoints or connection credentials.
+              if not isinstance(v,dict): return {}
+              allowed={"machineshape","accelerator","status","state","enableinternet","enablegpu"}
+              return {k:x for k,x in v.items() if k.replace("_","").lower() in allowed and (isinstance(x,bool) or (isinstance(x,str) and re.fullmatch(r"[a-zA-Z0-9_ -]{1,60}",x)))}
+          import requests, websocket, uuid, datetime
+          from urllib.parse import urlsplit, urlunsplit, parse_qsl
+          def urls(v):
+              if isinstance(v,dict):
+                  for k,x in v.items():
+                      if k.replace("_","").lower() in ("jupyterurl","tokenizedjupyterurl","vscodecompatibleurl","jupyterserverurl","colabcompatibleurl") and isinstance(x,str):
+                          yield x
+                      elif isinstance(x,(dict,list)):
+                          yield from urls(x)
+              elif isinstance(v,list):
+                  for x in v: yield from urls(x)
+          def allowed_url(raw):
+              p=urlsplit(raw)
+              host=p.hostname or ""
+              if p.scheme!="https" or p.username or p.password or p.port not in (None,443) or p.fragment:
+                  return False
+              if not host.endswith(".jupyter-proxy.kaggle.net"):
+                  return False
+              return bool(re.fullmatch(r"/k/[0-9]+/[A-Za-z0-9_.~-]+/proxy/?",p.path))
+          def execute_probe(candidates):
+              valid=[u for u in candidates if allowed_url(u)]
+              print("JUPYTER_ENDPOINT_AVAILABLE",bool(valid),flush=True)
+              if not valid:
+                  return "JUPYTER_ENDPOINT_UNAVAILABLE"
+              raw=valid[0]
+              p=urlsplit(raw)
+              base=urlunsplit((p.scheme,p.netloc,p.path.rstrip("/"),"",""))
+              params=dict(parse_qsl(p.query,keep_blank_values=True))
+              # Credentials stay in process memory; never print URLs, headers or exceptions.
+              token=params.get("token")
+              if token:
+                  headers={"Authorization":"token "+token}
+              else:
+                  headers={"Authorization":"Bearer "+os.environ["KAGGLE_API_TOKEN"]}
+              http=requests.Session()
+              http.trust_env=False
+              kid=None
+              ws=None
+              nonce=uuid.uuid4().hex
+              try:
+                  rr=http.get(base+"/api/kernelspecs",headers=headers,timeout=20,allow_redirects=False)
+                  print("JUPYTER_KERNELSPECS_HTTP",rr.status_code,flush=True)
+                  if rr.status_code!=200:
+                      return "JUPYTER_AUTH_OR_ENDPOINT_FAILED"
+                  specs=rr.json().get("kernelspecs",{})
+                  name="python3" if "python3" in specs else rr.json().get("default")
+                  if not isinstance(name,str) or name not in specs:
+                      return "NO_PYTHON_KERNEL"
+                  rr=http.post(base+"/api/kernels",headers=headers,json={"name":name},timeout=30,allow_redirects=False)
+                  print("JUPYTER_CREATE_KERNEL_HTTP",rr.status_code,flush=True)
+                  if rr.status_code not in (200,201):
+                      return "JUPYTER_KERNEL_CREATE_FAILED"
+                  kid=rr.json().get("id")
+                  if not isinstance(kid,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",kid):
+                      kid=None
+                      return "KERNEL_ID_INVALID"
+                  session=uuid.uuid4().hex
+                  channel="wss://"+p.netloc+p.path.rstrip("/")+"/api/kernels/"+kid+"/channels?session_id="+session
+                  ws=websocket.create_connection(channel,header=[k+": "+v for k,v in headers.items()],timeout=15,redirect_limit=0)
+                  print("WEBSOCKET_CONNECTED",flush=True)
+                  import struct
+                  def send(kind,content):
+                      mid=uuid.uuid4().hex
+                      msg={"header":{"msg_id":mid,"username":"runtime","session":session,"date":datetime.datetime.now(datetime.timezone.utc).isoformat(),"msg_type":kind,"version":"5.3"},"parent_header":{},"metadata":{},"content":content,"channel":"shell","buffers":[]}
+                      ws.send(json.dumps(msg))
+                      return mid
+                  def receive(mid, expected, seconds):
+                      until=time.monotonic()+seconds
+                      counts={}
+                      last_ping=time.monotonic()
+                      while time.monotonic()<until:
+                          try:
+                              data=ws.recv()
+                          except websocket.WebSocketTimeoutException:
+                              if time.monotonic()-last_ping>25:
+                                  ws.ping();last_ping=time.monotonic()
+                              continue
+                          if isinstance(data,bytes):
+                              try:
+                                  n,off=struct.unpack_from("!II",data)
+                                  if not 1<=n<=1000 or not 8<=off<len(data): continue
+                                  end=struct.unpack_from("!I",data,8)[0] if n>1 else len(data)
+                                  data=data[off:end].decode("utf-8")
+                              except (ValueError,UnicodeError,struct.error): continue
+                          try: ev=json.loads(data)
+                          except (ValueError,TypeError): continue
+                          if not isinstance(ev,dict): continue
+                          kind=ev.get("msg_type",ev.get("header",{}).get("msg_type"))
+                          if not isinstance(kind,str) or not re.fullmatch(r"[a-z_]{1,60}",kind): continue
+                          counts[kind]=counts.get(kind,0)+1
+                          if ev.get("parent_header",{}).get("msg_id")!=mid: continue
+                          if kind=="stream":
+                              for line in str(ev.get("content",{}).get("text","")).splitlines():
+                                  if line.startswith("K2_CPU_PROGRESS "):
+                                      try:
+                                          parsed=json.loads(line[len("K2_CPU_PROGRESS "):])
+                                          print("K2_CPU_PROGRESS",json.dumps(parsed,ensure_ascii=False),flush=True)
+                                          from pathlib import Path
+                                          with Path("cpu-progress.jsonl").open("a") as out:out.write(json.dumps(parsed,ensure_ascii=False)+"\n")
+                                      except (ValueError,OSError):pass
+                          if kind==expected:
+                              print("JUPYTER_REPLY",kind,"frames",counts,flush=True)
+                              return ev.get("content",{})
+                      print("JUPYTER_REPLY_TIMEOUT",expected,"frames",counts,flush=True)
+                      return None
+                  def execute(code,expr,seconds):
+                      mid=send("execute_request",{"code":code,"silent":False,"store_history":False,"user_expressions":{"answer":expr},"allow_stdin":False,"stop_on_error":True})
+                      result=receive(mid,"execute_reply",seconds)
+                      if result is None: return None
+                      if result.get("status")!="ok":
+                          print("EXECUTE_REPLY_ERROR",str(result.get("ename","unknown"))[:50],flush=True)
+                          return None
+                      ans=result.get("user_expressions",{}).get("answer",{})
+                      return ans.get("data",{}).get("text/plain") if ans.get("status")=="ok" else None
+                  ws.settimeout(4)
+                  ready=False
+                  for _ in range(3):
+                      if receive(send("kernel_info_request",{}),"kernel_info_reply",20) is not None:
+                          ready=True
+                          break
+                  if not ready: return "KERNEL_NOT_READY"
+                  if execute("","2+2",30)!="4": return "ARITHMETIC_NOT_VERIFIED"
+                  print("REMOTE_ARITHMETIC_VERIFIED",flush=True)
+                  code=r'''import json, socket, urllib.request, urllib.error, subprocess, shutil, os, time, sys
+          from pathlib import Path
+          import platform
+          cpuinfo=Path("/proc/cpuinfo").read_text()
+          flags=set(next((line.split(":",1)[1].split() for line in cpuinfo.splitlines() if line.startswith("flags")),[]))
+          cpu_model=next((line.split(":",1)[1].strip() for line in cpuinfo.splitlines() if line.startswith("model name")),"unknown")
+          affinity=len(os.sched_getaffinity(0))
+          quota=Path("/sys/fs/cgroup/cpu.max")
+          cores=affinity
+          if quota.is_file():
+              q,p=quota.read_text().split()
+              if q!="max": cores=max(1,min(affinity,int(q)//int(p)))
+          r={"cpu_only":True,"cpu":{"model":cpu_model,"affinity_cpus":affinity,"effective_threads":cores,"flags":sorted(flags.intersection({"avx","avx2","avx512f","avx512_vnni","avx_vnni","fma","bmi2","amx_int8"})),"architecture":platform.machine()},"gpu_device_nodes":len(list(Path("/dev").glob("nvidia[0-9]*")))}
+          r["cpu_only"]=r["gpu_device_nodes"]==0
+          experiment_deadline=time.monotonic()+__BENCHMARK_SECONDS__
+          r["network"]={}
+          for host in ("huggingface.co","github.com","pypi.org"):
+              try:
+                  socket.getaddrinfo(host,443)
+                  with urllib.request.urlopen("https://"+host+"/",timeout=8) as response:
+                      r["network"][host]={"http":response.status}
+              except urllib.error.HTTPError as e:
+                  r["network"][host]={"http":e.code}
+              except Exception as e:
+                  r["network"][host]={"error_type":type(e).__name__}
+          r["storage_free"]={p:shutil.disk_usage(p).free for p in ("/tmp","/kaggle/working") if os.path.isdir(p)}
+          from pathlib import Path
+          r["ram"]={}
+          for line in Path("/proc/meminfo").read_text().splitlines():
+              k,_,v=line.partition(":")
+              if k in ("MemTotal","MemAvailable"): r["ram"][k]=int(v.split()[0])*1024
+          for p in ("/sys/fs/cgroup/memory.max","/sys/fs/cgroup/memory/memory.limit_in_bytes","/sys/fs/cgroup/memory.current"):
+              if Path(p).is_file():
+                  v=Path(p).read_text().strip()
+                  r["ram"][p]=int(v) if v.isdigit() else v
+
+          r["tools"]={x:bool(shutil.which(x)) for x in ("cmake","git","nvcc","g++","nvidia-smi")}
+          r["model"]={}
+          try:
+              from huggingface_hub import HfApi
+              api=HfApi()
+              base=api.model_info("Qwen/Qwen3.8-Flash-Next",timeout=15)
+              quant=api.model_info("unsloth/Qwen3.8-Flash-Next-GGUF",revision="f5d175de2cf7f720d45d6064019a81fcf056e986",files_metadata=True,timeout=20)
+              files=[{"path":x.rfilename,"bytes":x.size} for x in quant.siblings if x.rfilename.lower().endswith(".gguf") and "ud-iq1_s" in x.rfilename.lower() and "mtp" not in x.rfilename.lower()]
+              r["model"]={"base_exists":True,"quant_revision":quant.sha,"base_revision":base.sha,"iq1_files":files,"iq1_total_bytes":sum(x["bytes"] for x in files) if files and all(isinstance(x["bytes"],int) for x in files) else None}
+          except Exception as e:
+              r["model"]={"error_type":type(e).__name__}
+          import hashlib, tarfile, tempfile, time
+          r["runtime"]={}
+          if r["cpu_only"] and r.get("model",{}).get("iq1_total_bytes")==66379180698:
+              try:
+                  from huggingface_hub import hf_hub_download
+                  # Build the same pinned revision, CPU native ISA, no GPU backends.
+                  with tempfile.TemporaryDirectory(prefix="qwen-k014-",dir="/tmp") as tmp:
+                      root=Path(tmp)
+                      r["runtime"]["stage"]="preflight"
+                      if shutil.disk_usage(root).free<80_000_000_000: raise RuntimeError("insufficient disk")
+                      if not r["cpu_only"]: raise RuntimeError("unexpected accelerator")
+                      # Small sequential I/O measurement; no drop_caches or host changes.
+                      probe=root/"io-probe"
+                      block=os.urandom(4*1024*1024)
+                      begin=time.monotonic()
+                      with probe.open("wb") as stream:
+                          for _ in range(32): stream.write(block)
+                          stream.flush(); os.fsync(stream.fileno())
+                      r["storage_write_mbps"]=round(134.217728/max(time.monotonic()-begin,0.001),2)
+                      probe.unlink()
+                      source=root/"llama-src"; build=root/"build"
+                      env=os.environ.copy()
+                      env.update({"CUDA_VISIBLE_DEVICES":"","OMP_NUM_THREADS":str(cores),"OPENBLAS_NUM_THREADS":str(cores),"MKL_NUM_THREADS":str(cores)})
+                      r["runtime"]["stage"]="build"
+                      buildlog=root/"build.log"
+                      with buildlog.open("wb") as log:
+                          subprocess.run(["git","clone","--depth","1","--branch","b12966","https://github.com/ggml-org/llama.cpp.git",str(source)],check=True,timeout=180,stdout=log,stderr=log)
+                          r["runtime"]["commit"]=subprocess.check_output(["git","-C",str(source),"rev-parse","HEAD"],text=True,timeout=20).strip()
+                          if __K2_PROFILE__!="thinking":
+                              patch_source="\"\"\"K2-021 opt-in CPU-only experimental hooks; exact archive and activation trace.\"\"\"\nfrom pathlib import Path\nimport sys\nroot=Path(sys.argv[1])\ncpu=root/\"ggml/src/ggml-cpu/ggml-cpu.c\"\nops=root/\"ggml/src/ggml-cpu/ops.cpp\"\ns=cpu.read_text()\nanchor=\"// ggml_compute_forward_mul_mat_id\\n\"\nassert s.count(anchor)==1\npreamble=r\u0027\u0027\u0027\n#include <stdio.h>\n#include <stdlib.h>\n#include <stdint.h>\n#include <string.h>\n#include <dlfcn.h>\n\n/* Thread-local, bounded scratch; opt-in and fail closed. K21X is little endian:\n * magic, raw bytes u64, step u32, chunk count u32, then mode/u32 size/payload.\n * Each compressed chunk contains byte-plane transposed Q2_0 blocks. */\nstruct k21_index { long pos; uint32_t len; unsigned char mode; };\nstatic _Thread_local FILE * k21_fp;\nstatic _Thread_local struct k21_index * k21_ix;\nstatic _Thread_local uint32_t k21_step, k21_count;\nstatic _Thread_local uint64_t k21_size;\nstatic _Thread_local unsigned char * k21_encoded, * k21_planes, * k21_raw, * k21_expert;\nstatic _Thread_local size_t k21_expert_cap;\nstatic _Thread_local int64_t k21_cached = -1;\nstatic _Thread_local unsigned long k21_reads = 0, k21_misses = 0;\ntypedef size_t (*k21_dec_t)(void *,size_t,const void *,size_t);\ntypedef unsigned (*k21_err_t)(size_t);\nstatic _Thread_local k21_dec_t k21_dec;\nstatic _Thread_local k21_err_t k21_err;\nstatic void k21_read_exact(void * out,size_t n,FILE * f) {\n    GGML_ASSERT(fread(out,1,n,f)==n);\n}\nstatic void k21_open(const char * path) {\n    k21_fp=fopen(path,\"rb\"); GGML_ASSERT(k21_fp);\n    char magic[4];k21_read_exact(magic,4,k21_fp);GGML_ASSERT(memcmp(magic,\"K21X\",4)==0);\n    k21_read_exact(&k21_size,8,k21_fp);k21_read_exact(&k21_step,4,k21_fp);k21_read_exact(&k21_count,4,k21_fp);\n    GGML_ASSERT(k21_size==235929600ULL && k21_step%18==0 && k21_step<=1048576 && k21_step>0);\n    GGML_ASSERT(k21_count==(k21_size+k21_step-1)/k21_step);\n    k21_ix=calloc(k21_count,sizeof(*k21_ix)); GGML_ASSERT(k21_ix);\n    for(uint32_t i=0;i<k21_count;i++){\n        k21_read_exact(&k21_ix[i].mode,1,k21_fp);k21_read_exact(&k21_ix[i].len,4,k21_fp);\n        uint64_t remain=k21_size-(uint64_t)i*k21_step;\n        size_t want=remain<k21_step?remain:k21_step;\n        GGML_ASSERT(k21_ix[i].mode<=1 && k21_ix[i].len>0 && k21_ix[i].len<=want);\n        if(!k21_ix[i].mode)GGML_ASSERT(k21_ix[i].len==want);\n        k21_ix[i].pos=ftell(k21_fp);GGML_ASSERT(k21_ix[i].pos>=0);\n        GGML_ASSERT(fseek(k21_fp,k21_ix[i].len,SEEK_CUR)==0);\n    }\n    unsigned char footer[32];k21_read_exact(footer,32,k21_fp);GGML_ASSERT(fgetc(k21_fp)==EOF);\n    k21_encoded=malloc(k21_step);k21_planes=malloc(k21_step);k21_raw=malloc(k21_step);\n    GGML_ASSERT(k21_encoded && k21_planes && k21_raw);\n    void * handle=dlopen(\"libzstd.so.1\",RTLD_NOW|RTLD_LOCAL);GGML_ASSERT(handle);\n    k21_dec=(k21_dec_t)dlsym(handle,\"ZSTD_decompress\");k21_err=(k21_err_t)dlsym(handle,\"ZSTD_isError\");\n    GGML_ASSERT(k21_dec && k21_err);\n}\nstatic size_t k21_chunk(uint32_t i) {\n    GGML_ASSERT(i<k21_count);\n    uint64_t remain=k21_size-(uint64_t)i*k21_step;\n    size_t n=remain<k21_step?remain:k21_step;\n    if(k21_cached==(int64_t)i)return n;\n    struct k21_index e=k21_ix[i];GGML_ASSERT(fseek(k21_fp,e.pos,SEEK_SET)==0);\n    if(!e.mode) k21_read_exact(k21_raw,n,k21_fp);\n    else {\n        k21_read_exact(k21_encoded,e.len,k21_fp);\n        size_t got=k21_dec(k21_planes,n,k21_encoded,e.len);\n        GGML_ASSERT(!k21_err(got)&&got==n);\n        size_t nb=n/18;\n        for(size_t j=0;j<nb;j++)for(size_t k=0;k<18;k++)k21_raw[j*18+k]=k21_planes[k*nb+j];\n    }\n    k21_cached=i;k21_misses++;return n;\n}\nstatic const char * k21_read_expert(const char * path,uint64_t off,size_t n,int ith,int expert){\n    if(!k21_fp)k21_open(path);\n    GGML_ASSERT(off+n<=k21_size && n<=2*1024*1024);\n    if(k21_expert_cap<n){free(k21_expert);k21_expert=malloc(n);GGML_ASSERT(k21_expert);k21_expert_cap=n;}\n    size_t done=0;\n    while(done<n){\n        uint32_t i=(uint32_t)((off+done)/k21_step);size_t inner=(off+done)%k21_step;\n        size_t avail=k21_chunk(i)-inner;size_t take=n-done<avail?n-done:avail;\n        memcpy(k21_expert+done,k21_raw+inner,take);done+=take;\n    }\n    k21_reads++;\n    if(ith==0 && (k21_reads<=8 || k21_reads%256==0))\n        fprintf(stderr,\"K21_ARCHIVE_KERNEL expert=%d reads=%lu misses=%lu bytes=%zu\\n\",expert,k21_reads,k21_misses,n);\n    return (const char *) k21_expert;\n}\n\u0027\u0027\u0027\ns=s.replace(anchor,preamble+\"\\n\"+anchor)\nneedle=\u0027        if (ggml_compute_forward_mul_mat_id_tiled(params, dst, cur_a, cne1, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), tiled_scratch)) {\u0027\nassert s.count(needle)==1\ns=s.replace(needle,\u0027\u0027\u0027        const bool k21_target = getenv(\"K21_TARGET\") && strcmp(src0->name,\"blk.4.ffn_down_exps.weight\")==0 &&\n                                ggml_nbytes(src0)==235929600ULL && src0->type==GGML_TYPE_Q2_0;\n        const char * k21_path = k21_target ? getenv(\"K21_ARCHIVE\") : NULL;\n        if (!k21_target && ggml_compute_forward_mul_mat_id_tiled(params, dst, cur_a, cne1, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), tiled_scratch)) {\u0027\u0027\u0027)\nneedle=\u0027        const char * src0_cur = (const char *) src0->data + cur_a * nb02;\u0027\nassert s.count(needle)==1\ns=s.replace(needle,needle+\u0027\u0027\u0027\n        if (k21_path && *k21_path) {\n            GGML_ASSERT((uint64_t)nb02*ne02==235929600ULL);\n            src0_cur=k21_read_expert(k21_path,(uint64_t)cur_a*nb02,nb02,ith,cur_a);\n        }\u0027\u0027\u0027)\ncpu.write_text(s)\ns=ops.read_text()\na=s.index(\"static void ggml_compute_forward_get_rows_q(\")\nb=s.index(\"static void ggml_compute_forward_get_rows_f16(\",a)\npart=s[a:b]\nneedle=\u0027                     (float *) ((char *)  dst->data + i10*nb1  + i11*nb2  + i12*nb3), nc);\u0027\nassert part.count(needle)==1\n# Trace real row gather outputs. Use a binary fixed record, capped to 64 rows;\n# record actual row offset and 256 contiguous dequantized values.\npart=part.replace(needle,needle+r\u0027\u0027\u0027\n        const char * trace_path=std::getenv(\"K21_TRACE\");\n        if (trace_path && src0->type==GGML_TYPE_IQ4_NL &&\n            std::strcmp(src0->name,\"per_layer_token_embd.weight\")==0 &&\n            ggml_nbytes(src0)==28800138240ULL && nc>=256) {\n            static std::mutex trace_mutex;\n            static unsigned trace_rows=0;\n            std::lock_guard<std::mutex> guard(trace_mutex);\n            if(trace_rows<64){\n                const float * values=(const float *)((char *)dst->data+i10*nb1+i11*nb2+i12*nb3);\n                uint64_t meta[3]={(uint64_t)i01,(uint64_t)(i01*nb01+i11*nb02+i12*nb03),(uint64_t)nc};\n                FILE * f=std::fopen(trace_path,\"ab\");\n                GGML_ASSERT(f);\n                GGML_ASSERT(std::fwrite(meta,sizeof(meta),1,f)==1);\n                // Deterministic aligned segment within the observed row.\n                uint64_t at=((uint64_t)(trace_rows*997)%((uint64_t)nc/256))*256;\n                GGML_ASSERT(std::fwrite(&at,sizeof(at),1,f)==1);\n                GGML_ASSERT(std::fwrite(values+at,sizeof(float),256,f)==256);\n                std::fclose(f);trace_rows++;\n                if(trace_rows<=4 || trace_rows==64)std::fprintf(stderr,\"K21_NGRAM_GATHER row=%lld nc=%lld count=%u\\n\",(long long)i01,(long long)nc,trace_rows);\n            }\n        }\n\u0027\u0027\u0027)\ns=s[:a]+part+s[b:]\ns=\u0027#include <mutex>\\n#include <cstdlib>\\n#include <cstdio>\\n#include <cstring>\\n#include <cstdint>\\n\u0027+s\nops.write_text(s)\nprint(\"K21_NATIVE_PATCH_APPLIED\",flush=True)\n"
+                              patch_file=root/"native_patch.py";patch_file.write_text(patch_source)
+                              subprocess.run([sys.executable,str(patch_file),str(source)],check=True,timeout=30,stdout=log,stderr=log)
+                          subprocess.run(["cmake","-S",str(source),"-B",str(build),"-DCMAKE_BUILD_TYPE=Release","-DGGML_NATIVE=ON","-DCMAKE_SHARED_LINKER_FLAGS=-ldl","-DGGML_CUDA=OFF","-DGGML_VULKAN=OFF","-DGGML_BLAS=OFF","-DLLAMA_BUILD_TESTS=OFF","-DLLAMA_BUILD_EXAMPLES=OFF","-DLLAMA_BUILD_SERVER=ON"],check=True,timeout=180,stdout=log,stderr=log)
+                          subprocess.run(["cmake","--build",str(build),"--target","llama-server","-j",str(min(cores,6))],check=True,timeout=1800,stdout=log,stderr=log)
+                      server=build/"bin"/"llama-server"
+                      if not server.is_file(): raise RuntimeError("server unavailable")
+                      def run(args):
+                          p=subprocess.run(args,env=env,capture_output=True,text=True,timeout=30)
+                          return p.returncode,(p.stdout+"\n"+p.stderr)
+                      rc,helptext=run([str(server),"--help"])
+                      r["runtime"]["help_exit"]=rc
+                      r["runtime"]["memory_flags"]={x:x in helptext for x in ("--mmap","--load-mode","--ngram-on-disk","--no-warmup","--fit","--no-kv-offload","--reasoning-budget","--threads-batch")}
+                      if rc or "--load-mode" not in helptext: raise RuntimeError("mmap unavailable")
+                      r["runtime"]["cpu_engine_verified"]=True
+                      first="UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf"
+                      p=Path(hf_hub_download("unsloth/Qwen3.8-Flash-Next-GGUF",first,revision="f5d175de2cf7f720d45d6064019a81fcf056e986",local_dir=str(root/"model")))
+                      with p.open("rb") as fp: magic=fp.read(4)
+                      r["runtime"]["first_shard_bytes"]=p.stat().st_size
+                      r["runtime"]["first_shard_verified"]=magic==b"GGUF" and p.stat().st_size==10946618
+                      r["runtime"]["first_shard_sha256"]=hashlib.sha256(p.read_bytes()).hexdigest()
+                      r["inference"]={"stage":"download"}
+                      if not r["runtime"]["cpu_engine_verified"] or not r["runtime"]["first_shard_verified"]: raise RuntimeError("runtime not verified")
+                      if shutil.disk_usage(root).free < 75_000_000_000: raise RuntimeError("insufficient reported disk")
+                      if r["runtime"]["first_shard_sha256"]!="df6ba2c00267aa4853231fdb203ba76b67b7eadcfb372df65842760b9efa1a8d": raise RuntimeError("first shard digest mismatch")
+                      import sys
+                      revision="f5d175de2cf7f720d45d6064019a81fcf056e986"
+                      modeldir=root/"model"
+                      manifest=r["model"]["iq1_files"]
+                      start=time.monotonic()
+                      for entry in manifest:
+                          fp=modeldir/entry["path"]
+                          if not fp.is_file():
+                              download_code="from huggingface_hub import hf_hub_download; import sys; hf_hub_download('unsloth/Qwen3.8-Flash-Next-GGUF',sys.argv[1],revision=sys.argv[2],local_dir=sys.argv[3])"
+                              with (root/"download.log").open("ab") as log:
+                                  subprocess.run([sys.executable,"-c",download_code,entry["path"],revision,str(modeldir)],stdout=log,stderr=log,check=True,timeout=max(1,2400-(time.monotonic()-start)))
+                          if fp.stat().st_size!=entry["bytes"]: raise RuntimeError("shard size mismatch")
+                          with fp.open("rb") as stream:
+                              if stream.read(4)!=b"GGUF": raise RuntimeError("invalid GGUF")
+                          r["inference"]["downloaded_bytes"]=r["inference"].get("downloaded_bytes",0)+fp.stat().st_size
+                      r["inference"]["download_seconds"]=round(time.monotonic()-start,2)
+                      import signal, re, itertools, math
+                      r["inference"]["stage"]="benchmark"
+                      if server.name!="llama-server":raise RuntimeError("server unavailable")
+                      common=[str(server),"-m",str(modeldir/first),"--load-mode","mmap","--n-gpu-layers","0","--ctx-size","256","--parallel","1","--batch-size","32","--ubatch-size","16","--threads",str(cores),"--no-warmup","--host","127.0.0.1","--port","18089"]
+                      if "--fit" in helptext: common+=["--fit","off"]
+                      if "--threads-batch" in helptext: common+=["--threads-batch",str(cores)]
+                      if "--no-kv-offload" in helptext: common+=["--no-kv-offload"]
+                      # Only enable optional disk PLE when the pinned binary advertises it.
+                      # Handle explicit on/off syntax rather than assuming a boolean switch.
+                      flagline=next((l for l in helptext.splitlines() if "--ngram-on-disk" in l),"")
+                      if flagline and re.search(r"(?i)(on.off|on\|off|auto|MODE)",flagline):
+                          common+=["--ngram-on-disk","on"]
+                      elif flagline:
+                          common+=["--ngram-on-disk"]
+                      for flag in ("--reasoning","--reasoning-budget","--reasoning-format"):
+                          if flag not in helptext:raise RuntimeError("required reasoning flag unsupported: "+flag)
+                      common+=["--reasoning","on","--reasoning-budget","64","--reasoning-format","deepseek"]
+                      if "--cache-ram" in helptext:common+=["--cache-ram","0"]
+                      r["runtime"]["reasoning_help"]=[l.strip() for l in helptext.splitlines() if "--reasoning" in l or "--cache-ram" in l]
+                      r["runtime"]["flags"]=common[3:]
+                      r["runtime"]["ngram_disk_requested"]="--ngram-on-disk" in common
+                      import threading
+                      def read_metrics(pid):
+                          values={}
+                          for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+                              k,_,v=line.partition(":")
+                              if k in ("VmRSS","VmHWM","RssAnon","RssFile","VmSwap"):
+                                  values[k+"_bytes"]=int(v.split()[0])*1024
+                          for key in ("memory.current","memory.peak"):
+                              p=Path("/sys/fs/cgroup")/key
+                              if p.is_file():
+                                  v=p.read_text().strip()
+                                  if v.isdigit(): values["cgroup_"+key+"_bytes"]=int(v)
+                          return values
+                      profile=__K2_PROFILE__
+                      from itertools import permutations
+                      if profile=="thinking":
+                          edges=[("A","D"),("B","D"),("B","E"),("C","E"),("D","F"),("E","F")]
+                          n=sum(all(p.index(x)<p.index(y) for x,y in edges) for p in permutations("ABCDEF"))
+                          fresh=[("A","C"),("B","C"),("A","D"),("C","E"),("D","E"),("E","F")]
+                          k=sum(all(p.index(x)<p.index(y) for x,y in fresh) for p in permutations("ABCDEF"))
+                          tasks=[(3,"schedule_recovery","logic","Six tasks A,B,C,D,E,F each occur once. A before D, B before D and E, C before E, D and E before F. Count valid linear orders. Only the integer.",str(n)),(3,"new_schedule","logic","Six tasks A,B,C,D,E,F each occur once. A before C and D, B before C, C and D before E, E before F. Count valid linear orders. Only the integer.",str(k))]
+                          assert n==16
+                      else:
+                          tasks=[(1,"ru","math","Вычисли 17+28. Ответь только числом.","45"),(1,"en","logic","All glims are blue. No blue object is square. Can a glim be square? Answer yes or no only.","no")]
+                      r["benchmark"]={"protocol":"K2-021-v1","profile":profile,"model_modified":False,"tasks":[{"level":l,"id":i,"domain":d,"prompt":p,"expected":e} for l,i,d,p,e in tasks],"planned_count":len(tasks)}
+                      def checkpoint(label,data):
+                          print("K2_CPU_PROGRESS "+json.dumps({"stage":label,**data},ensure_ascii=False),flush=True)
+                      checkpoint("hardware",{"cpu":r["cpu"],"ram":r["ram"],"model_bytes":r["model"]["iq1_total_bytes"],"runtime_flags":r["runtime"]["flags"]})
+                      def grade(content,expected):
+                          clean=content.strip()
+                          if not clean or ("<think>" in clean and "</think>" not in clean):return False
+                          if "</think>" in clean:clean=clean.rsplit("</think>",1)[-1].strip()
+                          if not clean:return False
+                          if expected is None:return None
+                          return clean.casefold().strip(" \t\r\n.!?*\"'")==expected.casefold()
+                      def generate_suite(label,selected,threads=cores,context=512,budget=64,answer_budget=96,extra_env=None):
+                          limit=len(selected)
+                          attempt={"label":label,"tests":[],"stage":"load","threads":threads,"context":context,"prompt_count":limit,"reasoning_budget":budget,"answer_reserve":answer_budget}
+                          args=common.copy()
+                          for flag,v in (("--threads",threads),("--threads-batch",threads),("--ctx-size",context),("--reasoning-budget",budget)):
+                              if flag in args:args[args.index(flag)+1]=str(v)
+                          r["inference"].setdefault("attempts",[]).append(attempt)
+                          proc=None; logpath=root/(label+".log"); stop=threading.Event(); sampler=None; peaks={}
+                          def sample():
+                              while not stop.is_set():
+                                  try:
+                                      for k,v in read_metrics(proc.pid).items(): peaks[k]=max(peaks.get(k,0),v)
+                                  except (OSError,ValueError): pass
+                                  stop.wait(1)
+                          try:
+                              with logpath.open("wb") as log:
+                                  proc=subprocess.Popen(args,env={**env,**(extra_env or {})},stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+                                  sampler=threading.Thread(target=sample,daemon=True);sampler.start()
+                                  begin=time.monotonic()
+                                  while time.monotonic()-begin<900:
+                                      if proc.poll() is not None: break
+                                      try:
+                                          with urllib.request.urlopen("http://127.0.0.1:18089/health",timeout=3) as response:
+                                              if response.status==200:
+                                                  attempt["server_ready"]=True
+                                                  break
+                                      except Exception:
+                                          pass
+                                      time.sleep(3)
+                                  attempt["load_seconds"]=round(time.monotonic()-begin,2)
+                                  if not attempt.get("server_ready"): raise RuntimeError("server load failed")
+                                  attempt["stage"]="generate"
+                                  checkpoint("server_ready",{"label":label,"load_seconds":attempt["load_seconds"],"threads":threads,"context":context})
+                                  for level,test,domain,prompt,expected in selected:
+                                      if time.monotonic()+180>experiment_deadline:break
+                                      messages=[{"role":"system","content":("Count linear extensions by branching on available prerequisite-free tasks; independently check the sum with a second method. Give only the integer." if profile=="thinking" else "Solve carefully and give only the requested final answer.")},{"role":"user","content":prompt}]
+                                      payload={"messages":messages,"max_tokens":budget+answer_budget,"temperature":0,"seed":12345,"stream":False,"chat_template_kwargs":{"enable_thinking":True},"logprobs":True,"top_logprobs":5}
+                                      rec={"id":test,"level":level,"domain":domain,"prompt":prompt,"expected":expected,"reasoning_budget":budget,"answer_reserve":answer_budget}
+                                      start=time.monotonic()
+                                      try:
+                                          req=urllib.request.Request("http://127.0.0.1:18089/v1/chat/completions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"})
+                                          with urllib.request.urlopen(req,timeout=min(4800,max(20,experiment_deadline-time.monotonic()-45))) as response:out=json.load(response)
+                                          choice=out["choices"][0];msg=choice.get("message",{});content=str(msg.get("content") or "")
+                                          n=out.get("usage",{}).get("completion_tokens",0);elapsed=time.monotonic()-start
+                                          rec.update({"content":content,"reasoning_content":msg.get("reasoning_content"),"tokens_predicted":n,"stop_type":choice.get("finish_reason"),"elapsed_seconds":round(elapsed,3),"tokens_per_second":n/max(elapsed,.001),"correct":grade(content,expected),"probabilities_sha256":hashlib.sha256(json.dumps(choice["logprobs"],sort_keys=True).encode()).hexdigest() if choice.get("logprobs") else None})
+                                      except urllib.error.HTTPError as e:rec.update({"http_error":e.code,"content":"","tokens_predicted":0,"correct":False})
+                                      except Exception as e:rec.update({"error_type":type(e).__name__,"content":"","tokens_predicted":0,"correct":False})
+                                      # Separate a strict-format score from substantive numeric correctness.
+                                      # Only accept a standalone value or an explicit final-answer marker.
+                                      content=rec.get("content","").strip()
+                                      rec["strict_correct"]=bool(rec.get("correct"))
+                                      clean=content.strip(" \t\r\n.!?*\"'")
+                                      if not rec["strict_correct"]:
+                                          match=re.search(r"(?im)(?:^|\n)\s*(?:\*\*)?(?:answer|final answer|ответ|итог)\s*:\s*([^\n]+)\s*$",content)
+                                          if match:clean=match.group(1).strip(" \t\r\n.!?*\"'")
+                                      rec["correct"]=rec["strict_correct"] or clean.casefold()==expected.casefold()
+                                      rec["elapsed_seconds"]=round(time.monotonic()-start,3)
+                                      reason=rec.pop("reasoning_content",None) or ""
+                                      rec["reasoning_chars"]=len(reason)
+                                      rec["reasoning_sha256"]=hashlib.sha256(reason.encode()).hexdigest() if reason else None
+                                      rec["thinking_confirmed"]=bool(reason.strip())
+                                      rec["final_answer_complete"]=bool(rec.get("content","").strip()) and rec.get("stop_type")=="stop"
+                                      attempt["tests"].append(rec)
+                                      checkpoint("generation",{"label":label,**rec})
+                                      if proc.poll() is not None or rec.get("error_type") in ("TimeoutError","socket.timeout"):break
+                                  attempt["stage"]="complete"
+                                  attempt["generation_ok"]=len(attempt["tests"])==limit and all(x.get("thinking_confirmed") and x.get("final_answer_complete") for x in attempt["tests"])
+                                  attempt["objective_correct"]=sum(x.get("correct") is True for x in attempt["tests"])
+                                  attempt["objective_total"]=sum(x["expected"] is not None for x in attempt["tests"])
+                          except Exception as e:
+                              attempt["error_type"]=type(e).__name__
+                          finally:
+                              stop.set()
+                              if sampler: sampler.join(timeout=3)
+                              attempt["peak_memory"]=peaks
+                              if proc and proc.poll() is None:
+                                  os.killpg(proc.pid,signal.SIGTERM)
+                                  try: proc.wait(timeout=15)
+                                  except subprocess.TimeoutExpired:
+                                      os.killpg(proc.pid,signal.SIGKILL); proc.wait(timeout=10)
+                              if logpath.is_file():
+                                  with logpath.open("rb") as fp:
+                                      fp.seek(max(0,logpath.stat().st_size-1024*1024))
+                                      lines=fp.read().decode("utf-8",errors="replace").splitlines()
+                                  attempt["native_archive_markers"]=[line[:200] for line in lines if "K21_ARCHIVE_KERNEL" in line][-20:]
+                                  attempt["ngram_gather_markers"]=[line[:200] for line in lines if "K21_NGRAM_GATHER" in line][-20:]
+                                  attempt["diagnostic_tail"]=[line[:300] for line in lines if any(x in line.lower() for x in ("error","failed","out of memory","alloc","model size","mmap","fit_params"))][-15:]
+                          checkpoint("suite_summary",{k:v for k,v in attempt.items() if k!="tests"})
+                          return attempt
+                      primary=[]
+                      if profile=="runtime":
+                          # Create a verified exact archive of the full L4 Down
+                          # tensor from the pinned local GGUF; no source writes.
+                          subprocess.run([sys.executable,"-m","pip","install","--quiet","zstandard"],check=True,timeout=120,capture_output=True)
+                          import numpy as np,struct,zstandard as zstd
+                          subprocess.run([sys.executable,"-m","pip","install","--quiet","gguf @ git+https://github.com/ggml-org/llama.cpp.git@b12966#subdirectory=gguf-py"],check=True,timeout=240,capture_output=True)
+                          from gguf import GGUFReader
+                          shard=next(modeldir/e["path"] for e in manifest if "-00002-of-" in e["path"])
+                          reader=GGUFReader(str(shard))
+                          tensor=next(t for t in reader.tensors if t.name=="blk.4.ffn_down_exps.weight")
+                          assert int(tensor.tensor_type)==42 and int(tensor.n_bytes)==235929600
+                          offset=int(tensor.data_offset);size=int(tensor.n_bytes);step=262144//18*18
+                          del tensor,reader
+                          archive=root/"l4.k21x";h=hashlib.sha256();restored=hashlib.sha256()
+                          c=zstd.ZstdCompressor(level=9);d=zstd.ZstdDecompressor()
+                          with shard.open("rb") as src,archive.open("wb") as out:
+                              src.seek(offset);count=(size+step-1)//step
+                              out.write(struct.pack("<4sQII",b"K21X",size,step,count))
+                              for i in range(count):
+                                  raw=src.read(min(step,size-i*step));assert len(raw)%18==0 and raw
+                                  plane=np.frombuffer(raw,np.uint8).reshape(-1,18).T.copy().tobytes()
+                                  enc=c.compress(plane);mode=int(len(enc)<len(raw));data=enc if mode else raw
+                                  rec=np.frombuffer(d.decompress(data),np.uint8).reshape(18,-1).T.copy().tobytes() if mode else data
+                                  assert raw==rec;h.update(raw);restored.update(rec)
+                                  out.write(struct.pack("<BI",mode,len(data)));out.write(data)
+                              assert h.digest()==restored.digest() and h.hexdigest()=="ed0d09809a6cdc93529a434f2dfa64b63bf6d63bb1094291f986470041584ebc"
+                              out.write(h.digest())
+                          r["archive"]={"source_bytes":size,"archive_bytes":archive.stat().st_size,"archive_bpp":8*archive.stat().st_size/838860800,"source_sha256":h.hexdigest(),"byte_exact":True,"step":step,"raw_backing_shard_retained":True}
+                          checkpoint("native_archive_prepared",r["archive"])
+                          base=generate_suite("native_reference",tasks,context=512,budget=64,answer_budget=96,extra_env={"K21_TARGET":"1"})
+                          primary.extend(base["tests"])
+                          if base.get("server_ready") and time.monotonic()+360<experiment_deadline:
+                              alt=generate_suite("native_archive",tasks,context=512,budget=64,answer_budget=96,extra_env={"K21_TARGET":"1","K21_ARCHIVE":str(archive)})
+                              primary.extend(alt["tests"])
+                              b0={x["id"]:x for x in base["tests"]};b1={x["id"]:x for x in alt["tests"]}
+                              ids=sorted(b0.keys()&b1.keys())
+                              same=[i for i in ids if all(b0[i].get(k)==b1[i].get(k) for k in ("content","reasoning_sha256","tokens_predicted","probabilities_sha256")) and b0[i].get("final_answer_complete") and b1[i].get("final_answer_complete")]
+                              r["native_validation"]={"paired":len(ids),"exact_generation_matches":len(same),"kernel_markers":alt.get("native_archive_markers",[]),"inference_from_archive_verified":bool(len(ids)==len(tasks)==len(same) and alt.get("native_archive_markers")),"raw_backing_shard_retained":True,"full_model_packed":False}
+                              checkpoint("native_validation",r["native_validation"])
+                      elif profile=="activation":
+                          import struct,base64,numpy as np
+                          trace=root/"ngram-trace.bin"
+                          attempt=generate_suite("real_ngram_trace",tasks,context=512,budget=64,answer_budget=96,extra_env={"K21_TRACE":str(trace)})
+                          primary=attempt["tests"];rows=[]
+                          if trace.is_file():
+                              raw=trace.read_bytes();width=32+256*4
+                              assert len(raw)%width==0
+                              for off in range(0,len(raw),width):
+                                  row,byte_off,nc,at=struct.unpack_from("<QQQQ",raw,off)
+                                  values=raw[off+32:off+width];v=np.frombuffer(values,dtype="<f4")
+                                  assert np.isfinite(v).all() and at+256<=nc
+                                  item={"row_id":row,"tensor_byte_offset":byte_off,"row_width":nc,"sample_start":at,"samples":256,"rms":float(np.sqrt(np.mean(v.astype(np.float64)**2))),"max_abs":float(np.max(abs(v))),"values_f32_b64":base64.b64encode(values).decode()}
+                                  rows.append(item);checkpoint("ngram_real_row",item)
+                          r["real_activation"]={"observed_rows":len(rows),"unique_rows":len({x["row_id"] for x in rows}),"sample_values":sum(x["samples"] for x in rows),"trace_confirmed":bool(rows),"gather_markers":attempt.get("ngram_gather_markers",[]),"note":"Real dequantized embedding row outputs, not downstream gradients or complete activation coverage."}
+                          checkpoint("ngram_trace_summary",r["real_activation"])
+                      else:
+                          attempt=generate_suite("thinking_recovery",tasks,context=4096,budget=2048,answer_budget=192)
+                          primary=attempt["tests"]
+                      r["benchmark"]["primary"]=primary
+                      r["benchmark"]["attempted_total"]=len(primary)
+                      r["benchmark"]["correct_total"]=sum(x.get("correct") is True and x.get("final_answer_complete") is True for x in primary)
+                      r["benchmark"]["complete_total"]=sum(x.get("final_answer_complete") is True for x in primary)
+                      r["inference"]["stage"]="complete"
+                      checkpoint("benchmark_summary",{k:v for k,v in r["benchmark"].items() if k not in ("tasks","primary")})
+              except Exception as e:
+                  r["runtime"]["error_type"]=type(e).__name__
+          r["nonce"]=__PROBE_NONCE_VALUE__
+          '''
+                  import ast
+                  seconds=max(1,int(os.environ["K2_MINUTES"])*60-240-int(time.monotonic()-workflow_started))
+                  code=code.replace("__PROBE_NONCE_VALUE__",repr(nonce)).replace("__BENCHMARK_SECONDS__",str(seconds)).replace("__K2_PROFILE__",repr(os.environ["K2_PROFILE"]))
+                  compile(code,"gpu_runtime_probe","exec")
+                  value=execute(code,"json.dumps(r)",seconds+60)
+                  if value is None: return "REMOTE_PROBE_NO_REPLY"
+                  report=json.loads(ast.literal_eval(value))
+                  if report.pop("nonce",None)!=nonce: return "PROBE_NONCE_MISMATCH"
+                  print("JUPYTER_PROBE_REPORT",json.dumps(report,ensure_ascii=False),flush=True)
+                  from pathlib import Path
+                  Path("cpu-report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
+                  if not report.get("cpu_only"): return "CPU_ONLY_NOT_VERIFIED"
+                  if not all(report.get("network",{}).get(h,{}).get("http") for h in ("huggingface.co","github.com","pypi.org")): return "NETWORK_NOT_VERIFIED"
+                  if not report.get("model",{}).get("iq1_total_bytes"): return "MODEL_MANIFEST_UNVERIFIED"
+                  if not report.get("runtime",{}).get("cpu_engine_verified") or not report.get("runtime",{}).get("first_shard_verified"): return "RUNTIME_OR_SHARD_NOT_VERIFIED"
+                  benchmark=report.get("benchmark",{})
+                  if not benchmark.get("attempted_total"):return "CAPABILITY_BENCHMARK_NO_RESULTS"
+                  if os.environ["K2_PROFILE"]=="runtime" and not report.get("native_validation",{}).get("inference_from_archive_verified"):return "NATIVE_ARCHIVE_INFERENCE_NOT_VERIFIED"
+                  if os.environ["K2_PROFILE"]=="activation" and not report.get("real_activation",{}).get("trace_confirmed"):return "REAL_NGRAM_TRACE_NOT_VERIFIED"
+                  return "CAPABILITY_BENCHMARK_RECORDED"
+              except Exception as e:
+                  print("JUPYTER_ERROR_TYPE",type(e).__name__,flush=True)
+                  return "JUPYTER_CONNECTION_OR_EXECUTION_FAILED"
+              finally:
+                  if ws:
+                      try: ws.close()
+                      except Exception: pass
+                  if kid:
+                      try:
+                          rr=http.delete(base+"/api/kernels/"+kid,headers=headers,timeout=15,allow_redirects=False)
+                          print("JUPYTER_KERNEL_DELETE_HTTP",rr.status_code,flush=True)
+                      except Exception:
+                          print("JUPYTER_KERNEL_DELETE_UNCONFIRMED",flush=True)
+                  http.close()
+          ids=set()
+          endpoints=[]
+          op=None
+          cancelled=False
+          result="UNCONFIRMED"
+          try:
+              with api.build_kaggle_client() as client:
+                  op=client.kernels.kernels_api_client.create_kernel_session(req)
+                  for i in range(113):
+                      ids.update(session_ids(op.metadata))
+                      ids.update(session_ids(op.response))
+                      endpoints.extend(urls(op.metadata))
+                      endpoints.extend(urls(op.response))
+                      print("INTERACTIVE_OPERATION",{"poll":i,"done":op.done,"session_id_present":bool(ids),"metadata":safe_fields(op.metadata),"response":safe_fields(op.response)},flush=True)
+                      if op.error:
+                          print("INTERACTIVE_REJECTED",{"code":op.error.code,"detail":safe_error(ValueError(op.error.message))},flush=True)
+                          result="REJECTED"
+                          break
+                      if op.done:
+                          result=execute_probe(endpoints) if op.response else "DONE_WITHOUT_RESPONSE"
+                          break
+                      if not op.name:
+                          result="NO_OPERATION_NAME"
+                          break
+                      time.sleep(8)
+                      op=client.common.operations_client.get_operation(name=op.name)
+                  else:
+                      result="OPERATION_POLL_LIMIT"
+          except Exception as e:
+              print("INTERACTIVE_API_ERROR",safe_error(e),flush=True)
+              result="API_ERROR"
+          finally:
+              for sid in ids:
+                  try:
+                      cancel=ApiCancelKernelSessionRequest()
+                      cancel.kernel_session_id=sid
+                      with api.build_kaggle_client() as client:
+                          response=client.kernels.kernels_api_client.cancel_kernel_session(cancel)
+                      if response.error_message:
+                          print("CANCEL_REJECTED",safe_error(ValueError(response.error_message)),flush=True)
+                      else:
+                          cancelled=True
+                          print("SESSION_CANCEL_ACCEPTED",flush=True)
+                  except Exception as e:
+                      print("CANCEL_ERROR",safe_error(e),flush=True)
+              if op is not None and not cancelled and result not in ("REJECTED",):
+                  print("CLEANUP_UNCONFIRMED_CHECK_PRIVATE_NOTEBOOK",slug,flush=True)
+          print("INTERACTIVE_RESULT",result,"cleanup_accepted",cancelled,flush=True)
+          if result!="CAPABILITY_BENCHMARK_RECORDED" or not cancelled:
+              sys.exit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kaggle2-k021-thinking
+          path: cpu-*.json*
+          if-no-files-found: ignore
+          retention-days: 30
+
