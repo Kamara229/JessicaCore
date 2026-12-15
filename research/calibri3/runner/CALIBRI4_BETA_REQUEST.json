@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "request_id": "C4-BETA-5H-20261215",
+  "budget_minutes": 300,
+  "source_run": 49465561390,
+  "source_artifact": 16858524852,
+  "source_zip_sha256": "52142d7cedcf61afa66610dbbdaccb896622d68cff55c7087eea8ab90e72a248",
+  "bank": "d00fb514198476d58b074f746b060cf549c9ba140719943269945b0a58828e51",
+  "head": "ef71933cee249ce87c733dfa925ef8041a8d067294bd4ef0168184bc8593c081",
+  "rank": 2048,
+  "output_vocab": 53248,
+  "train_only": true,
+  "production_promotion": false,
+  "target_bpp": 0.7,
+  "source_round": 3,
+  "architecture": "L4 L8 L12 GT fusion, shared recurrent HEAD state, 11520 FP16 new parameters",
+  "training_depth": 4,
+  "diagnostic_depths": [
+    1,
+    2,
+    4,
+    8
+  ],
+  "plan": "Single five-hour native cycle: zero migration parity, fusion and recurrence training, joint packed L7-L12 and head, depth sweep on disjoint diagnostics. No N-gram, no external corpus or model, no full-core rerun per thought."
+}
