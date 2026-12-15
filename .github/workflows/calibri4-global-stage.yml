@@ -41,7 +41,7 @@ jobs:
           python -m pip install --retries 1 --timeout 40 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
           pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
           bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
-          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,head_direct_worker,gfl01_worker,primary_language_worker,primary_words_worker,head_width_worker,joint_shadow,head128_joint_worker,wide_night_worker,calibri4_worker}.py "$RUNNER_TEMP/calibri/"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,head_direct_worker,gfl01_worker,primary_language_worker,primary_words_worker,head_width_worker,joint_shadow,calibri4_shadow,head128_joint_worker,wide_night_worker,calibri4_worker}.py "$RUNNER_TEMP/calibri/"
           python research/calibri3/runner/calibri4_compile.py "$RUNNER_TEMP/calibri"
           cc -O2 -I "$RUNNER_TEMP/calibri/portable_f55/src" research/calibri3/runner/wide_night_tok.c "$RUNNER_TEMP/calibri/portable_f55/src/native_tokenizer.c" -lpcre2-8 -lz -o "$RUNNER_TEMP/calibri/night_tok"
       - name: Sequential joint training with native free-generation acceptance
