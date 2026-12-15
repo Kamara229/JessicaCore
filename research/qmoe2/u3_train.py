@@ -1,7 +1,7 @@
 """U3: real INT4 index QAT, sensitivity analysis, sequential all-layer scale
 calibration, bilingual recovery and development-only selection. Fixed payload.
 Only training/dev/legacy replay used before independent final audit."""
-import argparse, gc, json, random, shutil, time
+import argparse, copy, gc, json, random, shutil, time
 from pathlib import Path
 import numpy as np
 import torch
@@ -124,7 +124,7 @@ def export(source,dest,s,mods,stage):
     assert torch.equal(h.dense(),s.weight().detach())
     return m["u3"]
 def state(s,mods,opt,step,active,rng):
-    return {"theta":s.theta.detach().clone(),"delta":s.delta.detach().clone(),"latent":s.latent.detach().clone(),"body":Q.snapshot(mods),"optimizer":opt.state_dict(),"step":step,"active_seconds":active,"rng":rng.getstate()}
+    return {"theta":s.theta.detach().clone(),"delta":s.delta.detach().clone(),"latent":s.latent.detach().clone(),"body":Q.snapshot(mods),"optimizer":copy.deepcopy(opt.state_dict()),"step":step,"active_seconds":active,"rng":rng.getstate()}
 def restore(s,mods,st):
     with torch.no_grad():
         s.theta.copy_(st["theta"]);s.delta.copy_(st["delta"]);s.latent.copy_(st["latent"])
@@ -183,6 +183,7 @@ def optimize_vocab(a,tok,eos,pools,replay,source,selected,stages):
     rng=random.Random(313 if a.mode=="codes" else 317)
     rows=Q.evaluate(model,tok,eos,dev);bestscore,_=quality_score(rows,base)
     best=state(s,{},opt,0,0,rng);bestmetrics=metrics(rows)
+    export(source,a.out/"checkpoint",s,{},a.mode);torch.save(best,a.out/"optimizer.pt")
     active=0.;step=0;next_eval=1500.;trace=[]
     while active<a.seconds:
         t=time.monotonic();step+=1
@@ -208,7 +209,7 @@ def body(a,tok,eos,pools,replay,source,stages):
     small=Q.subset(read(a.corpus/"dev.json"),48)
     base_small=[Q.evaluate(t,tok,eos,small) for t in (t1,t2)]
     before=Q.evaluate(model,tok,eos,dev);initial_score,_=quality_score(before,base)
-    current=Q.evaluate(model,tok,eos,small);accepted={};records=[];total=0.
+    current=Q.evaluate(model,tok,eos,small);accepted={};selected_opts={};records=[];total=0.
     rng=random.Random(319+a.part)
     order=[1,2,29,30]+list(range(3,29))
     ids=order[(a.part-1)*10:a.part*10]
@@ -228,7 +229,7 @@ def body(a,tok,eos,pools,replay,source,stages):
         if passed:
             current=after
             for m in mods.values():m.theta.requires_grad_(False)
-            accepted.update(mods)
+            accepted.update(mods);selected_opts[layerid]=copy.deepcopy(opt.state_dict())
         else:
             for path,old in orig.items():layer.set_submodule(path,old)
         rec={"layer":layerid,"steps":step,"active_seconds":active,"accepted":passed,"score":new_score}
@@ -237,7 +238,7 @@ def body(a,tok,eos,pools,replay,source,stages):
     rollback=bool(C.protected(before,after)) or new_score<initial_score
     if rollback:
         shutil.copytree(source,a.out/"bundle");rec={"rolled_back":True};after=before
-    else:rec=export(source,a.out/"bundle",s,accepted,"body"+str(a.part))
+    else:rec=export(source,a.out/"bundle",s,accepted,"body"+str(a.part));torch.save(selected_opts,a.out/"body_optimizer.pt")
     result={"stage":"body"+str(a.part),"active_seconds":total,"steps":sum(x["steps"] for x in records),"layers":records,"accepted_layers":[] if rollback else sorted({k[0] for k in accepted}),"stage_rollback":rollback,"dev":metrics(after),"changes":rec,"budget_met":total>=a.seconds}
     stages.append(result);write(a.out/"stages.json",stages);log("U3_STAGE_FINAL",result)
 def select(a,tok,eos):
