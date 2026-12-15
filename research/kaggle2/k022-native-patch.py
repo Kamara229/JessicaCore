@@ -23,7 +23,7 @@ struct k22_slot { int matrix,expert; size_t len; uint64_t tick; unsigned char * 
 static struct k22_archive k22_arch[6];
 static struct k22_slot k22_slots[600];
 static pthread_mutex_t k22_mu=PTHREAD_MUTEX_INITIALIZER;
-static uint64_t k22_tick,k22_hits,k22_misses,k22_reads,k22_decodes,k22_bytes;
+static uint64_t k22_tick,k22_hits,k22_misses,k22_reads,k22_decodes,k22_bytes,k22_matrix_reads[6];
 static size_t k22_capacity,k22_used;
 static _Thread_local unsigned char * k22_local;
 static _Thread_local size_t k22_local_cap;
@@ -81,7 +81,7 @@ static const char * k22_expert(int matrix,const char *path,uint64_t off,size_t n
     pthread_mutex_lock(&k22_mu);
     struct k22_archive *a=&k22_arch[matrix];if(!a->fp)k22_open(matrix,path);
     GGML_ASSERT(off+n<=a->size && n<=k22_capacity);
-    k22_reads++;k22_tick++;
+    k22_reads++;k22_tick++;k22_matrix_reads[matrix]++;
     int hit=-1,empty=-1;
     for(int j=0;j<600;j++){
         if(!k22_slots[j].data){if(empty<0)empty=j;continue;}
@@ -108,7 +108,7 @@ static const char * k22_expert(int matrix,const char *path,uint64_t off,size_t n
     /* Copy under lock to thread-owned scratch. Eviction cannot invalidate
        the pointer used by the CPU kernel after releasing the mutex. */
     memcpy(k22_local,k22_slots[hit].data,n);
-    if(k22_reads<=12 || k22_reads%256==0)
+    if(k22_matrix_reads[matrix]<=2 || k22_reads<=12 || k22_reads%256==0)
         fprintf(stderr,"K22_ARCHIVE_KERNEL matrix=%d expert=%d reads=%llu hits=%llu misses=%llu decodes=%llu decoded=%llu cache=%zu\n",matrix,expert,(unsigned long long)k22_reads,(unsigned long long)k22_hits,(unsigned long long)k22_misses,(unsigned long long)k22_decodes,(unsigned long long)k22_bytes,k22_used);
     pthread_mutex_unlock(&k22_mu);
     return (const char *)k22_local;
