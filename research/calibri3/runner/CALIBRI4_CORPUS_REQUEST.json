@@ -17,5 +17,6 @@
     4,
     8
   ],
-  "plan": "Stage1 compare control and trained Beta1/2 using TRAIN-only depth metrics; sample expanded corpus and replay; physical checkpoint. Stage2 joint L7-L12 packed centroids/scales including QKV, native directional early layer scales L2/4/6, final independent diagnostics. No N-gram, no external inference."
+  "plan": "Stage1 compare control and trained Beta1/2 using TRAIN-only depth metrics; sample expanded corpus and replay; physical checkpoint. Stage2 joint L7-L12 packed centroids/scales including QKV, native directional early layer scales L2/4/6, final independent diagnostics. No N-gram, no external inference.",
+  "revision": 2
 }

@@ -8,7 +8,7 @@ permissions:
   actions: read
 concurrency:
   group: calibri-primary-language-single-lineage
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   stage1:
     uses: ./.github/workflows/calibri4-corpus-stage.yml

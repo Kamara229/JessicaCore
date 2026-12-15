@@ -16,10 +16,10 @@ def texts():
   yield "prose",f"Составь короткий рассказ о событии: {n}, {p}, {o}, время — {tm.lower()}.",f"{tm} {n} находится {p}. Рядом есть {o}. {n} внимательно рассматривает {a}."
  for n,p,(o,a),n2 in itertools.product(names,places,objects,names[:4]):
   if n==n2:continue
-  yield "dialogue",f"{n} говорит: «Я {p}, у меня есть {o}». {n2} спрашивает: «Где ты и что у тебя?» Ответь от имени первого собеседника.",f"Я {p}, у меня есть {o}. Если тебе нужно, я могу показать {a}."
+  yield "dialogue",f"{n} говорит: «Я {p}, у меня есть {o}». {n2} спрашивает: «Кто ты, где ты и что у тебя?» Ответь от имени первого собеседника, обратись ко второму по имени.",f"Меня зовут {n}. Я {p}, у меня есть {o}. {n2}, могу показать тебе {a}."
  for n,p,(o,a),v in itertools.product(names,places,objects,("видит","держит","берёт","рассматривает")):
   yield "grammar",f"Составь два грамматически правильных предложения из слов: {n}, {v}, {o}, {p}.",f"{n} {v} {a}. Это происходит {p}."
- for x,y,z in itertools.product(range(2,61),range(1,21),range(1,11)):
+ for x,y,z in itertools.product(range(2,121),range(1,31),range(1,17)):
   if z>x+y:continue
   yield "logic",f"У человека было {x} предметов. Ему дали ещё {y}, а затем он отдал {z}. Сколько осталось? Объясни коротко.",f"Сначала стало {x+y} предметов. После вычитания {z} остаётся {x+y-z}. Ответ: {x+y-z}."
 def batch_tok(items):
@@ -174,6 +174,15 @@ def main():
     candidates.append(x);print("C4_START_COMPARE",json.dumps(x),flush=True)
   best=max(candidates,key=lambda x:x["score"]);src=C/best["name"];rec=read(src/"SELECTION.json");rec.update(depth=best["depth"],quick=best["quick"],round=0)
   report["depth_comparison"]={"initial_train":candidates,"chosen":best}
+  # Archive metrics are at depth4. Reproduce chosen weights at actual depth
+  # before using them as baseline or transferring their generation files.
+  if best["depth"]!=4 and best["name"]!="control":
+   check=Q/"chosen_depth_baseline";save_pair(check,src/"BANK.c3pk",(src/"HEAD").read_bytes())
+   fresh=eval_full(check,best["depth"],control)
+   if fresh is None:
+    rec["depth"]=4;rec["quick"]=quick(src/"BANK.c3pk",src/"HEAD",4,probe,oldprobe)
+   else:
+    rec=fresh;rec.update(depth=best["depth"],quick=best["quick"],round=0);src=check
  else:
   src=C/"resume";rec=read(src/"SELECTION.json");report["previous"]=read(C/"PREVIOUS.json")
  anchor=rec.copy();depth=int(rec.get("depth",4));os.environ["C4_BETA_DEPTH"]=str(depth)
@@ -205,7 +214,7 @@ def main():
     opt.zero_grad();loss.backward();norm=float(T.nn.utils.clip_grad_norm_([d,z,gu,be],2.));assert math.isfinite(norm) and norm>0;opt.step()
     with T.no_grad():
      d.copy_(d0+(d-d0).clamp(-.008,.008));z.copy_(z0+(z-z0).clamp(-.03,.03));gu.copy_(g0+(gu-g0).clamp(-.006,.006));be.copy_((be0+(be-be0).clamp(-.08,.08)).clamp(-.5,.5))
-    count_training(report,[rows[j] for j in ci.tolist()],"corpus");count_training(report,[replay[j] for j in ri.tolist()],"replay");history.append(float(loss.detach()))
+    count_training(report,[rows[j] for j in ci.tolist()],"corpus");count_training(report,[replay[j] for j in ri.tolist()],"replay");report["training"]["margin_replay_exposures"]=report["training"].get("margin_replay_exposures",0)+(len(pi) if len(pos) else 0);history.append(float(loss.detach()))
    if not history:break
    dst=Q/f"head_{rnd:03d}";save_pair(dst,bank,pack(d,z,gu,be));q=quick(dst/"BANK.c3pk",dst/"HEAD",depth,probe,oldprobe)
    ev=dict(round=rnd,phase="corpus_head",steps=len(history),loss_start=history[0],loss_end=history[-1],quick=q,bank_sha=digest(dst/"BANK.c3pk"),head_sha=digest(dst/"HEAD"),accepted=False)
@@ -262,9 +271,9 @@ def main():
      if fullgood(full,anchor):
       cp(dst,selected,full);report["selected"]=full
    update_report(report)
-  # Depth sweep on learned selected weights; if migration is still selected,
-  # additionally test best trained candidate with physical nonzero beta.
+  # Depth sweep on selected weights. Trained Beta1/2 were compared on the TRAIN-only initial sweep; if a zero-Beta control wins, final sweep is a control diagnostic.
   plan=wn.NATURAL_HOLD+b.FRESH;report["depth_diagnostics"]={}
+  report["selected_beta_nonzero"]=int((load(selected/"HEAD")[-1]!=0).sum())
   for k in (depth,1,2,4,8):
    if str(k) in report["depth_diagnostics"] or left()<320:continue
    v=generation_depth(selected/"BANK.c3pk",selected/"HEAD",plan,k,selected/f"holdout_depth_{k}.json");report["depth_diagnostics"][str(k)]=v
