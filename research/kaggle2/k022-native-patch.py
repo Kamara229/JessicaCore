@@ -155,26 +155,48 @@ assert part.count(needle)==1
 part=part.replace(needle,needle+r'''
         const char * trace_path=std::getenv("K21_TRACE");
         if (trace_path && src0->type==GGML_TYPE_IQ4_NL &&
-            (std::strstr(src0->name,"per_layer_token_embd") || ggml_nbytes(src0)==28800138240ULL) && nc>=256) {
+            (std::strstr(src0->name,"per_layer_token_embd") || ggml_nbytes(src0)==28800138240ULL) && nc>=32) {
             static std::mutex trace_mutex;
             static unsigned trace_rows=0;
             std::lock_guard<std::mutex> guard(trace_mutex);
-            if(trace_rows<64){
+            if(trace_rows<256){
                 const float * values=(const float *)((char *)dst->data+i10*nb1+i11*nb2+i12*nb3);
                 uint64_t meta[3]={(uint64_t)i01,(uint64_t)(i01*nb01+i11*nb02+i12*nb03),(uint64_t)nc};
                 FILE * f=std::fopen(trace_path,"ab");
                 GGML_ASSERT(f);
                 GGML_ASSERT(std::fwrite(meta,sizeof(meta),1,f)==1);
                 // Deterministic aligned segment within the observed row.
-                uint64_t at=((uint64_t)(trace_rows*997)%((uint64_t)nc/256))*256;
+                uint64_t take=nc<256?(uint64_t)nc:256;
+                uint64_t at=((uint64_t)(trace_rows*997)%((uint64_t)nc/take))*take;
                 GGML_ASSERT(std::fwrite(&at,sizeof(at),1,f)==1);
-                GGML_ASSERT(std::fwrite(values+at,sizeof(float),256,f)==256);
+                float buf[256]={0};std::memcpy(buf,values+at,take*sizeof(float));
+                GGML_ASSERT(std::fwrite(buf,sizeof(float),256,f)==256);
                 std::fclose(f);trace_rows++;
-                if(trace_rows<=4 || trace_rows==64)std::fprintf(stderr,"K21_NGRAM_GATHER row=%lld nc=%lld count=%u\n",(long long)i01,(long long)nc,trace_rows);
+                if(trace_rows<=4 || trace_rows==256)std::fprintf(stderr,"K21_NGRAM_GATHER row=%lld nc=%lld count=%u\n",(long long)i01,(long long)nc,trace_rows);
             }
         }
 ''')
 s=s[:a]+part+s[b:]
 s='#include <mutex>\n#include <cstdlib>\n#include <cstdio>\n#include <cstring>\n#include <cstdint>\n'+s
 ops.write_text(s)
+model=root/"src/models/qwen4exp.cpp"
+s=model.read_text()
+needle="    ggml_backend_tensor_set(rows, idx.data(), 0, idx.size()*ggml_element_size(rows));"
+assert s.count(needle)==1
+s=s.replace(needle,r'''
+    // Observe actual runtime row requests, including when a special lazy
+    // backend bypasses the generic CPU get_rows implementation.
+    if (const char * path=std::getenv("K22_PLE_IDS")) {
+        static unsigned recorded=0;
+        if(recorded<4096){
+            FILE * f=std::fopen(path,"ab");GGML_ASSERT(f);
+            const size_t take=std::min(idx.size(),size_t(4096-recorded));
+            GGML_ASSERT(std::fwrite(idx.data(),sizeof(int32_t),take,f)==take);
+            std::fclose(f);recorded+=take;
+            if(recorded<=128 || recorded==4096)
+                std::fprintf(stderr,"K22_PLE_IDS rows=%u head_dim=%u\n",recorded,(unsigned)hparams.ple_head_dim);
+        }
+    }
+'''+needle)
+model.write_text("#include <cstdlib>\n#include <cstdio>\n"+s)
 print("K22_NATIVE_PATCH_APPLIED",flush=True)
