@@ -1,0 +1,463 @@
+name: QMoE3 U3X five-hour extension after U3
+on:
+  push:
+    branches: [research/qmoe2-layerwise-restart-20261212]
+    paths: ['research/qmoe2/u3x_*.py','.github/workflows/qmoe3-u3x-extension.yml']
+permissions:
+  contents: read
+  actions: read
+env:
+  OMP_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+  HF_HUB_OFFLINE: '1'
+  TRANSFORMERS_OFFLINE: '1'
+jobs:
+  parent-gate:
+    name: Wait for original U3 run and final artifact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - name: Wait for exact parent run without modifying it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          while true; do
+            state=$(gh run view 49565997485 --repo "${GITHUB_REPOSITORY}" --json status,conclusion)
+            echo "U3_PARENT_STATUS $state"
+            status=$(jq -r '.status' <<< "$state")
+            if [ "$status" = completed ]; then
+              test "$(jq -r '.conclusion' <<< "$state")" = success
+              break
+            fi
+            sleep 90
+          done
+          gh run download 49565997485 --repo "${GITHUB_REPOSITORY}" --name qmoe3-u3-final --dir u3-parent
+          test -f u3-parent/bundle/manifest.json
+          test -f u3-parent/U3_FINAL.json
+          echo U3X_PARENT_READY
+  sensitivity:
+    needs: parent-gate
+    name: 30-minute vocabulary sensitivity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore immutable baselines, U2 and frozen corpus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49565997485 --name qmoe3-u3-final --dir u3-parent
+          test -f u3-parent/bundle/manifest.json
+          test -f u3-parent/U3_FINAL.json
+          test -f u3-parent/native.json
+          test -f u3-parent/fresh.json
+          gh run download 49460148076 --name qmoe3-u2r-final --dir u2-source
+          gh run download 49329306913 --name qmoe3-u1-int4 --dir initial
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f u2-source/bundle/manifest.json
+          test -f u2-source/native.json
+          test -f u2-source/fresh.json
+          test -f initial/bundle/manifest.json
+          test -f q1-source/q1-candidate/manifest.json
+          test -f trained/q1-corpus/train.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/u3x_train.py research/qmoe2/u3x_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - name: Execute sensitivity research stage
+        run: python -u research/qmoe2/u3x_train.py --q1 q1-source/q1-candidate --q1-report q1-source/q1-report --u1 initial/bundle --u2 u2-source/bundle --parent u3-parent/bundle --source-report n1-source/n1-report --corpus trained/q1-corpus --out u3x --mode sensitivity --seconds 1800
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe3-u3x-sensitivity
+          path: u3x/
+          if-no-files-found: warn
+          retention-days: 90
+  codes:
+    name: 90-minute sparse bounded INT4 index QAT
+    needs: sensitivity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore immutable baselines, U2 and frozen corpus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49565997485 --name qmoe3-u3-final --dir u3-parent
+          test -f u3-parent/bundle/manifest.json
+          test -f u3-parent/U3_FINAL.json
+          test -f u3-parent/native.json
+          test -f u3-parent/fresh.json
+          gh run download 49460148076 --name qmoe3-u2r-final --dir u2-source
+          gh run download 49329306913 --name qmoe3-u1-int4 --dir initial
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f u2-source/bundle/manifest.json
+          test -f u2-source/native.json
+          test -f u2-source/fresh.json
+          test -f initial/bundle/manifest.json
+          test -f q1-source/q1-candidate/manifest.json
+          test -f trained/q1-corpus/train.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/u3x_train.py research/qmoe2/u3x_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u3x-sensitivity
+          path: previous
+      - name: Verify genuine INT4 index STE and packing
+        run: |
+          PYTHONPATH=research/qmoe2 python - <<'PY'
+          import numpy as np, torch
+          import u3x_train as T, u1_native_runtime as R, u1_vocab_quant as U
+          q=np.arange(128,dtype=np.uint8).reshape(4,32)%16
+          lv=np.linspace(-1,1,16).astype(np.float16)
+          z={"packed":U.pack(q,4,32),"scale":np.full((4,1),.01,dtype=np.float16),"levels":lv}
+          h=R.VocabHandle(z,{"shape":[4,32],"group":32,"bits":4})
+          s=T.Adaptive(h,[1,2])
+          assert torch.equal(s.weight(),h.dense())
+          s.weight().sum().backward()
+          assert s.latent.grad is not None and s.latent.grad.abs().sum()>0
+          before=s.codes().clone()
+          with torch.no_grad():s.latent.add_(.18)
+          s.constrain()
+          after=s.codes()
+          assert (after[1:3]!=before[1:3]).any()
+          assert torch.equal(after[[0,3]],before[[0,3]])
+          print("U3X_INDEX_STE_SMOKE_OK",flush=True)
+          PY
+      - name: Execute codes research stage
+        run: python -u research/qmoe2/u3x_train.py --q1 q1-source/q1-candidate --q1-report q1-source/q1-report --u1 initial/bundle --u2 u2-source/bundle --parent u3-parent/bundle --source-report n1-source/n1-report --corpus trained/q1-corpus --out u3x --mode codes --seconds 5400 --previous previous --sensitivity previous
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe3-u3x-codes
+          path: u3x/
+          if-no-files-found: warn
+          retention-days: 90
+  body1:
+    name: Sequential body calibration 1/3
+    needs: codes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore immutable baselines, U2 and frozen corpus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49565997485 --name qmoe3-u3-final --dir u3-parent
+          test -f u3-parent/bundle/manifest.json
+          test -f u3-parent/U3_FINAL.json
+          test -f u3-parent/native.json
+          test -f u3-parent/fresh.json
+          gh run download 49460148076 --name qmoe3-u2r-final --dir u2-source
+          gh run download 49329306913 --name qmoe3-u1-int4 --dir initial
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f u2-source/bundle/manifest.json
+          test -f u2-source/native.json
+          test -f u2-source/fresh.json
+          test -f initial/bundle/manifest.json
+          test -f q1-source/q1-candidate/manifest.json
+          test -f trained/q1-corpus/train.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/u3x_train.py research/qmoe2/u3x_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u3x-codes
+          path: previous
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u3x-sensitivity
+          path: sensitivity
+      - name: Execute body research stage
+        run: python -u research/qmoe2/u3x_train.py --q1 q1-source/q1-candidate --q1-report q1-source/q1-report --u1 initial/bundle --u2 u2-source/bundle --parent u3-parent/bundle --source-report n1-source/n1-report --corpus trained/q1-corpus --out u3x --mode body --seconds 1800 --previous previous --sensitivity sensitivity --part 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe3-u3x-body1
+          path: u3x/
+          if-no-files-found: warn
+          retention-days: 90
+  body2:
+    name: Sequential body calibration 2/3
+    needs: body1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore immutable baselines, U2 and frozen corpus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49565997485 --name qmoe3-u3-final --dir u3-parent
+          test -f u3-parent/bundle/manifest.json
+          test -f u3-parent/U3_FINAL.json
+          test -f u3-parent/native.json
+          test -f u3-parent/fresh.json
+          gh run download 49460148076 --name qmoe3-u2r-final --dir u2-source
+          gh run download 49329306913 --name qmoe3-u1-int4 --dir initial
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f u2-source/bundle/manifest.json
+          test -f u2-source/native.json
+          test -f u2-source/fresh.json
+          test -f initial/bundle/manifest.json
+          test -f q1-source/q1-candidate/manifest.json
+          test -f trained/q1-corpus/train.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/u3x_train.py research/qmoe2/u3x_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u3x-body1
+          path: previous
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u3x-sensitivity
+          path: sensitivity
+      - name: Execute body research stage
+        run: python -u research/qmoe2/u3x_train.py --q1 q1-source/q1-candidate --q1-report q1-source/q1-report --u1 initial/bundle --u2 u2-source/bundle --parent u3-parent/bundle --source-report n1-source/n1-report --corpus trained/q1-corpus --out u3x --mode body --seconds 1800 --previous previous --sensitivity sensitivity --part 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe3-u3x-body2
+          path: u3x/
+          if-no-files-found: warn
+          retention-days: 90
+  body3:
+    name: Sequential body calibration 3/3
+    needs: body2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore immutable baselines, U2 and frozen corpus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49565997485 --name qmoe3-u3-final --dir u3-parent
+          test -f u3-parent/bundle/manifest.json
+          test -f u3-parent/U3_FINAL.json
+          test -f u3-parent/native.json
+          test -f u3-parent/fresh.json
+          gh run download 49460148076 --name qmoe3-u2r-final --dir u2-source
+          gh run download 49329306913 --name qmoe3-u1-int4 --dir initial
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f u2-source/bundle/manifest.json
+          test -f u2-source/native.json
+          test -f u2-source/fresh.json
+          test -f initial/bundle/manifest.json
+          test -f q1-source/q1-candidate/manifest.json
+          test -f trained/q1-corpus/train.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/u3x_train.py research/qmoe2/u3x_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u3x-body2
+          path: previous
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u3x-sensitivity
+          path: sensitivity
+      - name: Execute body research stage
+        run: python -u research/qmoe2/u3x_train.py --q1 q1-source/q1-candidate --q1-report q1-source/q1-report --u1 initial/bundle --u2 u2-source/bundle --parent u3-parent/bundle --source-report n1-source/n1-report --corpus trained/q1-corpus --out u3x --mode body --seconds 1800 --previous previous --sensitivity sensitivity --part 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe3-u3x-body3
+          path: u3x/
+          if-no-files-found: warn
+          retention-days: 90
+  recovery:
+    name: 90-minute targeted bilingual recovery
+    needs: body3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore immutable baselines, U2 and frozen corpus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49565997485 --name qmoe3-u3-final --dir u3-parent
+          test -f u3-parent/bundle/manifest.json
+          test -f u3-parent/U3_FINAL.json
+          test -f u3-parent/native.json
+          test -f u3-parent/fresh.json
+          gh run download 49460148076 --name qmoe3-u2r-final --dir u2-source
+          gh run download 49329306913 --name qmoe3-u1-int4 --dir initial
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f u2-source/bundle/manifest.json
+          test -f u2-source/native.json
+          test -f u2-source/fresh.json
+          test -f initial/bundle/manifest.json
+          test -f q1-source/q1-candidate/manifest.json
+          test -f trained/q1-corpus/train.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/u3x_train.py research/qmoe2/u3x_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u3x-body3
+          path: previous
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u3x-sensitivity
+          path: sensitivity
+      - name: Execute recovery research stage
+        run: python -u research/qmoe2/u3x_train.py --q1 q1-source/q1-candidate --q1-report q1-source/q1-report --u1 initial/bundle --u2 u2-source/bundle --parent u3-parent/bundle --source-report n1-source/n1-report --corpus trained/q1-corpus --out u3x --mode recovery --seconds 5400 --previous previous --sensitivity sensitivity
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe3-u3x-recovery
+          path: u3x/
+          if-no-files-found: warn
+          retention-days: 90
+  select:
+    name: Development-only model selection
+    needs: recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore immutable baselines, U2 and frozen corpus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49565997485 --name qmoe3-u3-final --dir u3-parent
+          test -f u3-parent/bundle/manifest.json
+          test -f u3-parent/U3_FINAL.json
+          test -f u3-parent/native.json
+          test -f u3-parent/fresh.json
+          gh run download 49460148076 --name qmoe3-u2r-final --dir u2-source
+          gh run download 49329306913 --name qmoe3-u1-int4 --dir initial
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f u2-source/bundle/manifest.json
+          test -f u2-source/native.json
+          test -f u2-source/fresh.json
+          test -f initial/bundle/manifest.json
+          test -f q1-source/q1-candidate/manifest.json
+          test -f trained/q1-corpus/train.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/u3x_train.py research/qmoe2/u3x_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u3x-recovery
+          path: previous
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u3x-codes
+          path: code-candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u3x-body3
+          path: body-candidate
+      - name: Execute select research stage
+        run: python -u research/qmoe2/u3x_train.py --q1 q1-source/q1-candidate --q1-report q1-source/q1-report --u1 initial/bundle --u2 u2-source/bundle --parent u3-parent/bundle --source-report n1-source/n1-report --corpus trained/q1-corpus --out u3x --mode select --seconds 1800 --previous previous --code-candidate code-candidate --body-candidate body-candidate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe3-u3x-select
+          path: u3x/
+          if-no-files-found: warn
+          retention-days: 90
+  final-audit:
+    name: Independent 1567-query native and quality audit
+    needs: select
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore immutable baselines, U2 and frozen corpus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49565997485 --name qmoe3-u3-final --dir u3-parent
+          test -f u3-parent/bundle/manifest.json
+          test -f u3-parent/U3_FINAL.json
+          test -f u3-parent/native.json
+          test -f u3-parent/fresh.json
+          gh run download 49460148076 --name qmoe3-u2r-final --dir u2-source
+          gh run download 49329306913 --name qmoe3-u1-int4 --dir initial
+          gh run download 49152781139 --name qmoe2-q1-native-resume --dir q1-source
+          gh run download 49126411588 --name qmoe2-q1-trained-candidate --dir trained
+          gh run download 49122291325 --name qmoe2-n1-native --dir n1-source
+          test -f u2-source/bundle/manifest.json
+          test -f u2-source/native.json
+          test -f u2-source/fresh.json
+          test -f initial/bundle/manifest.json
+          test -f q1-source/q1-candidate/manifest.json
+          test -f trained/q1-corpus/train.json
+      - name: Install pinned dependencies
+        run: |
+          python -m py_compile research/qmoe2/u3x_train.py research/qmoe2/u3x_final.py
+          python -m pip install --retries 2 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --retries 2 --timeout 45 numpy==2.3.5 transformers==4.48.3 huggingface-hub==0.29.3 safetensors==0.5.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: qmoe3-u3x-select
+          path: u3x-final
+      - name: Audit full native parity, held-out accuracy and isolated memory
+        run: python -u research/qmoe2/u3x_final.py --q1 q1-source/q1-candidate --q1-report q1-source/q1-report --initial initial/bundle --initial-report initial --u2 u2-source/bundle --parent u3-parent/bundle --u2-report u2-source --parent-report u3-parent --source-report n1-source/n1-report --corpus trained/q1-corpus --out u3x-final
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qmoe3-u3x-final
+          path: u3x-final/
+          if-no-files-found: warn
+          retention-days: 90
