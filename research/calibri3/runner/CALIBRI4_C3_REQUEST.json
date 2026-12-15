@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "request_id": "C4-C3-4H-20261215",
+  "budget_minutes": 240,
+  "source_run": 49465561390,
+  "source_artifact": 16858524852,
+  "source_zip_sha256": "52142d7cedcf61afa66610dbbdaccb896622d68cff55c7087eea8ab90e72a248",
+  "bank": "d00fb514198476d58b074f746b060cf549c9ba140719943269945b0a58828e51",
+  "head": "ef71933cee249ce87c733dfa925ef8041a8d067294bd4ef0168184bc8593c081",
+  "rank": 2048,
+  "output_vocab": 53248,
+  "train_only": true,
+  "production_promotion": false,
+  "target_bpp": 0.7,
+  "source_round": 3,
+  "plan": "Single job: exact restore, bounded HEAD recovery with replay, then joint packed L8-L12 and global HEAD; independent diagnostics only after selection. Candidate3 is the baseline; never revert to C3 or initial migration."
+}

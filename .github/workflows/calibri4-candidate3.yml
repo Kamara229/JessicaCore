@@ -1,0 +1,16 @@
+name: Calibri4 candidate3 four-hour recovery and joint training
+on:
+  push:
+    branches: [research/calibri4-global-language-20261215]
+    paths: ['research/calibri3/runner/CALIBRI4_C3_REQUEST.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri-primary-language-single-lineage
+  cancel-in-progress: false
+jobs:
+  cycle:
+    uses: ./.github/workflows/calibri4-candidate3-stage.yml
+    with:
+      stage: 1
