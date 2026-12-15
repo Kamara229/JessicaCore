@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "request_id": "head-night-480-20261210",
+  "budget_minutes": 480,
+  "source_run": 48642535741,
+  "source_checkpoint_fallback": 16456420654,
+  "train_only": true,
+  "production_promotion": false,
+  "objective": "Eight-hour wall-clock night including queued interval while existing direct HEAD run completes. Recover latest verified full checkpoint and all durable work, two bounded jobs with absolute deadline. Native language-first selection, versioned atomic epoch masters, existing full historical and immediate-parent guards, exact FP16 HEAD weights, constrained full-sequence training and adaptive repair, no DEV/EXAM."
+}

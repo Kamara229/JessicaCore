@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "phase": "sfl01",
+  "request_id": "SFL01-four-hour-pilot-20261209",
+  "seed_sha": "fb5286431b017715997e640268d461cb4810757a5bea4cdd5eb1080458c4c759",
+  "replay_artifact_id": 16256397073,
+  "replay_sha256": "563ff7b619bb486972d2c0d577f8a5c4e6c2881722b43b99815808daad2e1857",
+  "allow_public_research_artifacts": true,
+  "allow_promotion": false,
+  "job_budget_minutes": 238,
+  "scope": "Existing public research TRAIN fixtures and compact weight patches only. F55 and E3 unchanged; no DEV/EXAM, production, Jessica, Calibri2.",
+  "plan": "Full school gradient, exact reviewed SFL paths, semantic surrogate, 24+24 protected anchors with 3 rivals, two bounded physical proposals; fresh legacy then school native guards; generation only after dual pass. Stop when tasks complete or budget reached. No repetition of complete legacy replay."
+}

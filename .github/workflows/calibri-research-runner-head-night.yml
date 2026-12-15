@@ -1,0 +1,2092 @@
+name: Calibri eight-hour direct generation night
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths: ['research/calibri3/runner/HEAD_NIGHT_REQUEST.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri3-research-runner-exclusive
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OMP_DYNAMIC: 'FALSE'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  stage1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 235
+    env:
+      NIGHT_STAGE: '1'
+    steps:
+      - name: Establish job start before setup
+        run: echo "NIGHT_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore verified prior checkpoint and global deadline
+        id: restore
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m py_compile research/calibri3/runner/{head_night_restore,head_night_worker,head_direct_worker}.py
+          python research/calibri3/runner/head_night_restore.py
+      - name: Pinned CPU dependencies
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 12
+        run: |
+          python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+      - name: Verify native backend and exact physical inputs
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,head_direct_worker,head_night_worker}.py "$RUNNER_TEMP/calibri/"
+          python "$RUNNER_TEMP/calibri/head_night_worker.py" --selftest
+      - name: Night stage 1 adaptive window 1
+        id: w1
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.1
+        if: always() && steps.restore.outcome == 'success' && steps.w1.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-1
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 2
+        id: w2
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.2
+        if: always() && steps.restore.outcome == 'success' && steps.w2.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-2
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 3
+        id: w3
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.3
+        if: always() && steps.restore.outcome == 'success' && steps.w3.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-3
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 4
+        id: w4
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.4
+        if: always() && steps.restore.outcome == 'success' && steps.w4.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-4
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 5
+        id: w5
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.5
+        if: always() && steps.restore.outcome == 'success' && steps.w5.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-5
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 6
+        id: w6
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.6
+        if: always() && steps.restore.outcome == 'success' && steps.w6.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-6
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 7
+        id: w7
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.7
+        if: always() && steps.restore.outcome == 'success' && steps.w7.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-7
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 8
+        id: w8
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.8
+        if: always() && steps.restore.outcome == 'success' && steps.w8.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-8
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 9
+        id: w9
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.9
+        if: always() && steps.restore.outcome == 'success' && steps.w9.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-9
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 10
+        id: w10
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.10
+        if: always() && steps.restore.outcome == 'success' && steps.w10.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-10
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 11
+        id: w11
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.11
+        if: always() && steps.restore.outcome == 'success' && steps.w11.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-11
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 12
+        id: w12
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.12
+        if: always() && steps.restore.outcome == 'success' && steps.w12.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-12
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 13
+        id: w13
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.13
+        if: always() && steps.restore.outcome == 'success' && steps.w13.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-13
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 14
+        id: w14
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.14
+        if: always() && steps.restore.outcome == 'success' && steps.w14.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-14
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 15
+        id: w15
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.15
+        if: always() && steps.restore.outcome == 'success' && steps.w15.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-15
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 16
+        id: w16
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.16
+        if: always() && steps.restore.outcome == 'success' && steps.w16.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-16
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 17
+        id: w17
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.17
+        if: always() && steps.restore.outcome == 'success' && steps.w17.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-17
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 18
+        id: w18
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.18
+        if: always() && steps.restore.outcome == 'success' && steps.w18.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-18
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 19
+        id: w19
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.19
+        if: always() && steps.restore.outcome == 'success' && steps.w19.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-19
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 20
+        id: w20
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.20
+        if: always() && steps.restore.outcome == 'success' && steps.w20.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-20
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 21
+        id: w21
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.21
+        if: always() && steps.restore.outcome == 'success' && steps.w21.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-21
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 22
+        id: w22
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.22
+        if: always() && steps.restore.outcome == 'success' && steps.w22.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-22
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 23
+        id: w23
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.23
+        if: always() && steps.restore.outcome == 'success' && steps.w23.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-23
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 24
+        id: w24
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.24
+        if: always() && steps.restore.outcome == 'success' && steps.w24.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-24
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 25
+        id: w25
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.25
+        if: always() && steps.restore.outcome == 'success' && steps.w25.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-25
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 26
+        id: w26
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.26
+        if: always() && steps.restore.outcome == 'success' && steps.w26.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-26
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 27
+        id: w27
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.27
+        if: always() && steps.restore.outcome == 'success' && steps.w27.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-27
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 28
+        id: w28
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.28
+        if: always() && steps.restore.outcome == 'success' && steps.w28.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-28
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 29
+        id: w29
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.29
+        if: always() && steps.restore.outcome == 'success' && steps.w29.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-29
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 30
+        id: w30
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.30
+        if: always() && steps.restore.outcome == 'success' && steps.w30.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-30
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 31
+        id: w31
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.31
+        if: always() && steps.restore.outcome == 'success' && steps.w31.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-31
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 32
+        id: w32
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.32
+        if: always() && steps.restore.outcome == 'success' && steps.w32.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-32
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 33
+        id: w33
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.33
+        if: always() && steps.restore.outcome == 'success' && steps.w33.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-33
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 34
+        id: w34
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.34
+        if: always() && steps.restore.outcome == 'success' && steps.w34.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-34
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 35
+        id: w35
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.35
+        if: always() && steps.restore.outcome == 'success' && steps.w35.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-35
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 36
+        id: w36
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.36
+        if: always() && steps.restore.outcome == 'success' && steps.w36.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-36
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 37
+        id: w37
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.37
+        if: always() && steps.restore.outcome == 'success' && steps.w37.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-37
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 1 adaptive window 38
+        id: w38
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 1.38
+        if: always() && steps.restore.outcome == 'success' && steps.w38.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-38
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Stage 1 terminal decision
+        if: always() && steps.restore.outcome == 'success'
+        timeout-minutes: 4
+        run: |
+          if [[ -f "$RUNNER_TEMP/calibri/head_night_worker.py" ]]; then python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --final; fi
+      - name: Save terminal checkpoint 1
+        if: always() && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-1-99
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+  stage2:
+    needs: stage1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 235
+    env:
+      NIGHT_STAGE: '2'
+    steps:
+      - name: Establish job start before setup
+        run: echo "NIGHT_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore verified prior checkpoint and global deadline
+        id: restore
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m py_compile research/calibri3/runner/{head_night_restore,head_night_worker,head_direct_worker}.py
+          python research/calibri3/runner/head_night_restore.py
+      - name: Pinned CPU dependencies
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 12
+        run: |
+          python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+      - name: Verify native backend and exact physical inputs
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,head_direct_worker,head_night_worker}.py "$RUNNER_TEMP/calibri/"
+          python "$RUNNER_TEMP/calibri/head_night_worker.py" --selftest
+      - name: Night stage 2 adaptive window 1
+        id: w1
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.1
+        if: always() && steps.restore.outcome == 'success' && steps.w1.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-1
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 2
+        id: w2
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.2
+        if: always() && steps.restore.outcome == 'success' && steps.w2.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-2
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 3
+        id: w3
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.3
+        if: always() && steps.restore.outcome == 'success' && steps.w3.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-3
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 4
+        id: w4
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.4
+        if: always() && steps.restore.outcome == 'success' && steps.w4.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-4
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 5
+        id: w5
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.5
+        if: always() && steps.restore.outcome == 'success' && steps.w5.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-5
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 6
+        id: w6
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.6
+        if: always() && steps.restore.outcome == 'success' && steps.w6.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-6
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 7
+        id: w7
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.7
+        if: always() && steps.restore.outcome == 'success' && steps.w7.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-7
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 8
+        id: w8
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.8
+        if: always() && steps.restore.outcome == 'success' && steps.w8.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-8
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 9
+        id: w9
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.9
+        if: always() && steps.restore.outcome == 'success' && steps.w9.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-9
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 10
+        id: w10
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.10
+        if: always() && steps.restore.outcome == 'success' && steps.w10.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-10
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 11
+        id: w11
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.11
+        if: always() && steps.restore.outcome == 'success' && steps.w11.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-11
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 12
+        id: w12
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.12
+        if: always() && steps.restore.outcome == 'success' && steps.w12.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-12
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 13
+        id: w13
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.13
+        if: always() && steps.restore.outcome == 'success' && steps.w13.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-13
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 14
+        id: w14
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.14
+        if: always() && steps.restore.outcome == 'success' && steps.w14.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-14
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 15
+        id: w15
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.15
+        if: always() && steps.restore.outcome == 'success' && steps.w15.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-15
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 16
+        id: w16
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.16
+        if: always() && steps.restore.outcome == 'success' && steps.w16.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-16
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 17
+        id: w17
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.17
+        if: always() && steps.restore.outcome == 'success' && steps.w17.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-17
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 18
+        id: w18
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.18
+        if: always() && steps.restore.outcome == 'success' && steps.w18.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-18
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 19
+        id: w19
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.19
+        if: always() && steps.restore.outcome == 'success' && steps.w19.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-19
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 20
+        id: w20
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.20
+        if: always() && steps.restore.outcome == 'success' && steps.w20.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-20
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 21
+        id: w21
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.21
+        if: always() && steps.restore.outcome == 'success' && steps.w21.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-21
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 22
+        id: w22
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.22
+        if: always() && steps.restore.outcome == 'success' && steps.w22.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-22
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 23
+        id: w23
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.23
+        if: always() && steps.restore.outcome == 'success' && steps.w23.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-23
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 24
+        id: w24
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.24
+        if: always() && steps.restore.outcome == 'success' && steps.w24.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-24
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 25
+        id: w25
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.25
+        if: always() && steps.restore.outcome == 'success' && steps.w25.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-25
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 26
+        id: w26
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.26
+        if: always() && steps.restore.outcome == 'success' && steps.w26.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-26
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 27
+        id: w27
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.27
+        if: always() && steps.restore.outcome == 'success' && steps.w27.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-27
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 28
+        id: w28
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.28
+        if: always() && steps.restore.outcome == 'success' && steps.w28.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-28
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 29
+        id: w29
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.29
+        if: always() && steps.restore.outcome == 'success' && steps.w29.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-29
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 30
+        id: w30
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.30
+        if: always() && steps.restore.outcome == 'success' && steps.w30.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-30
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 31
+        id: w31
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.31
+        if: always() && steps.restore.outcome == 'success' && steps.w31.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-31
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 32
+        id: w32
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.32
+        if: always() && steps.restore.outcome == 'success' && steps.w32.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-32
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 33
+        id: w33
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.33
+        if: always() && steps.restore.outcome == 'success' && steps.w33.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-33
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 34
+        id: w34
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.34
+        if: always() && steps.restore.outcome == 'success' && steps.w34.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-34
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 35
+        id: w35
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.35
+        if: always() && steps.restore.outcome == 'success' && steps.w35.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-35
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 36
+        id: w36
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.36
+        if: always() && steps.restore.outcome == 'success' && steps.w36.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-36
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 37
+        id: w37
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.37
+        if: always() && steps.restore.outcome == 'success' && steps.w37.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-37
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Night stage 2 adaptive window 38
+        id: w38
+        if: steps.restore.outputs.work == 'true'
+        timeout-minutes: 15
+        run: |
+          if (( $(date +%s) + 170 >= DIRECT_DEADLINE )); then exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          for attempt in 1 2; do
+            remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+            if (( remaining < 170 )); then exit 0; fi
+            limit=$(( remaining < 650 ? remaining : 650 ))
+            rc=0
+            timeout --signal=TERM --kill-after=5s "$limit" python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --slice 530 || rc=$?
+            if [[ "$rc" == 0 ]]; then exit 0; fi
+            if [[ "$rc" != 75 && "$rc" != 124 && "$rc" != 137 ]]; then exit "$rc"; fi
+            echo "NIGHT_RETRY $rc $attempt"
+            if [[ "$attempt" == 2 ]]; then echo "::error::Repeated interruption; last committed units retained"; exit "$rc"; fi
+          done
+      - name: Preserve complete checkpoint 2.38
+        if: always() && steps.restore.outcome == 'success' && steps.w38.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-38
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Stage 2 terminal decision
+        if: always() && steps.restore.outcome == 'success'
+        timeout-minutes: 4
+        run: |
+          if [[ -f "$RUNNER_TEMP/calibri/head_night_worker.py" ]]; then python -u "$RUNNER_TEMP/calibri/head_night_worker.py" --final; fi
+      - name: Save terminal checkpoint 2
+        if: always() && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-${{ github.run_attempt }}-2-99
+          path: direct-state/
+          retention-days: 90
+          if-no-files-found: error

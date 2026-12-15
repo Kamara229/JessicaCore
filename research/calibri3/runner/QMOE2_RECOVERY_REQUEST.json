@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "request_id": "QMOE2-RECOVERY-QUICK-20261211",
+  "budget_minutes": 8,
+  "source_artifact": 16567712565,
+  "source_head": "03ea7ae26f71c56cc2151b2c27c7f42f63999c6822fbfddb12e05c1079a4537f",
+  "train_only": true,
+  "production_promotion": false,
+  "objective": "Restore exact compressed 134.88M head, use original SmolLM2 teacher logits, directly update all decoder matrices with INT8 residuals and fixed ternary/five-level lattice, measure identical standalone generation before/after. Frozen bridge, no new compression stage."
+}

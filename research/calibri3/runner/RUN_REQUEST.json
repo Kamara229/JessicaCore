@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "phase": "replay",
+  "request_id": "SFL01-remote-pilot-20261209",
+  "seed_sha": "fb5286431b017715997e640268d461cb4810757a5bea4cdd5eb1080458c4c759",
+  "artifact_id": 16252956459,
+  "artifact_sha256": "e28710898d0ba3e78e1114ccdc978ac89fa6a983145c15a094755bcb4db25d9a",
+  "allow_public_research_artifacts": true,
+  "scope": "Existing research-only TRAIN replay gradient artifacts of the previously tested type; no new model weights or personal data; immutable F55/E3; no DEV/EXAM or production changes.",
+  "purpose": "Two-hour bounded pilot of independent computation and durable cross-worker resume; stop when complete. No claim of full RISL-SFL integration."
+}

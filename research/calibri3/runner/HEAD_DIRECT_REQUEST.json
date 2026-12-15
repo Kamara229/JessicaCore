@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "request_id": "head-direct-generation-20261210",
+  "budget_minutes": 240,
+  "source_artifact": 16452068636,
+  "ad4_sha": "b33e521a630631318453ad1d7600a2b685c2162fb7e453173916701714ac4d59",
+  "ad5_sha": "d8a664238449d6aaf762097a0ffe269f02152c555c299908ede07c99c4d66243",
+  "train_only": true,
+  "production_promotion": false,
+  "objective": "Qualify AD5, select exact parent. Expand existing native C3L2 HEAD from 162 to 189 rows per slot; zero expansion parity first. Exact compact full-vocabulary training on native frozen causal features, FP16 STE, all original guard targets, additional incumbent protection, first-token weighted language loss, native guard and free generation; report diagnostic failures without promotion. No CORE architecture changes, no DEV/EXAM."
+}

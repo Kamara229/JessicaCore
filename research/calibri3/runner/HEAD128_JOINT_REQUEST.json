@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "request_id": "HEAD128-JOINT-2H-20261213",
+  "budget_minutes": 120,
+  "source_run": 49104880558,
+  "source_artifact": 16682280587,
+  "source_zip_sha256": "4239c9ab851913bb502667432cf697308539f44301647d7df154afe456d7b237",
+  "bank": "3c6eb240e292f49b5208e9b0110cf2af1f8bf29a7a85a4b5449eef6f2e2c98c7",
+  "head": "3f9533ea192bd637f0405cdfe83f6b7a8a498979aaaff0820541cf3a014ade94",
+  "rank": 128,
+  "train_only": true,
+  "production_promotion": false,
+  "hard_bpp_limit": 0.7,
+  "objective": "Joint actual CORE tail L8-L12 and rank128 HEAD gradients on whole words and CORE pre-HEAD objective, rotating role focus, observed wrong-token replay, native parity, full generation and legacy/causal gates, one selected lineage."
+}

@@ -1,0 +1,355 @@
+name: CALIBRI 3.0 A10.17 paired core-only gradient proof
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [research/calibri3-language-pilot-prep-20261128]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native_core:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'research/calibri3-language-baseline-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      PYTHONPATH: .:research:research/calibri
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      TOKENIZERS_PARALLELISM: 'false'
+      C3_A117_CORE_GRADIENT_PROOF: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Strict research scope
+        run: |
+          git diff --name-only 5ee15a5e2f7aeea1b375c47bac55f52a5bf5bfc0 HEAD >/tmp/scope
+          git diff --name-only d6d5755c85f63c5398ae54b3ecde8b7dae43d37e HEAD >/tmp/a117_scope
+          test "$(wc -l </tmp/a117_scope)" -eq 7
+          ! grep -Ev '^(research/calibri3/language/native_(a101_learning|a108_core_fit|a110_chain|a117_core_gradient_proof|a65_nra_gradient|a71_joint_gradient)\.py|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/a117_scope
+          ! grep -Ev '^(research/calibri3/language/|\.github/workflows/calibri3-language-baseline\.yml$)' /tmp/scope
+          python3 -m compileall -q research/calibri3/language
+      - uses: actions/setup-python@v4
+        with:
+          python-version: '3.12'
+      - name: Pinned CPU dependencies
+        run: |
+          python -m pip install 'torch==2.5.1' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'numpy==1.26.4' 'scipy==1.14.1' 'transformers==4.46.3' 'datasets==2.21.0' 'pyarrow==17.0.0' 'pandas==2.2.3' 'python-dateutil==2.9.0.post0' 'safetensors==0.4.5' 'huggingface_hub==0.27.1' 'accelerate==1.1.1' 'protobuf==5.28.3' 'Jinja2==3.1.6' 'wordfreq==3.1.1'
+      - name: System tokenizer dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y libpcre2-dev zlib1g-dev
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri-fusion-growth-f08-runtime-budget-G0
+          run-id: 45671309936
+          path: inputs/f08
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-v009c-frozen-l6
+          run-id: 46175642651
+          path: inputs/c
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-standalone-native-matrix-loader
+          run-id: 46257528810
+          path: inputs/bank
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-legacy-64
+          run-id: 46260077148
+          path: inputs/prior
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-onpath-64
+          run-id: 46262831395
+          path: inputs/onpath
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-integrated-tokenizer-sweep
+          run-id: 46245763485
+          path: inputs/sweep
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-vocab-4096
+          run-id: 46264426027
+          path: inputs/vocab
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-tokenizer-4096
+          run-id: 46266225127
+          path: inputs/tokenizer
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-native-eight-position-benchmark
+          run-id: 46268657113
+          path: inputs/batch
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-extended-full-coverage
+          run-id: 46316372353
+          path: inputs/parent
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-extended-secondary-sequence
+          run-id: 46320719742
+          path: inputs/secondary
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-extended-pointer-retention
+          run-id: 46327853530
+          path: inputs/pointer
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-extended-context-residual
+          run-id: 46331990131
+          path: inputs/c3p4
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-contextual-adaptive-a14
+          run-id: 46357590734
+          path: inputs/a14
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a24-residual-routes
+          run-id: 46416785860
+          path: inputs/a24
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a31-nra-router
+          run-id: 46442926322
+          path: inputs/a31
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a41-adaptive-gt
+          run-id: 46447797853
+          path: inputs/a41
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a61-fast7-joint-language
+          run-id: 46457725412
+          path: inputs/a61
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a62b-margin-constrained
+          run-id: 46464959538
+          path: inputs/a62b
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a62h-first-token
+          run-id: 46466554957
+          path: inputs/a62h
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a62m-combined
+          run-id: 46477286815
+          path: inputs/a62m
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a63-four-layer
+          run-id: 46480385842
+          path: inputs/a63
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a64-relations
+          run-id: 46486527743
+          path: inputs/a64
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a65-nra-gradient
+          run-id: 46491549175
+          path: inputs/a65
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a71-revalidated
+          run-id: 46502528681
+          path: inputs/a71
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a73-six-layer-joint
+          run-id: 46509263403
+          path: inputs/a73
+          github-token: ${{ github.token }}
+      - name: A8 deterministic group search self-test
+        run: python -m research.calibri3.language.native_a8_group_search
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a74c-factorial
+          run-id: 46521074270
+          path: inputs/a74c
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a96-real-parity
+          run-id: 46531282961
+          path: inputs/a96
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a97-role-learning
+          run-id: 46532154016
+          path: inputs/a97
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a98-role-diagnosis
+          run-id: 46536148490
+          path: inputs/a98
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a99-role-diagnosis
+          run-id: 46537108682
+          path: inputs/a99
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a910-real-parity
+          run-id: 46539084209
+          path: inputs/a910
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a911-gain-warmup
+          run-id: 46539840009
+          path: inputs/a911
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a912-query-adaptation
+          run-id: 46542698705
+          path: inputs/a912
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a913-pair-margin
+          run-id: 46547581249
+          path: inputs/a913
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a914-margin-diagnosis
+          run-id: 46552762594
+          path: inputs/a914
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a103-layer-diagnosis
+          run-id: 46748298829
+          path: inputs/a103
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a104-focused-pair
+          run-id: 46752393229
+          path: inputs/a104
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a105-staged-progress
+          run-id: 46757944997
+          path: inputs/a105
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a106-ce-guarded
+          run-id: 46762200121
+          path: inputs/a106
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a107-factorial-diagnosis
+          run-id: 46767350736
+          path: inputs/a107
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a108-core-full-train
+          run-id: 46773859236
+          path: inputs/a108
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a109-sequential-core
+          run-id: 46795335011
+          path: inputs/a109
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a110-sequential-chain
+          run-id: 46806922943
+          path: inputs/a110
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a111-optimized-chain
+          run-id: 46826971894
+          path: inputs/a111
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a113-parallel-proof
+          run-id: 46854673727
+          path: inputs/a113
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a112-cache-proof
+          run-id: 46849068080
+          path: inputs/a112
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri3-a114-parallel-chain
+          run-id: 46859063221
+          path: inputs/a114
+          github-token: ${{ github.token }}
+      - name: A10.12 cache scope self-test
+        run: python -m research.calibri3.language.native_a112_cache_scope
+      - name: A10.10 transaction guard self-test
+        run: python -m research.calibri3.language.native_a110_chain
+      - name: A10.9 cumulative reserve self-test
+        run: python -m research.calibri3.language.native_a109_checkpoint
+      - name: A10.8 core-only compensation self-test
+        run: python -m research.calibri3.language.native_a108_core_fit
+      - name: A10.5 research progress gate self-test
+        run: python -m research.calibri3.language.native_a105_progress_gate
+      - name: Verify frozen TRAIN pair diagnosis
+        run: python -m research.calibri3.language.native_a103_pair_focus inputs/a914/A914_REPORT.json
+      - name: Run A10.17 same runner paired core-only gradient proof
+        run: python -m research.calibri3.language.native_extended_adaptive_codes_pilot --f08 inputs/f08 --c inputs/c --bank inputs/bank --prior inputs/prior --onpath inputs/onpath --sweep inputs/sweep --vocab inputs/vocab --tokenizer inputs/tokenizer --batch inputs/batch --parent inputs/parent --secondary inputs/secondary --pointer inputs/pointer --c3p4 inputs/c3p4 --a14 inputs/a14 --a24 inputs/a24 --a31 inputs/a31 --a41 inputs/a41 --a61 inputs/a61 --a62b inputs/a62b --a62h inputs/a62h --a62m inputs/a62m --a63 inputs/a63 --a64 inputs/a64 --a65 inputs/a65 --a71 inputs/a71 --a73 inputs/a73 --a74c inputs/a74c --out results/tail
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: calibri3-a117-core-gradient-proof
+          path: results/tail/A117_REPORT.json
+          retention-days: 30
+          if-no-files-found: error

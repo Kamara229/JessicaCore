@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "request_id": "RANK2048-10H-20261214",
+  "budget_minutes": 600,
+  "source_run": 49312110287,
+  "source_artifact": 16782021123,
+  "source_zip_sha256": "418de4e4ad7a8583286edb31b586334de1cf16de1cb883b98b1715f094972c42",
+  "bank": "5bda314503362efdf7a3b357035f72a15fb183d4d14f6a72c7d5dd4bec449f3c",
+  "head": "719f41478a816ae8310e5a2ff5c9649d9b51581d43d69daf1fa1f2560c02103b",
+  "old_rank": 128,
+  "rank": 2048,
+  "output_rows": 265,
+  "train_only": true,
+  "production_promotion": false,
+  "target_bpp": 0.7,
+  "research_fp16_bpp": 0.9155269847196692,
+  "objective": "Ten-hour research run from candidate9: five-hour rank2048 HEAD-only, five-hour joint compressed tail CORE L8-L12 plus HEAD. Preserve original model, verify zero expansion parity, retain candidates, separate held-out paraphrases, report actual footprint and regression."
+}

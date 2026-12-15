@@ -1,0 +1,61 @@
+name: Calibri primary FP16 joint language four-hour cycle
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths: ['research/calibri3/runner/PRIMARY_LANGUAGE_REQUEST.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri-primary-language-single-lineage
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OMP_DYNAMIC: 'FALSE'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  language:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Establish four-hour maximum
+        run: echo "DIRECT_DEADLINE=$(($(date +%s) + 235*60))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Recover immutable primary CORE and HEAD
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m py_compile research/calibri3/runner/primary_language_worker.py
+          python research/calibri3/runner/gfl01_restore.py
+      - name: Install CPU backend and rebuild native execution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install --retries 1 --timeout 40 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 1 --timeout 40 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,head_direct_worker,gfl01_worker,primary_language_worker}.py "$RUNNER_TEMP/calibri/"
+      - name: Sequential joint training with native free-generation acceptance
+        run: |
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          if (( remaining <= 0 )); then exit 1; fi
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$remaining" python -u "$RUNNER_TEMP/calibri/primary_language_worker.py" || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]]; then echo "PRIMARY_BUDGET_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Preserve selected physical pair and all round evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: calibri-primary-fp16-language-${{ github.run_attempt }}-final
+          path: |
+            direct-state/primary_language/
+            direct-state/GFL_IDENTITY.json
+            direct-state/PREPARED.json
+          retention-days: 90
+          if-no-files-found: warn

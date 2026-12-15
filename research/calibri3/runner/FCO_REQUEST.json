@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "phase": "FCO-01-02",
+  "request_id": "FCO-overnight-20261210",
+  "budget_minutes": 480,
+  "stage_budgets": [
+    90,
+    90,
+    210,
+    90
+  ],
+  "parent_sha": "efd4ab9c67d339fce5b7d1957dcecb0492dbeaf8b0d3049ac9ed9554662bdbdd",
+  "seed_sha": "fb5286431b017715997e640268d461cb4810757a5bea4cdd5eb1080458c4c759",
+  "sfl_artifact": 16327910013,
+  "gqm_artifact": 16330242357,
+  "train_only": true,
+  "allow_promotion": false,
+  "allow_public_research_artifacts": true,
+  "plan": "Calibrate all 284 TRAIN prompts at exact E3; first-token CE, rival margin, slot1 and EOS; empirical Fisher and group sensitivity. Matched 1/8/32/128 ULP physical pilots, first-order vs curvature surrogate, original SFL constraints. Early native screen only TRAIN, then complete fresh cumulative guards, then native GQM of qualifying models. Durable stage checkpoints, bounded retries, no production or DEV/EXAM, no auto-promotion. Stop on completion or time limit."
+}

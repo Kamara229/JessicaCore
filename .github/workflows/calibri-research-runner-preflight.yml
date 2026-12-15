@@ -1,0 +1,54 @@
+name: Calibri Research Runner preflight
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths: ['.github/workflows/calibri-research-runner-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri3-research-runner-preflight
+  cancel-in-progress: false
+jobs:
+  storage-roundtrip:
+    if: github.ref == 'refs/heads/research/calibri3-language-baseline-20261129'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch pinned research inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p preflight
+          gh api "/repos/${GITHUB_REPOSITORY}/actions/artifacts/16080209600/zip" > preflight/portable.zip
+          echo '620436c407093b9b380348568316d7aed0f12260f0b23f17b00f6ab578180ae0  preflight/portable.zip' | sha256sum -c -
+          python - <<'PY'
+          import zipfile,hashlib
+          with zipfile.ZipFile('preflight/portable.zip') as z:
+              raw=z.read('PORTABLE_F55.tar.gz')
+          assert hashlib.sha256(raw).hexdigest()=='502636716aea9219bce80393b48db40f68a920ffd649b5365d78cfd639b76e14'
+          open('preflight/proof.txt','w').write('F55 original portable archive verified\n')
+          PY
+          sha256sum preflight/proof.txt > preflight/proof.sha256
+      - name: Persist checkpoint
+        uses: actions/upload-artifact@v4
+        with:
+          name: calibri-runner-preflight-checkpoint
+          path: |
+            preflight/proof.txt
+            preflight/proof.sha256
+          retention-days: 7
+          if-no-files-found: error
+  restore:
+    needs: storage-roundtrip
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri-runner-preflight-checkpoint
+          path: preflight
+      - run: sha256sum -c preflight/proof.sha256

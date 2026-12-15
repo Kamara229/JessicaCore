@@ -1,0 +1,21 @@
+name: Calibri rank2048 ten-hour HEAD then joint CORE experiment
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths: ['research/calibri3/runner/RANK2048_REQUEST.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri-primary-language-single-lineage
+  cancel-in-progress: false
+jobs:
+  stage1:
+    uses: ./.github/workflows/calibri-rank2048-stage.yml
+    with:
+      stage: 1
+  stage2:
+    needs: stage1
+    uses: ./.github/workflows/calibri-rank2048-stage.yml
+    with:
+      stage: 2

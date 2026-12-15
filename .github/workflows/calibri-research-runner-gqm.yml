@@ -1,0 +1,225 @@
+name: Calibri GQM-01 one-hour native generation diagnostics
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths: ['research/calibri3/runner/GQM_REQUEST.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri3-research-runner-exclusive
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OMP_DYNAMIC: 'FALSE'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  gqm:
+    if: github.ref == 'refs/heads/research/calibri3-language-baseline-20261129'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Reserve final checkpoint time within hourly budget
+        run: echo "GQM_DEADLINE=$(($(date +%s) + 52*60))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify completed SFL source and recover checkpoints
+        id: restore
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m py_compile research/calibri3/runner/{gqm_restore,gqm_native}.py
+          python research/calibri3/runner/gqm_restore.py
+      - name: Pinned CPU dependencies
+        timeout-minutes: 10
+        run: |
+          python -m pip install --retries 3 --timeout 45 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 3 --timeout 45 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+      - name: Verify immutable native inputs
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native}.py "$RUNNER_TEMP/calibri/"
+      - name: GQM native TRAIN diagnostic rows 0 through 23
+        id: block1
+        timeout-minutes: 18
+        run: |
+          if (( $(date +%s) + 240 > GQM_DEADLINE )); then echo "GQM budget reached"; exit 0; fi
+          python -u "$RUNNER_TEMP/calibri/gqm_native.py" --first 0 --last 24 --out "$GITHUB_WORKSPACE/gqm-state"
+      - name: Persist GQM checkpoint 1
+        if: always() && steps.block1.outcome != 'skipped' && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gqm-${{ github.run_attempt }}-1
+          path: gqm-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native TRAIN diagnostic rows 24 through 47
+        id: block2
+        timeout-minutes: 18
+        run: |
+          if (( $(date +%s) + 240 > GQM_DEADLINE )); then echo "GQM budget reached"; exit 0; fi
+          python -u "$RUNNER_TEMP/calibri/gqm_native.py" --first 24 --last 48 --out "$GITHUB_WORKSPACE/gqm-state"
+      - name: Persist GQM checkpoint 2
+        if: always() && steps.block2.outcome != 'skipped' && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gqm-${{ github.run_attempt }}-2
+          path: gqm-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native TRAIN diagnostic rows 48 through 71
+        id: block3
+        timeout-minutes: 18
+        run: |
+          if (( $(date +%s) + 240 > GQM_DEADLINE )); then echo "GQM budget reached"; exit 0; fi
+          python -u "$RUNNER_TEMP/calibri/gqm_native.py" --first 48 --last 72 --out "$GITHUB_WORKSPACE/gqm-state"
+      - name: Persist GQM checkpoint 3
+        if: always() && steps.block3.outcome != 'skipped' && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gqm-${{ github.run_attempt }}-3
+          path: gqm-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native TRAIN diagnostic rows 72 through 95
+        id: block4
+        timeout-minutes: 18
+        run: |
+          if (( $(date +%s) + 240 > GQM_DEADLINE )); then echo "GQM budget reached"; exit 0; fi
+          python -u "$RUNNER_TEMP/calibri/gqm_native.py" --first 72 --last 96 --out "$GITHUB_WORKSPACE/gqm-state"
+      - name: Persist GQM checkpoint 4
+        if: always() && steps.block4.outcome != 'skipped' && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gqm-${{ github.run_attempt }}-4
+          path: gqm-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native TRAIN diagnostic rows 96 through 119
+        id: block5
+        timeout-minutes: 18
+        run: |
+          if (( $(date +%s) + 240 > GQM_DEADLINE )); then echo "GQM budget reached"; exit 0; fi
+          python -u "$RUNNER_TEMP/calibri/gqm_native.py" --first 96 --last 120 --out "$GITHUB_WORKSPACE/gqm-state"
+      - name: Persist GQM checkpoint 5
+        if: always() && steps.block5.outcome != 'skipped' && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gqm-${{ github.run_attempt }}-5
+          path: gqm-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native TRAIN diagnostic rows 120 through 143
+        id: block6
+        timeout-minutes: 18
+        run: |
+          if (( $(date +%s) + 240 > GQM_DEADLINE )); then echo "GQM budget reached"; exit 0; fi
+          python -u "$RUNNER_TEMP/calibri/gqm_native.py" --first 120 --last 144 --out "$GITHUB_WORKSPACE/gqm-state"
+      - name: Persist GQM checkpoint 6
+        if: always() && steps.block6.outcome != 'skipped' && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gqm-${{ github.run_attempt }}-6
+          path: gqm-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native TRAIN diagnostic rows 144 through 167
+        id: block7
+        timeout-minutes: 18
+        run: |
+          if (( $(date +%s) + 240 > GQM_DEADLINE )); then echo "GQM budget reached"; exit 0; fi
+          python -u "$RUNNER_TEMP/calibri/gqm_native.py" --first 144 --last 168 --out "$GITHUB_WORKSPACE/gqm-state"
+      - name: Persist GQM checkpoint 7
+        if: always() && steps.block7.outcome != 'skipped' && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gqm-${{ github.run_attempt }}-7
+          path: gqm-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native TRAIN diagnostic rows 168 through 191
+        id: block8
+        timeout-minutes: 18
+        run: |
+          if (( $(date +%s) + 240 > GQM_DEADLINE )); then echo "GQM budget reached"; exit 0; fi
+          python -u "$RUNNER_TEMP/calibri/gqm_native.py" --first 168 --last 192 --out "$GITHUB_WORKSPACE/gqm-state"
+      - name: Persist GQM checkpoint 8
+        if: always() && steps.block8.outcome != 'skipped' && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gqm-${{ github.run_attempt }}-8
+          path: gqm-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native TRAIN diagnostic rows 192 through 215
+        id: block9
+        timeout-minutes: 18
+        run: |
+          if (( $(date +%s) + 240 > GQM_DEADLINE )); then echo "GQM budget reached"; exit 0; fi
+          python -u "$RUNNER_TEMP/calibri/gqm_native.py" --first 192 --last 216 --out "$GITHUB_WORKSPACE/gqm-state"
+      - name: Persist GQM checkpoint 9
+        if: always() && steps.block9.outcome != 'skipped' && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gqm-${{ github.run_attempt }}-9
+          path: gqm-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native TRAIN diagnostic rows 216 through 239
+        id: block10
+        timeout-minutes: 18
+        run: |
+          if (( $(date +%s) + 240 > GQM_DEADLINE )); then echo "GQM budget reached"; exit 0; fi
+          python -u "$RUNNER_TEMP/calibri/gqm_native.py" --first 216 --last 240 --out "$GITHUB_WORKSPACE/gqm-state"
+      - name: Persist GQM checkpoint 10
+        if: always() && steps.block10.outcome != 'skipped' && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gqm-${{ github.run_attempt }}-10
+          path: gqm-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native TRAIN diagnostic rows 240 through 263
+        id: block11
+        timeout-minutes: 18
+        run: |
+          if (( $(date +%s) + 240 > GQM_DEADLINE )); then echo "GQM budget reached"; exit 0; fi
+          python -u "$RUNNER_TEMP/calibri/gqm_native.py" --first 240 --last 264 --out "$GITHUB_WORKSPACE/gqm-state"
+      - name: Persist GQM checkpoint 11
+        if: always() && steps.block11.outcome != 'skipped' && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gqm-${{ github.run_attempt }}-11
+          path: gqm-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: GQM native TRAIN diagnostic rows 264 through 283
+        id: block12
+        timeout-minutes: 18
+        run: |
+          if (( $(date +%s) + 240 > GQM_DEADLINE )); then echo "GQM budget reached"; exit 0; fi
+          python -u "$RUNNER_TEMP/calibri/gqm_native.py" --first 264 --last 284 --out "$GITHUB_WORKSPACE/gqm-state"
+      - name: Persist GQM checkpoint 12
+        if: always() && steps.block12.outcome != 'skipped' && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gqm-${{ github.run_attempt }}-12
+          path: gqm-state/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Persist final GQM evidence
+        if: always() && steps.restore.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gqm-${{ github.run_attempt }}-99
+          path: gqm-state/
+          retention-days: 90
+          if-no-files-found: error

@@ -1,0 +1,252 @@
+{
+  "schema": 1,
+  "protocol": "GQM-01",
+  "date": "2026-12-09",
+  "status": "research_protocol_only",
+  "scope": "TRAIN only until separate authorized held-out evaluation. No change to active SFL Recovery, production, model weights, or automatic promotion.",
+  "source": {
+    "path": "E3_GENERATION.json",
+    "report_sha256": "ad17ecdc47e76fb66b416887afd13f62f8d34a51f5ff55ef92a907ff5f1b5ffa",
+    "reference": "F55",
+    "seed": "E3",
+    "paired_comparisons": 48,
+    "identical_token_paths": 48
+  },
+  "baseline": {
+    "sequential": {
+      "n": 24,
+      "exact_text": {
+        "count": 0,
+        "rate": 0
+      },
+      "first_correct": {
+        "count": 2,
+        "rate": 0.08333333333333333
+      },
+      "mean_correct_prefix_tokens": 0.4166666666666667,
+      "raw_eos": {
+        "count": 24,
+        "rate": 1
+      },
+      "cap_hits": 0,
+      "any_repeated_bigram": {
+        "count": 3,
+        "rate": 0.125
+      },
+      "repeat_bigram_count": 13,
+      "all_role_words_present": 0,
+      "complete_semantically_valid": null,
+      "grammatical": null,
+      "utf8_strict": null,
+      "role_binding": null
+    },
+    "parallel": {
+      "n": 24,
+      "exact_text": {
+        "count": 0,
+        "rate": 0
+      },
+      "first_correct": {
+        "count": 2,
+        "rate": 0.08333333333333333
+      },
+      "mean_correct_prefix_tokens": 0.2916666666666667,
+      "raw_eos": {
+        "count": 21,
+        "rate": 0.875
+      },
+      "cap_hits": 3,
+      "any_repeated_bigram": {
+        "count": 13,
+        "rate": 0.5416666666666666
+      },
+      "repeat_bigram_count": 80,
+      "all_role_words_present": 0,
+      "complete_semantically_valid": null,
+      "grammatical": null,
+      "utf8_strict": null,
+      "role_binding": null
+    }
+  },
+  "metrics": [
+    {
+      "id": "G01",
+      "name": "UTF-8 validity",
+      "definition": "fraction of responses strictly decodable before replacement; count forbidden control/special tokens separately",
+      "component_hypothesis": "tokenizer/decode",
+      "method": "native bytes"
+    },
+    {
+      "id": "G02",
+      "name": "First token",
+      "definition": "fraction of prompts with first token matching any accepted reference; separately report canonical match",
+      "component_hypothesis": "context/core/head",
+      "method": "native free generation"
+    },
+    {
+      "id": "G03",
+      "name": "First divergence margin",
+      "definition": "gold logit minus strongest invalid rival at first divergence; report median and p05 plus rank",
+      "component_hypothesis": "core/head/GT/NRA3",
+      "method": "native paired logit trace"
+    },
+    {
+      "id": "G04",
+      "name": "Word completion",
+      "definition": "fraction of attempted words completed as valid words in context; separate BPE/UTF8 boundary failures",
+      "component_hypothesis": "tokenizer/core/head",
+      "method": "reviewed word boundaries"
+    },
+    {
+      "id": "G05",
+      "name": "Lexical selection",
+      "definition": "fraction of required concepts expressed with accepted lexical variants; no credit for reversed roles",
+      "component_hypothesis": "core/head/context",
+      "method": "annotated accepted alternatives"
+    },
+    {
+      "id": "G06",
+      "name": "Morphology",
+      "definition": "fraction of applicable inflection, agreement and case opportunities correct",
+      "component_hypothesis": "core/NRA3/head",
+      "method": "reviewed linguistic annotations"
+    },
+    {
+      "id": "G07",
+      "name": "Syntax",
+      "definition": "fraction of complete outputs judged grammatical; count sentence fragments as failures",
+      "component_hypothesis": "core/NRA3/GT",
+      "method": "blind rubric"
+    },
+    {
+      "id": "G08",
+      "name": "Role binding",
+      "definition": "fraction of prompts preserving correct agent/predicate/patient relations, including role reversals",
+      "component_hypothesis": "core/NRA3/GT/role plan",
+      "method": "annotated minimal pairs"
+    },
+    {
+      "id": "G09",
+      "name": "Prompt invariance",
+      "definition": "fraction of same-meaning paraphrase pairs both semantically correct; opposite-role pairs separately",
+      "component_hypothesis": "core/NRA3/GT/context",
+      "method": "paired prompt tests"
+    },
+    {
+      "id": "G10",
+      "name": "Relevance",
+      "definition": "fraction responding to actual instruction rather than unrelated or generic output",
+      "component_hypothesis": "context/core/head",
+      "method": "blind rubric"
+    },
+    {
+      "id": "G11",
+      "name": "Semantic completeness",
+      "definition": "fraction expressing all required facts/roles without contradictions; denominator all prompts",
+      "component_hypothesis": "whole model",
+      "method": "blind rubric"
+    },
+    {
+      "id": "G12",
+      "name": "Correct prefix",
+      "definition": "mean longest matching token prefix; normalize by reference length and retain raw LCP",
+      "component_hypothesis": "core/head",
+      "method": "native generation"
+    },
+    {
+      "id": "G13",
+      "name": "Own-prefix recovery",
+      "definition": "fraction of preregistered recoverable perturbed-prefix tasks ending in valid completion; separate gold vs own-prefix CE",
+      "component_hypothesis": "core/GT/NRA3/head",
+      "method": "native causal continuation"
+    },
+    {
+      "id": "G14",
+      "name": "Repetition",
+      "definition": "fraction of responses with repeated bigrams and separate human-confirmed pathological cycles; count bigram excess",
+      "component_hypothesis": "core/GT/head",
+      "method": "native generation"
+    },
+    {
+      "id": "G15",
+      "name": "EOS correctness",
+      "definition": "fraction of prompts with EOS after a complete valid answer; raw EOS, premature EOS and cap hits separately",
+      "component_hypothesis": "core/head/decoder",
+      "method": "native generation"
+    },
+    {
+      "id": "G16",
+      "name": "Complete valid response",
+      "definition": "fraction satisfying meaning, role, grammar, relevance and proper termination together; exact reference reported separately",
+      "component_hypothesis": "whole model",
+      "method": "blind reviewed free generation"
+    },
+    {
+      "id": "G17",
+      "name": "Generalization",
+      "definition": "G16 on unseen compositions, paraphrases, morphology and role swaps, held-out by composition",
+      "component_hypothesis": "whole model",
+      "method": "frozen held-out test after explicit authorization"
+    },
+    {
+      "id": "G18",
+      "name": "Mode parity",
+      "definition": "paired semantic success and discordant outcomes for sequential vs parallel; slot0 and slot1 target ranks",
+      "component_hypothesis": "GT/parallel/head",
+      "method": "matched paired native run"
+    },
+    {
+      "id": "G19",
+      "name": "Stability",
+      "definition": "repeat same frozen native inputs with controlled seeds/threads; report exact reproducibility and quality variance",
+      "component_hypothesis": "whole model",
+      "method": "repeat execution"
+    },
+    {
+      "id": "G20",
+      "name": "Retention",
+      "definition": "all 2240 cumulative protected margins, zero loss and reserve violations; both full weighted CE <= F55",
+      "component_hypothesis": "whole model",
+      "method": "full native guard"
+    },
+    {
+      "id": "G21",
+      "name": "Physical fidelity",
+      "definition": "same serialization contract, immutable SHA, actual physical parameter changes, complete bpp <= .7",
+      "component_hypothesis": "packed core and existing plans",
+      "method": "manifest audit"
+    },
+    {
+      "id": "G22",
+      "name": "Efficiency",
+      "definition": "paired same-host CPU latency, throughput and peak RSS; no tuning at current stage",
+      "component_hypothesis": "whole model",
+      "method": "controlled benchmark"
+    }
+  ],
+  "execution": {
+    "order": [
+      "GQM-00: freeze existing F55/E3 native baseline and exact model identity; add metrics not present as null, never zero",
+      "GQM-01: read current SFL recovery terminal artifacts; compare exact same 24 prompts in both modes and retain raw text",
+      "GQM-02: annotate existing TRAIN diagnostic outputs and valid variants; construct stratified TRAIN-only minimal pairs with no held-out contamination",
+      "GQM-03: read-only native attribution at L6/L8/L10/L12 and slot0/slot1; test prompt-order, role binding and first divergence; causal matched interventions only after identity checks",
+      "GQM-04: controlled matched arms on same parent/budget: unchanged, targeted core, head, existing NRA/GT paths if validated, then combined; full guards and generation before research decision",
+      "GQM-05: fixed held-out protocol, only after explicit authorization; do not train on held-out, preserve exact prior mastered generation"
+    ],
+    "decision": "Noncompensatory hard gates G20/G21; compare G16 and semantic submetrics first, G02/G03/G12/CE as diagnostics not substitutes; report per-mode and per-stratum counts and paired transitions, uncertainty, missing values; do not promote automatically.",
+    "proposed_foundation_targets": {
+      "complete_valid_response": 0.9,
+      "grammar": 0.95,
+      "semantic_correctness": 0.9,
+      "proper_eos": 0.95,
+      "pathological_repetition_max": 0.01,
+      "first_token_diagnostic": 0.9,
+      "full_protected": 2240,
+      "bpp_max": 0.7,
+      "held_out_sample_proposed_min": 300,
+      "notes": "Provisional thresholds not established by data or accepted by user. First-token canonical exact is diagnostic only; valid alternatives are allowed. Use uncertainty intervals and independent human review on blind sample, especially semantic and grammar. 300 zero observed failures roughly gives 95% upper bound near 1% under independent sampling; clustered examples require cluster-aware analysis."
+    }
+  },
+  "training_performed": false,
+  "candidate_accepted": false
+}

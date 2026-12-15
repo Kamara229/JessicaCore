@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "request_id": "HEAD-WIDTH-64-128-2H-20261213",
+  "budget_minutes": 120,
+  "source_run": 49022149081,
+  "source_artifact": 16664026074,
+  "source_zip_sha256": "0f9b9477a8f48099fb4d09d2d1d6e02da1d60c3dd9d99fd1773f1f96c3bcb2dc",
+  "bank": "3c6eb240e292f49b5208e9b0110cf2af1f8bf29a7a85a4b5449eef6f2e2c98c7",
+  "head": "2064c1889147c24d19b6f8caed0573beae95893a139faaa7f0f4bcb46831dd3c",
+  "rank_control": 64,
+  "rank_experiment": 128,
+  "core_frozen": true,
+  "train_only": true,
+  "production_promotion": false,
+  "hard_bpp_limit": 0.7,
+  "objective": "Isolate HEAD capacity with function-preserving expansion from rank64 to128, original CORE frozen, matched optimizer steps and actual 568-row native generation, preserve completed answers and CORE dependence, no external model."
+}

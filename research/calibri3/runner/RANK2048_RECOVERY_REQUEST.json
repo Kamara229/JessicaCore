@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "request_id": "RANK2048-C13-RECOVERY-8H-20261215",
+  "budget_minutes": 480,
+  "source_run": 49348849173,
+  "source_artifact": 16836324081,
+  "source_zip_sha256": "e91059098992bdd356b2cb6c576d7ae8d49f56b0576530fd399ebcfa74ae88e9",
+  "bank": "d00fb514198476d58b074f746b060cf549c9ba140719943269945b0a58828e51",
+  "head": "0afd1838b7ff2af2a0cb76af71945c15c59ff317b4056f73a4c1045b4acc534d",
+  "rank": 2048,
+  "output_rows": 265,
+  "train_only": true,
+  "production_promotion": false,
+  "target_bpp": 0.7,
+  "research_fp16_bpp": 0.9155269847196691,
+  "stage1": "Frozen candidate13 CORE, restore Legacy and whole words via stronger replay and controlled HEAD calibration",
+  "stage2": "Joint CORE L8-L12 and HEAD, 64 additional TRAIN paraphrases, 32 original replay, 12 old +24 fresh excluded diagnostics",
+  "selection": "Preserve >=16 original exact, classification 16, >=8 formal sentences, UTF8 >=554, no specials, legacy and causal guard; archive every trial. No compression."
+}

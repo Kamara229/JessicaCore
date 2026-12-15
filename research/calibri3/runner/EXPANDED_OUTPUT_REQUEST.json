@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "request_id": "EXPAND-HEAD265-20261214",
+  "budget_minutes": 120,
+  "bank": "5bda314503362efdf7a3b357035f72a15fb183d4d14f6a72c7d5dd4bec449f3c",
+  "head": "7f0a2dda4ed8dae7ebb7aafff1b8271ff2e11f214b543937659e2a23690de10c",
+  "zero_expanded_sha": "9d66c18b2a98c318fd430ea2445900bd9156725661b8748750515ac9d9fb2140",
+  "old_output_rows": 189,
+  "new_output_rows": 265,
+  "rank": 128,
+  "train_only": true,
+  "production_promotion": false,
+  "hard_bpp_limit": 0.7,
+  "objective": "Isolate output coverage effect on same CORE and rank128. Exact native zero-row parity, full TRAIN answer coverage, first new rows then full HEAD, native whole-answer metrics, retain all trial heads and selected guarded candidate."
+}

@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "protocol": "GQM-01",
+  "source_run": 48380201670,
+  "source_head": "044e5e7ece18f382c3a02bd182c588c576102eb1",
+  "budget_minutes": 60,
+  "train_only": true,
+  "allow_promotion": false,
+  "allow_public_research_artifacts": true,
+  "plan": "Read-only native GQM diagnostics on original 24 and up to remaining 260 existing TRAIN prompts; sequential and parallel; immutable F55/E3 and only full dual-guard SFL candidates; exact native scores, token/UTF8, first divergence, EOS, repetition, mode disagreement; save actual outputs for semantic annotation. No DEV/EXAM, no weights changed. Stop on completion or deadline."
+}

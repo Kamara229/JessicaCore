@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "request_id": "CFL02-240-20261211",
+  "budget_minutes": 240,
+  "source_artifact": 16487308655,
+  "source_sha": "66a16c730320139a9d0b53f729c79d8888be7e57687cdf5478d980505838c377",
+  "cfl01_artifact": 16500513896,
+  "cfl01_sha": "2faf82d96bd4c221ff536d98cf98973ced27d4ccc2ce2d97361b6425e359564c",
+  "train_only": true,
+  "production_promotion": false,
+  "objective": "Resume CFL-3 strict native checks; continue sequential projected HEAD learning at exact selected weights with deadline-adaptive windows; separate physical CORE L8 gradient screening at trained HEAD, native parity, full paired guards and generation before any joint selection. No DEV/EXAM."
+}

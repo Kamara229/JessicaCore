@@ -1,0 +1,26 @@
+name: Calibri primary strengthened CORE HEAD twelve-hour night
+on:
+  push:
+    branches: [research/calibri3-language-baseline-20261129]
+    paths: ['research/calibri3/runner/PRIMARY_NIGHT_REQUEST.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri-primary-language-single-lineage
+  cancel-in-progress: false
+jobs:
+  stage1:
+    uses: ./.github/workflows/calibri-primary-night-stage.yml
+    with:
+      stage: 1
+  stage2:
+    needs: stage1
+    uses: ./.github/workflows/calibri-primary-night-stage.yml
+    with:
+      stage: 2
+  stage3:
+    needs: stage2
+    uses: ./.github/workflows/calibri-primary-night-stage.yml
+    with:
+      stage: 3

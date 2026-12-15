@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "decision_id": "ADAPTIVE-01-SELECTION-20261210",
+  "status": "selected_research_challenger_pending_promotion",
+  "next_experiment_start": "verify_selected_challenger_then_rebase_if_pass",
+  "incumbent": {
+    "name": "E3",
+    "sha256": "fb5286431b017715997e640268d461cb4810757a5bea4cdd5eb1080458c4c759",
+    "legacy_ce": 0.5833563130091504,
+    "school_ce": 8.018125792148721
+  },
+  "immutable_reference": {
+    "name": "F55",
+    "sha256": "efd4ab9c67d339fce5b7d1957dcecb0492dbeaf8b0d3049ac9ed9554662bdbdd"
+  },
+  "selected": {
+    "name": "AD1",
+    "source_name": "trial_books_s8_b384",
+    "sha256": "a48578979b610595eb307aad7f74ba96712662cbc2aaf2d3054618036f4b394d",
+    "parent": "E3",
+    "moves": 298,
+    "step_fp16_ulp": 8,
+    "move_budget": 384,
+    "bank_bytes": 7232156,
+    "reported_bpp": 0.6560232709535514,
+    "legacy_ce": 0.5834203862649496,
+    "school_ce": 8.01403655799931,
+    "protected": 2240,
+    "lost": 0,
+    "reserve_fail": 0,
+    "matched_common_48_median_first_margin_gain": 0.019180893898010254,
+    "generation_pairs": 216,
+    "planned_pairs": 284,
+    "generated_rows": 432,
+    "changed_paths": 5,
+    "gained_exact": 0,
+    "lost_exact": 0,
+    "gained_first": 0,
+    "lost_first": 0,
+    "median_first_margin_gain": 0.03424394130706787
+  },
+  "source": {
+    "run_id": 48470330460,
+    "head": "dc92d1d838723116195e17d139726f4b7af2faa4",
+    "artifact_id": 16371936525,
+    "artifact_sha256": "c92dfe9ae8165ee2299354183b1d8507eaa5a0b7271576f777ae60f101d1fc8e",
+    "patch_path": "trials/trial_books_s8_b384/proposals/trial_books_s8_b384/PATCH.json",
+    "patch_sha256": "2bf3ce440a762c0a1b56752ab952886445bbf1c2a0f3efbad102034a2eaac548"
+  },
+  "comparison": {
+    "common_generation_rows_per_candidate": 48,
+    "ranking_basis": "minimum school CE among four full F55 dual-guard passes; common first-margin gain supportive; not a language-quality ranking",
+    "legacy_ce_delta_vs_E3": 0.00006407325579926848,
+    "school_ce_delta_vs_E3": -0.004089234149411425,
+    "other_full_guard_candidates": [
+      {
+        "name": "trial_books_s8_b128",
+        "legacy_ce": 0.5834194269904887,
+        "school_ce": 8.0142524164756,
+        "common_margin_gain": 0.018198013305664062
+      },
+      {
+        "name": "trial_books_s4_b384",
+        "legacy_ce": 0.5834149958789739,
+        "school_ce": 8.015624580956962,
+        "common_margin_gain": 0.01194155216217041
+      },
+      {
+        "name": "trial_books_s4_b128",
+        "legacy_ce": 0.5834165649686448,
+        "school_ce": 8.015772406826988,
+        "common_margin_gain": 0.011442780494689941
+      }
+    ]
+  },
+  "promotion_blockers": [
+    "68 TRAIN prompts / 136 free-generation rows missing",
+    "Legacy CE regresses relative to E3, although passes frozen F55 ceiling",
+    "No new exact matches; semantic/grammar review incomplete"
+  ],
+  "next_steps": [
+    "Restore exact AD1 bytes from pinned patch and verify SHA256; preserve E3 and F55.",
+    "Complete 68 remaining TRAIN prompts in both native modes; compare paired rows with E3 and review all changed outputs.",
+    "Recalculate gradients, curvature and full guards at exact AD1; seek a compensating descendant retaining School gain and Legacy CE <= E3, with no protected prediction/reserve loss.",
+    "Select a single verified successor or retain incumbent; no automatic production promotion."
+  ],
+  "train_only": true,
+  "candidate_accepted": false,
+  "production_changed": false,
+  "architecture_changed": false
+}

@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "stage": "RISL-E3",
+  "status": "full_legacy_pass_school_pending",
+  "parent_sha": "efd4ab9c67d339fce5b7d1957dcecb0492dbeaf8b0d3049ac9ed9554662bdbdd",
+  "seed_sha": "737d459a41e55fbff24628ef0dc97ef0ba8fc1f6e5cffbee9e0e788e5a924b6b",
+  "trial_sha": "fb5286431b017715997e640268d461cb4810757a5bea4cdd5eb1080458c4c759",
+  "patch": "RISL_E3_PATCH.json",
+  "patch_sha256": "e64ba05b0af21ce0043327bb412245bf153b8b4ff1c0d098cc977a09b35c7720",
+  "patch_commit": "8ccd295818f0c665ac4b447d781212834bedc354",
+  "bank_bytes": 7232156,
+  "bpp": 0.6560232709535514,
+  "gradient": {
+    "full_replay_targets": 1232,
+    "weight_sum": 1599,
+    "full_gradient_sha256": "08bf019852c35ca06d220117db3fa984dd7891b4319a851556c29deb3b3d1450",
+    "school_sample_targets": 14,
+    "legacy_anchor_gradients": 24,
+    "school_anchor_gradients": 7,
+    "school_ce_margin_parity": [
+      0.000031015220876895455,
+      0.0000362396240234375
+    ],
+    "recomputed_seconds": 6.657343747000596,
+    "project_sha256": "4a9ba90f20fc78a1aa0e4bba230b57fea77fe859761c645786248dbd61898bb9"
+  },
+  "optimization": {
+    "first_128_moves": "infeasible; even LP relaxation can only reduce full CE by .00006899262105170211 vs required .00007248249187",
+    "second_256_moves": "optimal, objective rescaled 1e5 for numeric solver; preserve same constraints and at least half E2 school/focus/semantic sample gains, .0005 predicted anchor cushion and .00005 predicted full legacy CE cushion vs F55",
+    "moves": 256,
+    "milp_seconds": 0.21896145599930605,
+    "predicted_full_legacy_ce": 0.5833563942036539,
+    "actual_full_legacy_ce": 0.5833562596962637,
+    "prediction_abs_error": 1.3450739022591307e-7
+  },
+  "legacy_guard": {
+    "batch_size": 48,
+    "batches": 18,
+    "prefixes": 846,
+    "targets": 1232,
+    "protected": 1054,
+    "lost": 0,
+    "reserve_fail": 0,
+    "min_slack": 0.000629425048828125,
+    "native_seconds": 369.17484929200145,
+    "full_legacy_coverage": true,
+    "parent_ce": 0.5834334850420148,
+    "seed_ce": 0.5834559675338848,
+    "trial_ce": 0.5833562596962637,
+    "relative_ce_improvement_percent": 0.013236358167809955,
+    "improved": 589,
+    "worsened": 643,
+    "new_correct": 0,
+    "weak1141": 0.021270751953125,
+    "weak1072": 0.03491020202636719,
+    "order_sha": "68165e91e6e32d4f7b4c82be0d47dc707748b87087f23dc0bdb3ec75282c2d57"
+  },
+  "school_screen": {
+    "targets": 14,
+    "protected": 7,
+    "lost": 0,
+    "reserve_fail": 0,
+    "parent_ce": 7.702457329207257,
+    "trial_ce": 7.681739588332192,
+    "focus_parent_ce": 11.55022357683426,
+    "focus_trial_ce": 11.517805307962666,
+    "focus_correct": [
+      1,
+      1
+    ],
+    "semantic_rounded_shadow": 0.9988696798682213,
+    "native_seconds": 10.193125736999718
+  },
+  "total_distinct_protected_screened": 1061,
+  "total_protected": 2240,
+  "archive": {
+    "filename": "Calibri3_RISL_E3_legacy_pass.zip",
+    "file_id": "file_000000000c10820ab4f2db3fac0299d5",
+    "bytes": 1446615,
+    "sha256": "f4c25ca1b6122556847f7d49b6797aa1a6ef9de5a6cec9bec1ba740c9bbadeef",
+    "manifest_files": 36,
+    "storage": "conversation_attachment_not_github_binary"
+  },
+  "source_sha256": "e7801461dac12c3693afbe4e9e02c157e22fc8f21b67c2ea653929a7110628b1",
+  "report_sha256": "8a9302fb5b73d054f1dfddc88e5a45a1e3668314fe460c7ba81c25564defe77c",
+  "notes": "Actual new E3 physical update, not promotion. All 71 previous replay-gradient batches completed in earlier turn, exact accumulated SHA verified locally. Full legacy native comparison fresh F55 and exact E3 for all18 batches, unique targets/weights/protected identities/archived parent margins validated, all 62 original SHA checked, 256 existing fields changed one ULP from rejected E2 seed, same fixed packed codes and bank size. Original 128-move projection infeasible; increased move budget to256 without weakening criteria. School screen limited to original 14-target training sample and 4-pair action-subspace, no independent generalization or autonomous generation evidence. E3 passes full legacy gate; 1061/2240 distinct protections including 7 sampled school anchors. Next full native school guard: 2582 prefixes,3784 targets,1186 protections. Use exact E3 bank and fresh original F55, existing historical ledger, deterministic order prioritizing tight school margins then lexicographic cache order; save new independent school batch checkpoints, do not aggregate sample twice. Require no lost/reserve fail, full school CE <= F55, all legacy metrics intact and <=.7 BPP before any generation/decision. No architecture changes or production access. Original H55-specific focus goal not demonstrated. F55 still attested reference.",
+  "candidate_accepted": false,
+  "dev_scored": false,
+  "exam_accessed": false
+}

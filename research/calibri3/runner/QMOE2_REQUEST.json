@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "request_id": "QMOE2-135M-PILOT-20261211",
+  "budget_minutes": 20,
+  "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+  "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+  "license": "Apache-2.0",
+  "train_only": true,
+  "production_promotion": false,
+  "architecture": "CORE 320 -> compressed 2-token prefix projection -> compressed 576-hidden decoder; no raw prompt input",
+  "quantization": "group32, ternary + 15% five-level, FP16 scales, entropy ZIP pack, INT8 accum direct code/scale updates on last down projection",
+  "limitations": "Prototype reference runtime decodes temporary FP32 weights; no change to Calibri native runtime or independent DEV/EXAM."
+}

@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "request_id": "GFL01-10-20261211",
+  "budget_minutes": 10,
+  "source_artifact": 16487308655,
+  "source_sha": "66a16c730320139a9d0b53f729c79d8888be7e57687cdf5478d980505838c377",
+  "seed_head": "ef2a9940eab8dcc49dcf49e0c6c3abb4dba4c4399b4ad859d533782e8c3679be",
+  "train_only": true,
+  "production_promotion": false,
+  "objective": "One exact strong direct epoch-20 HEAD; continue same Adam architecture and first-token loss with whole-word completion emphasis and soft Legacy replay, no hard historical token veto. Full matched native free generation required for provisional successor; preserve seed otherwise."
+}
