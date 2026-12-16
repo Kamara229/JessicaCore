@@ -34,6 +34,14 @@ if stage==1:
    ("beta2","round_002",r["rounds"][1],"21240d725f6ef8e675ce5f88038b4a8f807165bc09ea711eeebdd4b5a4e9d0a9")):
    assert rec["head_sha"]==pin and rec["bank_sha"]==q["bank"]
    extract(z,"calibri4_beta/"+prefix+"/",o/name,rec)
+ # The interrupted run prepared the corpus successfully but did not train.
+ # Recover that exact data from the pinned, immutable artifact.
+ with verified(16962204880,49719875088,"4fd860d1e58ea63710938f9ad5f029ea8ae14870","6d3870890e07a3c20f5f4fcf574b5e552a186622d6c983b2224a517d1a09044b") as z:
+  corpus=z.read("calibri4_corpus/CORPUS.json")
+  data=json.loads(corpus)
+  assert data["schema"]==1 and data["train_target_tokens"]>=q["corpus_min_unique_target_tokens"]
+  (o/"CORPUS.json").write_bytes(corpus)
+  print("C4_CORPUS_ARTIFACT_RESTORED",sha(corpus),flush=True)
 else:
  run=int(os.environ["GITHUB_RUN_ID"]);items=json.loads(api(f"/actions/runs/{run}/artifacts?per_page=100"))["artifacts"]
  a=[x for x in items if x["name"]=="calibri4-corpus-stage-1" and not x["expired"]];assert len(a)==1
