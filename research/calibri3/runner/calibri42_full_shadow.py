@@ -36,7 +36,7 @@ class Shadow:
   if len(gt_raw)>82016:
    hdr=gt_raw[82016:82028];assert len(gt_raw)==82116 and hdr[:4] in (b'C3R1',b'C3R2') and hdr[4]==11 and hdr[6:8]==bytes(2) and hdr[8:]==struct.pack('<I',32);self.shift=hdr[5];assert (self.shift==0 if hdr[:4]==b'C3R1' else 2<=self.shift<=6)
    self.routes=np.array([(gt_raw[82028+(i>>2)]>>((i&3)*2))&3 for i in range(352)]).reshape(11,32)
-  leg=f32((R/'LEGACY.bin').read_bytes());off=10240;sz=12*48*320;assert len(leg)==off+2*sz;self.donor=(leg[5120:7680].reshape(8,320),leg[7680:10240].reshape(320,8))
+  leg=f32((R/'LEGACY.bin').read_bytes());off=10240;sz=12*48*320;assert len(leg)==off+2*sz;self.donor4=(leg[:2560].reshape(8,320),leg[2560:5120].reshape(320,8));self.donor=(leg[5120:7680].reshape(8,320),leg[7680:10240].reshape(320,8))
   for l in range(self.first_layer,12):
    offc=12+l*(34+640)*4;ids=struct.unpack_from('<34I',core,offc);n1=f32(core[offc+136:offc+1416]);n2=f32(core[offc+1416:offc+2696]);d=leg[off+l*48*320:off+(l+1)*48*320].reshape(48,320);u=leg[off+sz+l*48*320:off+sz+(l+1)*48*320].reshape(320,48);self.layers.append((ids,n1,n2,d,u))
    for i in ids:
@@ -54,7 +54,7 @@ class Shadow:
    for _ in range(k):j,val=struct.unpack_from('<HH',recipe,p);p+=4;bits[j]=val
    new.append(bits.view('f2').astype('f4'))
   assert p==len(recipe);self.new=T.from_numpy(np.array(new))
-  a=f16((R/'ADAPTER.bin').read_bytes());assert len(a)==514562//2;self.sd=a[5120:7680].reshape(8,320);self.su=a[7680:10240].reshape(320,8);self.hd=a[10240:11520].reshape(4,320);self.hu=a[11520:11520+49152*4].reshape(49152,4);self.hb=a[11520+49152*4:-1]
+  a=f16((R/'ADAPTER.bin').read_bytes());assert len(a)==514562//2;self.l6d=a[:2560].reshape(8,320);self.l6u=a[2560:5120].reshape(320,8);self.l6budget=.5*a[-1].sigmoid();self.sd=a[5120:7680].reshape(8,320);self.su=a[7680:10240].reshape(320,8);self.hd=a[10240:11520].reshape(4,320);self.hu=a[11520:11520+49152*4].reshape(49152,4);self.hb=a[11520+49152*4:-1]
   rawh=(R/'HEAD').read_bytes();assert struct.unpack_from('<4sII',rawh)==(b'C3L2',53248,162);p=12;self.head=[]
   for slot in (0,1):
    down=f16(rawh[p:p+40960]).reshape(64,320);p+=40960;ids=[];rows=[]
@@ -83,8 +83,11 @@ class Shadow:
    a,b,c,e=att;h=h+.25*((a+e)+(b+c));x=rms(h,n2,self.eps);out=[]
    for j in range(6):g,v,o=mi[16+j*3:19+j*3];out.append(self.linear(F.silu(self.linear(x,g))*self.linear(x,v),o))
    a,b,c,d0,e,f=out;h=h+(((.25*(a+f)+.25*b)+.125*c)+.0625*(d0+e))
+   if l==3:h=h+.5*F.linear(F.linear(ln(h),self.donor4[0]).tanh(),self.donor4[1])
    if l==9:h=h+.5*F.linear(F.linear(ln(h),self.donor[0]).tanh(),self.donor[1])
    enc=F.linear(ln(h),self.enc).tanh();mix=self.mix[l];base=mix*carry+(1-mix)*enc;route=T.as_tensor(self.routes[l-1] if l else np.zeros(32,dtype=np.int64));rot=mix*T.roll(carry,-1,-1)+(1-mix)*enc;target=T.where(route==1,enc,T.where(route==2,carry,T.where(route==3,rot,base)));changed=base+(target-base)*2.**(-self.shift) if self.shift else target;carry=T.where(route!=0,changed,base);h=h+self.gain[l]*F.linear(carry,self.dec);h=h+F.linear(F.gelu(F.linear(ln(h),d)),u)
+   if l==5:
+    delta=F.linear(F.gelu(F.linear(ln(h),self.l6d)),self.l6u);lim=self.l6budget*h.norm(dim=-1,keepdim=True).clamp_min(1e-6);h=h+delta*lim/(lim+delta.norm(dim=-1,keepdim=True)+1e-6)
    if l==3:self.beta_early=h[-1]
    if l==7:state=h[-1]
   context=rms(h,self.norm,self.eps);last=context[-1:];second=last+F.linear(F.gelu(F.linear(ln(last),self.sd)),self.su);q=T.cat((last,second));old=F.linear(q,self.tied)+.25*F.linear(F.gelu(F.linear(ln(q),self.hd)),self.hu,self.hb);base=T.cat((old,F.linear(q,self.new)),-1);zs=[];ctx=ln(context);ids=T.tensor(ids)
