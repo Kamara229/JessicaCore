@@ -1,6 +1,6 @@
 """Architecture-only cycle: native audit, isolated repairs, gated candidate.
 No optimizer step is persisted and no production promotion is permitted."""
-import os,json,time,shutil,hashlib
+import os,json,time,shutil,signal
 import numpy as np
 import torch as T
 from torch.nn import functional as F
@@ -75,7 +75,13 @@ def gate(candidate,anchor):
     checks={k:m[k]>=a[k] for k in keys}
     checks.update(natural=candidate["natural"]["exact"]>=anchor["natural"]["exact"],natural_prefix=candidate["natural"]["prefix_tokens"]>=anchor["natural"]["prefix_tokens"],natural_eos=candidate["natural"]["early_eos"]<=anchor["natural"]["early_eos"],extended=candidate["extended"]["exact"]>=anchor["extended"]["exact"],augmented=candidate["augmented"]["exact"]>=anchor["augmented"]["exact"],legacy=candidate["legacy"]["correct"]>=anchor["legacy"]["correct"],causal=candidate["causal"]["gap"]>=anchor["causal"]["gap"],repeat=m["repeat"]<=a["repeat"],special=m["special"]==0 and candidate["natural"]["special"]==0 and candidate["extended"]["special"]==0 and candidate["augmented"]["special"]<=anchor["augmented"]["special"],no_lost_exact=candidate["comparison"]["lost_exact"]==0)
     return checks
+def phase_timeout(_signum,_frame):
+    report["status"]="phase_budget_exhausted";save(REPORT,report)
+    raise TimeoutError("architecture phase time budget exhausted")
 def main():
+    signal.signal(signal.SIGALRM,phase_timeout)
+    signal.alarm(3600)
+    audit_start=time.perf_counter()
     assert_inputs()
     assert digest(BANK)==REC["bank_sha"] and digest(HEAD)==REC["head_sha"]
     assert len(rows_at(SRC/"generation"))==568
@@ -110,7 +116,10 @@ def main():
         audit["native_depth"][str(depth)]=dict(score_rows(native_scores(BANK,HEAD,ps),rows),seconds=time.perf_counter()-ts)
     os.environ["C4_BETA_DEPTH"]="8"
     audit["native_cached_vs_uncached"]=greedy_check(BANK,HEAD,wn.NATURAL_TRAIN[:4])
+    audit["elapsed_seconds"]=time.perf_counter()-audit_start
     emit("C41_AUDIT_COMPLETE",audit)
+    signal.alarm(7200)
+    repair_start=time.perf_counter()
     # Repair current-bank tail graph, preserving all prior early and late records.
     repair=report["repair"]
     mids,end=b.select_mids(BANK,104)
@@ -175,6 +184,8 @@ def main():
     assert digest(BANK)==REC["bank_sha"] and digest(HEAD)==REC["head_sha"]
     assert digest(dst/"BANK.c3pk")==REC["bank_sha"] and digest(dst/"HEAD")==REC["head_sha"]
     save(dst/"ARCH_CONFIG.json",dict(recurrence=report["selected"]["recurrence"],depth=8,required_env={"C41_ANCHORED":os.environ["C41_ANCHORED"],"C4_BETA_DEPTH":"8"},training_dataflow="current bank, tail-only trainable matrices",production=False))
+    repair["elapsed_seconds"]=time.perf_counter()-repair_start
+    signal.alarm(0)
     report["status"]="complete";emit("C41_RESULT",report)
     assert_inputs()
 if __name__=="__main__":main()
