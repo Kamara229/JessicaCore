@@ -1,4 +1,4 @@
-name: Calibri4.1 architecture audit and repair three-hour cycle
+name: Calibri4.1 architecture audit and repair three-hour cycle (revision 2)
 on:
   push:
     branches: [research/calibri4-global-language-20261215]
