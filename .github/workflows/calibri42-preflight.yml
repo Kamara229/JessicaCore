@@ -1,4 +1,4 @@
-name: Calibri4.2 full CORE preflight
+name: Calibri4.2 full CORE preflight revision 2
 on:
   push:
     branches: [research/calibri4-global-language-20261215]
