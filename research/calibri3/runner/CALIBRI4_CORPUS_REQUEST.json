@@ -18,5 +18,6 @@
     8
   ],
   "plan": "Stage1 compare control and trained Beta1/2 using TRAIN-only depth metrics; sample expanded corpus and replay; physical checkpoint. Stage2 joint L7-L12 packed centroids/scales including QKV, native directional early layer scales L2/4/6, final independent diagnostics. No N-gram, no external inference.",
-  "revision": 2
+  "revision": 3,
+  "repair": "Explicit module imports, real native forward/backward preflight, safe checkpoint rotation and consistent Thinking depth; unchanged 480-minute budget and pinned Beta source."
 }
