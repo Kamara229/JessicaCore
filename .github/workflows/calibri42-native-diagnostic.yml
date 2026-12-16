@@ -1,4 +1,4 @@
-name: Calibri4.2 native source diagnostic revision 3
+name: Calibri4.2 native source diagnostic revision 4
 on:
   push:
     branches: [research/calibri4-global-language-20261215]
@@ -56,8 +56,13 @@ jobs:
           cat "$RUNNER_TEMP/calibri/wide_src/native_architecture.c"
           cat "$RUNNER_TEMP/calibri/wide_src/native_adapters.c"
           cat "$RUNNER_TEMP/calibri/wide_src/native_legacy.c"
-          for f in "$RUNNER_TEMP/calibri/wide_src/"*nra*.c; do cat "$f"; done
+          grep -n -A 60 -B 5 'int nra_observe' "$RUNNER_TEMP/calibri/wide_src/"*.c || true
           cat "$RUNNER_TEMP/calibri/wide_src/native_prefix_cache.c"
+      - name: Compare exact per-layer native states
+        run: |
+          cp research/calibri3/runner/calibri42_layer_diagnostic.py "$RUNNER_TEMP/calibri/"
+          python research/calibri3/runner/calibri42_trace_compile.py "$RUNNER_TEMP/calibri"
+          python -u "$RUNNER_TEMP/calibri/calibri42_layer_diagnostic.py"
       - name: Preserve audit evidence and candidate config
         if: always()
         uses: actions/upload-artifact@v4
