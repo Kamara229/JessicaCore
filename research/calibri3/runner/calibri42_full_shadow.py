@@ -88,6 +88,7 @@ class Shadow:
    enc=F.linear(ln(h),self.enc).tanh();mix=self.mix[l];base=mix*carry+(1-mix)*enc;route=T.as_tensor(self.routes[l-1] if l else np.zeros(32,dtype=np.int64));rot=mix*T.roll(carry,-1,-1)+(1-mix)*enc;target=T.where(route==1,enc,T.where(route==2,carry,T.where(route==3,rot,base)));changed=base+(target-base)*2.**(-self.shift) if self.shift else target;carry=enc if l==0 else T.where(route!=0,changed,base);h=h+self.gain[l]*F.linear(carry,self.dec);h=h+F.linear(F.gelu(F.linear(ln(h),d)),u)
    if l==5:
     delta=F.linear(F.gelu(F.linear(ln(h),self.l6d)),self.l6u);lim=self.l6budget*h.norm(dim=-1,keepdim=True).clamp_min(1e-6);h=h+delta*lim/(lim+delta.norm(dim=-1,keepdim=True)+1e-6)
+   if hasattr(self,'layer_trace'):self.layer_trace.append(T.cat((h.detach().reshape(-1),carry.detach().reshape(-1))).clone())
    if l==3:self.beta_early=h[-1]
    if l==7:state=h[-1]
   context=rms(h,self.norm,self.eps);last=context[-1:];second=last+F.linear(F.gelu(F.linear(ln(last),self.sd)),self.su);q=T.cat((last,second));old=F.linear(q,self.tied)+.25*F.linear(F.gelu(F.linear(ln(q),self.hd)),self.hu,self.hb);base=T.cat((old,F.linear(q,self.new)),-1);zs=[];ctx=ln(context);ids=T.tensor(ids)
@@ -118,6 +119,7 @@ class Shadow:
   assert bool(((tokens>=0)&(tokens<53248)).all())
   h=T.cat((self.tied,self.new),0)[tokens]
   carry=h.new_zeros((len(ids),32))
+  if hasattr(self,'layer_trace'):self.layer_trace=[T.cat((h.detach().reshape(-1),carry.detach().reshape(-1))).clone()]
   return self.forward(h,carry,ids)
  def vector_grad(self,loss,retain=False):return T.cat([g.detach().reshape(-1).double() for g in T.autograd.grad(loss,self.params,retain_graph=retain)]).numpy()
  def serialize(self,v):
