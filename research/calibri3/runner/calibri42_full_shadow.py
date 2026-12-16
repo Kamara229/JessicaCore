@@ -85,7 +85,7 @@ class Shadow:
    a,b,c,d0,e,f=out;h=h+(((.25*(a+f)+.25*b)+.125*c)+.0625*(d0+e))
    if l==3:h=h+.5*F.linear(F.linear(ln(h),self.donor4[0]).tanh(),self.donor4[1])
    if l==9:h=h+.5*F.linear(F.linear(ln(h),self.donor[0]).tanh(),self.donor[1])
-   enc=F.linear(ln(h),self.enc).tanh();mix=self.mix[l];base=mix*carry+(1-mix)*enc;route=T.as_tensor(self.routes[l-1] if l else np.zeros(32,dtype=np.int64));rot=mix*T.roll(carry,-1,-1)+(1-mix)*enc;target=T.where(route==1,enc,T.where(route==2,carry,T.where(route==3,rot,base)));changed=base+(target-base)*2.**(-self.shift) if self.shift else target;carry=T.where(route!=0,changed,base);h=h+self.gain[l]*F.linear(carry,self.dec);h=h+F.linear(F.gelu(F.linear(ln(h),d)),u)
+   enc=F.linear(ln(h),self.enc).tanh();mix=self.mix[l];base=mix*carry+(1-mix)*enc;route=T.as_tensor(self.routes[l-1] if l else np.zeros(32,dtype=np.int64));rot=mix*T.roll(carry,-1,-1)+(1-mix)*enc;target=T.where(route==1,enc,T.where(route==2,carry,T.where(route==3,rot,base)));changed=base+(target-base)*2.**(-self.shift) if self.shift else target;carry=enc if l==0 else T.where(route!=0,changed,base);h=h+self.gain[l]*F.linear(carry,self.dec);h=h+F.linear(F.gelu(F.linear(ln(h),d)),u)
    if l==5:
     delta=F.linear(F.gelu(F.linear(ln(h),self.l6d)),self.l6u);lim=self.l6budget*h.norm(dim=-1,keepdim=True).clamp_min(1e-6);h=h+delta*lim/(lim+delta.norm(dim=-1,keepdim=True)+1e-6)
    if l==3:self.beta_early=h[-1]
