@@ -1,0 +1,38 @@
+name: K2-023 architecture preflight
+on:
+  push:
+    branches: [research/qwen-kaggle]
+    paths: [.github/workflows/kaggle2-k023-preflight.yml]
+jobs:
+  sparse_contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install zstandard
+      - name: Test single-pass archive and sparse storage contracts
+        run: |
+          cd research/kaggle2
+          python - <<'PY'
+          import io, tempfile, hashlib, random
+          from pathlib import Path
+          from k023_sparse_stream import build_sparse
+          from k023_expert_archive import ExpertArchive
+          with tempfile.TemporaryDirectory() as d:
+              p=Path(d);rng=random.Random(23)
+              raw=rng.randbytes(4096)+bytes(18*65536)+rng.randbytes(8192)+bytes(18*65536)+rng.randbytes(4096)
+              regions=[(4096,18*65536,"a"),(4096+18*65536+8192,18*65536,"b")]
+              def writer(name,n):return ExpertArchive(p/(name+".k22x"),n,18,18*1024)
+              r=build_sparse(io.BytesIO(raw),p/"model.gguf",len(raw),regions,writer,chunk=12345)
+              assert r["source_sha256"]==hashlib.sha256(raw).hexdigest()
+              assert r["allocated_bytes"]+sum((p/(n+".k22x")).stat().st_blocks*512 for _,_,n in regions)<len(raw)
+              expected=bytearray(raw)
+              for off,n,name in regions:expected[off:off+n]=bytes(n)
+              assert (p/"model.gguf").read_bytes()==expected
+              for label,data,rr in [("short",raw[:-1],[]),("long",raw+b"x",[]),("overlap",raw,[(0,18,"x"),(1,18,"y")])]:
+                  try:build_sparse(io.BytesIO(data),p/label,len(raw),rr,writer)
+                  except (ValueError,EOFError):pass
+                  else:raise AssertionError(label)
+                  assert not (p/label).exists()
+              print("K023_SPARSE_CONTRACT_VERIFIED",r)
+          PY
