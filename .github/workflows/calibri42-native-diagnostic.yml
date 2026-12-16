@@ -1,4 +1,4 @@
-name: Calibri4.2 native source diagnostic revision 2
+name: Calibri4.2 native source diagnostic revision 3
 on:
   push:
     branches: [research/calibri4-global-language-20261215]
@@ -54,7 +54,9 @@ jobs:
       - name: Inspect exact native forward and GT initialization
         run: |
           cat "$RUNNER_TEMP/calibri/wide_src/native_architecture.c"
-          grep -n -A 65 -B 5 -E "void c3_l6|void legacy_donor|int tunnel_layer|void c3_l6\(" "$RUNNER_TEMP/calibri/wide_src/"*.c || true
+          cat "$RUNNER_TEMP/calibri/wide_src/native_adapters.c"
+          cat "$RUNNER_TEMP/calibri/wide_src/native_legacy.c"
+          for f in "$RUNNER_TEMP/calibri/wide_src/"*nra*.c; do cat "$f"; done
           cat "$RUNNER_TEMP/calibri/wide_src/native_prefix_cache.c"
       - name: Preserve audit evidence and candidate config
         if: always()
