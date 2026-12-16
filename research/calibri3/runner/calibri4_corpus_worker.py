@@ -2,7 +2,11 @@
 Two four-hour jobs, one physical lineage. Native scores and actual generation.
 """
 import calibri4_corpus_base as b
-from calibri4_corpus_base import *
+from calibri4_corpus_base import (
+ O, ROOT, W, R, Path, read, save, digest, atomic, left, assert_inputs,
+ os, struct, tempfile, subprocess, time, math, shutil, np, T, F,
+ DEC, wn, hd, IDSX, DES, rows_at, subset, native_read, score, load, pack,
+)
 import itertools,hashlib,gc,collections
 Q=O/"calibri4_corpus";Q.mkdir(exist_ok=True);b.Q=Q
 C=O/"c4c_candidates";REQ=read(ROOT/"research/calibri3/runner/CALIBRI4_CORPUS_REQUEST.json")
@@ -102,7 +106,13 @@ def generation_depth(bank,head,plan,depth,path):
  return dict(all=wn.natural_metrics(v),sequential=wn.natural_metrics([r for r in v if r["mode"]=="sequential"]),wall_seconds=time.perf_counter()-ts)
 def cp(src,dst,rec):
  tmp=dst.with_name(dst.name+"-tmp");shutil.rmtree(tmp,ignore_errors=True);shutil.copytree(src,tmp);save(tmp/"SELECTION.json",rec)
- shutil.rmtree(dst,ignore_errors=True);tmp.rename(dst)
+ prev=dst.with_name(dst.name+"-prev");shutil.rmtree(prev,ignore_errors=True)
+ if dst.exists():dst.rename(prev)
+ try:tmp.rename(dst)
+ except BaseException:
+  if prev.exists() and not dst.exists():prev.rename(dst)
+  raise
+ shutil.rmtree(prev,ignore_errors=True)
 def save_pair(dst,bank,headbytes):
  dst.mkdir(exist_ok=True);atomic(dst/"BANK.c3pk",bank.read_bytes());atomic(dst/"HEAD",headbytes)
 def eval_full(src,depth,base):
@@ -150,12 +160,35 @@ def early_probe(src,probe,oldprobe,report,rng):
  report["early_probes"]=choices
  better=[r for r in choices if good(r["quick"],q0) and r["quick"]["score"]>q0["score"]+.05]
  return (Q/max(better,key=lambda x:x["quick"]["score"])["path"]) if better else None
+def preflight(corpus):
+ # Check actual restored weights, tokenization, native forward and differentiable
+ # HEAD path before committing the long training budget. Never modify weights.
+ src=C/("control" if ST==1 else "resume")
+ rec=read(src/"SELECTION.json");bank=src/"BANK.c3pk";head=src/"HEAD"
+ assert digest(bank)==rec["bank_sha"] and digest(head)==rec["head_sha"]
+ assert len(rows_at(src/"generation"))==568
+ ids,d,z,gu,be=load(head);assert ids==IDSX and pack(d,z,gu,be)==head.read_bytes()
+ depth=int(rec.get("depth",4));os.environ["C4_BETA_DEPTH"]=str(depth)
+ rows=[desc(r,0) for r in balanced(UP,np.random.default_rng(1401),1)]
+ assert len(rows)==4 and all(0<=y<53248 for _,_,y,_,_ in rows)
+ a=b.features(rows,bank)
+ n=metrics_native(bank,head,rows)
+ assert n["rows"]==len(rows) and math.isfinite(n["ce"])
+ d.requires_grad_();z.requires_grad_();gu.requires_grad_();be.requires_grad_()
+ loss=b.lossfn(a,d,z,gu,be);loss.backward()
+ norms=[float(x.grad.norm()) for x in (d,z,gu,be) if x.grad is not None]
+ assert len(norms)==4 and all(math.isfinite(x) for x in norms) and sum(norms)>0
+ print("C4_CORPUS_PREFLIGHT_OK",json.dumps(dict(stage=ST,rows=len(rows),native=n,loss=float(loss.detach()),gradient_norms=norms,depth=depth)),flush=True)
+ del a,d,z,gu,be;gc.collect()
 def main():
  assert_inputs()
  if ST==1:corpus=make_corpus();save(Q/"CORPUS.json",corpus)
  else:
   shutil.copy2(C/"CORPUS.json",Q/"CORPUS.json");corpus=read(Q/"CORPUS.json")
- install(corpus);rng=np.random.default_rng(2026121600+ST)
+ install(corpus)
+ print("C4_CORPUS_READY",json.dumps(dict(stage=ST,target_tokens=corpus["train_target_tokens"],categories=corpus["category_target_tokens"],update=len(UP),selection=len(SEL),diagnostic=len(HOLD))),flush=True)
+ preflight(corpus)
+ rng=np.random.default_rng(2026121600+ST)
  probe=sample_desc(SEL,np.random.default_rng(741),4)
  oldprobe=[DES[0][i] for i in np.random.default_rng(742).choice(len(DES[0]),48,replace=False)]+[b.NAT[i] for i in np.random.default_rng(743).choice(len(b.NAT),48,replace=False)]
  control=rows_at(b.SRC/"generation")
@@ -176,7 +209,7 @@ def main():
   report["depth_comparison"]={"initial_train":candidates,"chosen":best}
   # Archive metrics are at depth4. Reproduce chosen weights at actual depth
   # before using them as baseline or transferring their generation files.
-  if best["depth"]!=4 and best["name"]!="control":
+  if best["depth"]!=4 and (best["name"]!="control" or bool(T.count_nonzero(load(src/"HEAD")[-1]))):
    check=Q/"chosen_depth_baseline";save_pair(check,src/"BANK.c3pk",(src/"HEAD").read_bytes())
    fresh=eval_full(check,best["depth"],control)
    if fresh is None:
@@ -226,7 +259,7 @@ def main():
   if best_path!=selected and left()>1800:
    full=eval_full(best_path,depth,control)
    if full is not None:
-    full["quick"]=best_quick;full["round"]=int(best_path.name.split("_")[-1]);report["final_proposal"]=full
+    full["quick"]=best_quick;full["depth"]=depth;full["round"]=int(best_path.name.split("_")[-1]);report["final_proposal"]=full
     if fullgood(full,anchor):
      cp(best_path,selected,full);report["selected"]=full
      for ev in report["rounds"]:
@@ -257,7 +290,7 @@ def main():
    if info["changed_core_coordinates"] and info["changed_head_bytes"] and good(q,q0) and q["score"]>best_quick["score"] and left()>2000:
     full=eval_full(dst,depth,base)
     if full is not None:
-     full.update(round=rnd,quick=q);ev.update(full)
+     full.update(round=rnd,quick=q,depth=depth);ev.update(full)
      if fullgood(full,anchor):
       cp(dst,selected,full);report["selected"]=full;best_quick=q;ev["accepted"]=True
    report["rounds"].append(ev);update_report(report);print("C4_CORPUS_ROUND",json.dumps(ev),flush=True)
@@ -266,7 +299,7 @@ def main():
    if dst is not None and left()>1800:
     full=eval_full(dst,depth,base)
     if full is not None:
-     full.update(round=900,quick=quick(dst/"BANK.c3pk",dst/"HEAD",depth,probe,oldprobe))
+     full.update(round=900,depth=depth,quick=quick(dst/"BANK.c3pk",dst/"HEAD",depth,probe,oldprobe))
      report["early_proposal"]=full
      if fullgood(full,anchor):
       cp(dst,selected,full);report["selected"]=full
