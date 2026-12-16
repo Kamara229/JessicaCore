@@ -59,16 +59,16 @@ def changed_ids():
     return by_layer
 def greedy_check(bank,head,plan):
     rows=wn.natural_eval(bank,head,plan)
-    by={i:(p,g) for i,p,g,_,_ in plan};match=0;total=0;bad=[]
+    by={i:(p,g) for i,p,g,_,_ in plan};matched_tokens=0;total=0;bad=[]
     for r in rows:
         p,_=by[r["index"]];g=r["tokens"];stride=1 if r["mode"]=="sequential" else 2
         ps=[tuple(p+g[:j]) for j in range(0,len(g),stride)]
         ns=native_scores(bank,head,ps)
         for j,pp in zip(range(0,len(g),stride),ps):
             for slot,y in enumerate(g[j:j+stride]):
-                pred=int(ns[pp][slot].argmax());total+=1;match+=int(pred==y)
+                pred=int(ns[pp][slot].argmax());total+=1;matched_tokens+=int(pred==y)
                 if pred!=y and len(bad)<12:bad.append(dict(index=r["index"],mode=r["mode"],position=j+slot,generated=y,uncached_argmax=pred))
-    return dict(matches=match,tokens=total,mismatches=bad,metrics=wn.natural_metrics(rows))
+    return dict(matches=matched_tokens,tokens=total,mismatches=bad,metrics=wn.natural_metrics(rows))
 def gate(candidate,anchor):
     m=candidate["metrics"];a=anchor["metrics"]
     keys=("exact","first","correct_role_words","complete_sentences","utf8","exact_class")
