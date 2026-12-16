@@ -7,7 +7,7 @@ from calibri4_corpus_base import (
  os, struct, tempfile, subprocess, time, math, shutil, np, T, F,
  DEC, wn, hd, IDSX, DES, rows_at, subset, native_read, score, load, pack,
 )
-import itertools,hashlib,gc,collections
+import itertools,hashlib,gc,collections,json
 Q=O/"calibri4_corpus";Q.mkdir(exist_ok=True);b.Q=Q
 C=O/"c4c_candidates";REQ=read(ROOT/"research/calibri3/runner/CALIBRI4_CORPUS_REQUEST.json")
 ST=int(os.environ["C4_CORPUS_STAGE"]);assert ST in (1,2) and REQ["budget_minutes"]==480
@@ -182,9 +182,26 @@ def preflight(corpus):
  del a,d,z,gu,be;gc.collect()
 def main():
  assert_inputs()
- if ST==1:corpus=make_corpus();save(Q/"CORPUS.json",corpus)
- else:
+ # Restore the exact prepared corpus from the interrupted run, or the
+ # stage1 handoff. No training was completed in that interrupted run.
+ if (C/"CORPUS.json").is_file():
   shutil.copy2(C/"CORPUS.json",Q/"CORPUS.json");corpus=read(Q/"CORPUS.json")
+  print("C4_CORPUS_RESUMED",digest(Q/"CORPUS.json"),flush=True)
+ elif ST==1:
+  corpus=make_corpus();save(Q/"CORPUS.json",corpus)
+ else:raise RuntimeError("stage2 corpus missing")
+ assert corpus["schema"]==1
+ rows=corpus["rows"];counts=collections.Counter()
+ assert len({r["prompt"] for r in rows})==len(rows)
+ assert len({r["gold"] for r in rows})==len(rows)
+ for r in rows:
+  assert r["split"] in ("update","selection","diagnostic")
+  key=int(hashlib.sha256(r["prompt"].encode()).hexdigest()[:8],16)%100
+  assert r["split"]==("update" if key<94 else "selection" if key<98 else "diagnostic")
+  assert r["p"] and r["g"] and r["g"][-1]==2 and all(0<=v<53248 for v in r["p"]+r["g"])
+  if r["split"]=="update":counts[r["cat"]]+=len(r["g"])-1
+ assert dict(counts)==corpus["category_target_tokens"]
+ assert sum(counts.values())==corpus["train_target_tokens"]>=REQ["corpus_min_unique_target_tokens"]
  install(corpus)
  print("C4_CORPUS_READY",json.dumps(dict(stage=ST,target_tokens=corpus["train_target_tokens"],categories=corpus["category_target_tokens"],update=len(UP),selection=len(SEL),diagnostic=len(HOLD))),flush=True)
  preflight(corpus)
