@@ -77,7 +77,7 @@ class Handle:
         if m.get("format")=="int4_int6_fp16":
             self.mode=46
             self.lo=arr(z,name+".packed",np.uint8).reshape(-1)
-            h=arr(z,name+".high_idx",np.int32).reshape(-1)
+            h=np.flatnonzero(np.unpackbits(arr(z,name+".high_mask",np.uint8),bitorder="little")[:self.n]).astype(np.int32) if name+".high_mask" in z else arr(z,name+".high_idx",np.int32).reshape(-1)
             self.hi=arr(z,name+".high_packed",np.uint8).reshape(-1)
             self.mp=indexmap(self.n,h)
             assert self.hi.size==len(h)*self.g*3//4 and self.lo.size==(self.n-len(h))*self.g//2 and self.sc.size==self.n
@@ -85,7 +85,7 @@ class Handle:
         elif m.get("format")=="int6_int8_fp16":
             self.mode=68
             self.lo=arr(z,name+".packed",np.uint8).reshape(-1)
-            h=arr(z,name+".high_idx",np.int32).reshape(-1)
+            h=np.flatnonzero(np.unpackbits(arr(z,name+".high_mask",np.uint8),bitorder="little")[:self.n]).astype(np.int32) if name+".high_mask" in z else arr(z,name+".high_idx",np.int32).reshape(-1)
             self.hi=arr(z,name+".high_q",np.int8).reshape(-1).view(np.uint8)
             self.mp=indexmap(self.n,h)
             assert self.hi.size==len(h)*self.g and self.lo.size==(self.n-len(h))*self.g*3//4 and self.sc.size==self.n
