@@ -1,0 +1,83 @@
+name: Calibri4.2 eight-hour gated research scaffold
+on:
+  push:
+    branches: [research/calibri4-global-language-20261215]
+    paths: ['.github/workflows/calibri42-eight-hour.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri-primary-language-single-lineage
+  cancel-in-progress: false
+env:
+  OMP_NUM_THREADS: '2'
+  OMP_DYNAMIC: 'FALSE'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  architecture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      WIDE_NIGHT_STAGE: '1'
+      CALIBRI4_STAGE: '1'
+      C4_CORPUS_STAGE: '1'
+    steps:
+      - name: Establish preflight deadline
+        run: echo "DIRECT_DEADLINE=$(($(date +%s) + 235*60))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Static architecture checks
+        run: |
+          python -m pip install --retries 1 --timeout 40 ruff==0.15.7
+          python -m py_compile research/calibri3/runner/calibri41_arch_*.py
+          python -m ruff check --isolated --select F821,F822,F823 research/calibri3/runner/calibri41_arch_*.py
+          python -m ruff check --isolated --select F403,F405,F821,F822,F823 research/calibri3/runner/{calibri41_arch_worker,calibri41_arch_restore,calibri41_arch_shadow,calibri41_arch_compile}.py
+      - name: Recover immutable source and rollback controls
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python research/calibri3/runner/calibri41_arch_restore.py
+      - name: Install CPU backend and rebuild native execution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install --retries 1 --timeout 40 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 1 --timeout 40 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,head_direct_worker,gfl01_worker,primary_language_worker,primary_words_worker,head_width_worker,joint_shadow,calibri4_beta_shadow,head128_joint_worker,wide_night_worker,calibri4_beta_worker,calibri4_corpus_base,calibri4_corpus_worker,calibri41_arch_shadow,calibri41_arch_base,calibri41_arch_worker,calibri42_full_shadow,calibri42_objective,calibri42_preflight}.py "$RUNNER_TEMP/calibri/"
+          python research/calibri3/runner/calibri41_arch_compile.py "$RUNNER_TEMP/calibri"
+          cc -O2 -I "$RUNNER_TEMP/calibri/portable_f55/src" research/calibri3/runner/wide_night_tok.c "$RUNNER_TEMP/calibri/portable_f55/src/native_tokenizer.c" -lpcre2-8 -lz -o "$RUNNER_TEMP/calibri/night_tok"
+          cc -O2 -I "$RUNNER_TEMP/calibri/portable_f55/src" research/calibri3/runner/calibri4_corpus_tok.c "$RUNNER_TEMP/calibri/portable_f55/src/native_tokenizer.c" -lpcre2-8 -lz -o "$RUNNER_TEMP/calibri/corpus_tok"
+      - name: Full CORE parity and gradient test
+        run: |
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          if (( remaining <= 0 )); then exit 1; fi
+          timeout --signal=TERM --kill-after=5s "$remaining" python -u "$RUNNER_TEMP/calibri/calibri42_objective.py"
+          timeout --signal=TERM --kill-after=5s "$remaining" python -u -c 'import sys; sys.path.insert(0,sys.argv[1]); import calibri41_arch_worker as w; import calibri42_preflight as p; p.preflight(w.BANK,w.HEAD)' "$RUNNER_TEMP/calibri"
+      - name: Preserve audit evidence and candidate config
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: calibri42-stage1-evidence
+          path: |
+            direct-state/calibri41_arch/
+            research/calibri3/runner/calibri42_*.py
+          retention-days: 90
+          if-no-files-found: warn
+  recovery:
+    needs: architecture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: calibri42-stage1-evidence
+          path: evidence
+      - name: Block unimplemented training rather than report false success
+        run: |
+          echo "::error::Optimizer and checkpoint handoff are not implemented; training is blocked."
+          exit 1
