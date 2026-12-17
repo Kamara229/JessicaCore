@@ -176,16 +176,16 @@ if r["cpu_only"] and r.get("model",{}).get("iq1_total_bytes")==66379180698:
                 with fp.open("rb") as stream:
                     if stream.read(4)!=b"GGUF": raise RuntimeError("invalid GGUF")
                 r["inference"]["downloaded_bytes"]=r["inference"].get("downloaded_bytes",0)+fp.stat().st_size
-            inventory={}
-            for part in manifest:
-                gg=GGUFReader(str(modeldir/part["path"]))
+            def collect_inventory(inventory,gg):
                 for t in gg.tensors:
                     group="ple" if t.name=="per_layer_token_embd.weight" else "experts" if "_exps.weight" in t.name else "other"
                     item=inventory.setdefault(group,dict(parameters=0,tensor_bytes=0,count=0))
                     item["parameters"]+=int(numpy.prod(t.shape))
                     item["tensor_bytes"]+=int(t.n_bytes)
                     item["count"]+=1
-                del t,gg
+            inventory={}
+            for part in manifest:
+                collect_inventory(inventory,GGUFReader(str(modeldir/part["path"])))
             total=sum(x["parameters"] for x in inventory.values())
             assert total==176943899520 and inventory["experts"]["count"]==144
             print("K2_CPU_PROGRESS "+json.dumps(dict(stage="inventory",groups=inventory,target_bytes=total//4,baseline_bytes=r["model"]["iq1_total_bytes"])),flush=True)
