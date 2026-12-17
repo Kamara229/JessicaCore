@@ -1,4 +1,4 @@
-name: Kaggle 2.0 K2-023R CPU smoke and gated full verification
+name: Kaggle 2.0 K2-023R gated physical, runtime, multi-layer and quality verification
 on:
   push:
     branches:
