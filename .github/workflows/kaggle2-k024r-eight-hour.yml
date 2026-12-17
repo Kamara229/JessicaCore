@@ -1,0 +1,248 @@
+name: Kaggle 2.0 K2-024R PLE eight-hour calibration
+on:
+  push:
+    branches:
+      - research/qwen-kaggle
+    paths:
+      - .github/workflows/kaggle2-k024r-eight-hour.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python research/kaggle2/k023r_test.py
+
+  ple_sample:
+    needs: preflight
+    if: github.run_attempt == 1 && github.repository == 'Kamara229/JessicaCore'
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        batch: [0, 1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 109
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - run: cd research/kaggle2 && python k024_prepare.py ${{ matrix.batch }}
+      - name: K2-024R CPU verification
+        env:
+          K2_PROFILE: activation
+          K2_MINUTES: "107"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trace-${{ matrix.batch }}
+          path: cpu-*.json*
+          if-no-files-found: ignore
+          retention-days: 30
+
+  ngram_calibration_recovery:
+    needs: ple_sample
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 39
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: trace-*
+          path: activation
+      - run: python -m pip install --quiet numpy scikit-learn zstandard
+      - name: Train and validate codebooks on distinct observed embedding rows
+        run: |
+          mkdir -p calibration
+          OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python - <<'PY'
+          import json,base64,struct,hashlib
+          from collections import Counter
+          from pathlib import Path
+          import numpy as np
+          root=Path("calibration")
+          provenance="K2-024R"
+          rows=[];freq=Counter(); batches={}
+          for p in sorted(Path("activation").glob("trace-*/cpu-progress.jsonl")):
+              before=len(rows);calls=0
+              for line in p.read_text().splitlines():
+                  r=json.loads(line)
+                  if r.get("stage")=="ngram_real_row":rows.append(r)
+                  if r.get("stage")=="k24_ids":freq.update(r["ids"]);calls+=len(r["ids"])
+              batches[p.parent.name]=[calls,len(rows)-before]
+          (root/"request_counts.json").write_text(json.dumps(freq))
+          print("K024_COVERAGE",batches,sum(freq.values()),flush=True)
+          # Use a single provenance class and a consistent genuine sample width.
+          direct=[r for r in rows if r.get("evidence")=="actual_CPU_get_rows_output"]
+          rows=direct
+          if len(rows)<1024:raise RuntimeError("insufficient fresh actual gather outputs")
+          width=min((int(r["samples"]) for r in rows),default=0)
+          rows=[r for r in rows if int(r["samples"])==width]
+          counts=Counter(r["row_id"] for r in rows)
+          ids=sorted(counts,key=lambda i:hashlib.sha256(str(i).encode()).hexdigest())
+          train_ids=set(ids[::2]);test_ids=set(ids[1::2])
+          assert not train_ids&test_ids
+          summary={"source_trace":provenance,"observed_rows":len(rows),"unique_rows":len(ids),"train_unique_rows":len(train_ids),"holdout_unique_rows":len(test_ids),"real_gather_output_calibration":bool(direct),"observed_request_weight_calibration":bool(rows),"sample_width":width,"evidence":rows[0].get("evidence") if rows else None,"full_downstream_activation_calibration":False,"model_weights_modified":False,"accepted_into_model":False,"candidates":0,"passed_screen":0}
+          (root/"row_frequency.json").write_text(json.dumps({str(i):n for i,n in counts.items()},indent=2))
+          if len(train_ids)<2 or len(test_ids)<2:
+              summary["blocker"]="insufficient observed distinct rows; no synthetic replacement claimed"
+              (root/"summary.json").write_text(json.dumps(summary,indent=2));print("K22R_CALIBRATION",json.dumps(summary),flush=True)
+              raise SystemExit(1)
+          def values(r):
+              v=np.frombuffer(base64.b64decode(r["values_f32_b64"]),dtype="<f4")
+              assert len(v)==width and np.isfinite(v).all()
+              return v
+          train=np.stack([values(r) for r in rows if r["row_id"] in train_ids])
+          test=np.stack([values(r) for r in rows if r["row_id"] in test_ids])
+          # Row-weighted calibration uses frequency of actual observed gathers.
+          # Repeated observations belong to the same split by row ID.
+          def fit(x,g,k):
+              x=x.reshape(-1,g)
+              norm=np.maximum(np.sqrt(np.mean(x*x,axis=1,keepdims=True)),1e-12)
+              z=(x/norm).ravel()
+              lv=np.quantile(z,np.linspace(.03,.97,k)).astype(np.float32)
+              for _ in range(32):
+                  ix=np.argmin(abs(z[:,None]-lv[None,:]),axis=1)
+                  new=np.array([z[ix==i].mean() if (ix==i).any() else lv[i] for i in range(k)],dtype=np.float32)
+                  if np.max(abs(new-lv))<1e-6:break
+                  lv=new
+              return np.sort(lv).astype("<f2")
+          def encode(x,g,bits,levels,e):
+              x=x.reshape(-1,g);lv=levels.astype(np.float32)
+              sc=np.maximum(np.sqrt(np.mean(x*x,axis=1,keepdims=True)),1e-12)
+              for _ in range(6):
+                  ix=np.argmin(abs(x[:,:,None]-sc[:,:,None]*lv[None,None,:]),axis=2)
+                  v=lv[ix]
+                  sc=(np.sum(x*v,axis=1,keepdims=True)/np.maximum(np.sum(v*v,axis=1,keepdims=True),1e-20)).astype("<f2").astype(np.float32)
+              ix=np.argmin(abs(x[:,:,None]-sc[:,:,None]*lv[None,None,:]),axis=2).astype(np.uint8)
+              y=sc*lv[ix]
+              packed=np.packbits(((ix[:,:,None]>>np.arange(bits))&1).astype(np.uint8).reshape(len(x),-1),axis=1,bitorder="little")
+              parts=[sc.astype("<f2").view(np.uint8),packed]
+              if e:
+                  pos=np.argsort(abs(x-y),axis=1)[:,-e:].astype("<u2")
+                  exact=np.take_along_axis(x,pos.astype(np.int64),axis=1).astype("<f2")
+                  parts.extend([pos.view(np.uint8),exact.view(np.uint8)])
+              return struct.pack("<4sBIIH",b"K21Q",bits,len(x),g,e)+levels.tobytes()+np.concatenate(parts,axis=1).tobytes()
+          def decode(blob):
+              magic,b,n,g,e=struct.unpack("<4sBIIH",blob[:15]);assert magic==b"K21Q"
+              k=2**b;lv=np.frombuffer(blob[15:15+2*k],dtype="<f2").astype(np.float32)
+              rec=np.frombuffer(blob[15+2*k:],np.uint8).reshape(n,2+g*b//8+4*e)
+              sc=rec[:,:2].copy().view("<f2").astype(np.float32)
+              ix=np.sum(np.unpackbits(rec[:,2:2+g*b//8],axis=1,bitorder="little").reshape(n,g,b)*(1<<np.arange(b)),axis=2)
+              y=sc*lv[ix]
+              if e:
+                  pos=2+g*b//8;idx=rec[:,pos:pos+2*e].copy().view("<u2").astype(np.int64)
+                  exact=rec[:,pos+2*e:].copy().view("<f2").astype(np.float32)
+                  np.put_along_axis(y,idx,exact,axis=1)
+              return y.reshape(-1,width)
+          def score(a,b):
+              a=a.astype(np.float64);b=b.astype(np.float64)
+              norms=np.linalg.norm(a,axis=1);bn=np.linalg.norm(b,axis=1)
+              cos=np.sum(a*b,axis=1)/np.maximum(norms*bn,1e-30)
+              rmse=np.linalg.norm(a-b,axis=1)/np.maximum(norms,1e-30)
+              return {"global_cosine":float(np.sum(a*b)/max(np.linalg.norm(a)*np.linalg.norm(b),1e-30)),"global_relative_rmse":float(np.linalg.norm(a-b)/max(np.linalg.norm(a),1e-30)),"median_row_cosine":float(np.median(cos)),"worst_row_cosine":float(np.min(cos)),"p95_row_relative_rmse":float(np.percentile(rmse,95))}
+          candidates=[]
+          scalar_count=0
+          for g in (8,16,32,40,80,160):
+              if width%g:continue
+              for bits in (2,3,4):
+                  lv=fit(train,g,2**bits)
+                  for exc in (0,1,2):
+                      blob=encode(test,g,bits,lv,exc);y=decode(blob)
+                      assert y.shape==test.shape and np.isfinite(y).all()
+                      metric=score(test,y)
+                      bpp=8*len(blob)/test.size
+                      record={"group":g,"bits":bits,"exceptions":exc,"archive_bpp":bpp,"archive_bytes":len(blob),"train_values":int(train.size),"holdout_values":int(test.size),"metrics":metric,"levels":lv.tolist(),"screen_pass":bool(bpp<=3.0 and metric["global_cosine"]>=.99 and metric["global_relative_rmse"]<=.15 and metric["worst_row_cosine"]>=.97),"real_gather_output_calibration":bool(direct),"observed_request_weight_calibration":True,"accepted_into_model":False}
+                      record["codec"]="scalar";candidates.append(record);scalar_count+=1
+                      with (root/"candidates.jsonl").open("a") as out:out.write(json.dumps(record)+"\n")
+                      print("K22R_SCALAR_CODEBOOK",json.dumps(record),flush=True)
+          # Pair-vector quantization: a joint codebook rather than independent
+          # scalar levels; measure all physical bytes, including scales/codebook.
+          from sklearn.cluster import MiniBatchKMeans
+          import zstandard as zstd
+          def nearest(x,cent):
+              flat=x.reshape(-1,2).astype(np.float32)
+              out=np.empty(len(flat),dtype=np.uint16)
+              for off in range(0,len(flat),4096):
+                  v=flat[off:off+4096]
+                  dist=np.sum((v[:,None,:]-cent[None,:,:])**2,axis=2)
+                  out[off:off+len(v)]=np.argmin(dist,axis=1)
+              return out.reshape(x.shape[:-1])
+          for g in (40,80,160):
+              if width%g:continue
+              tr=train.reshape(-1,g//2,2).astype(np.float32)
+              te=test.reshape(-1,g//2,2).astype(np.float32)
+              norm=np.maximum(np.sqrt(np.mean(tr*tr,axis=(1,2),keepdims=True)),1e-12)
+              z=(tr/norm).reshape(-1,2)
+              for bits in (3,4,5,6,7,8):
+                  if len(z)<2**bits:continue
+                  km=MiniBatchKMeans(n_clusters=2**bits,batch_size=min(4096,len(z)),n_init=3,max_iter=80,random_state=22022)
+                  km.fit(z)
+                  levels=km.cluster_centers_.astype("<f2")
+                  cent=levels.astype(np.float32)
+                  sc=np.maximum(np.sqrt(np.mean(te*te,axis=(1,2),keepdims=True)),1e-12)
+                  for _ in range(5):
+                      ix=nearest(te/sc,cent);v=cent[ix]
+                      sc=(np.sum(te*v,axis=(1,2),keepdims=True)/np.maximum(np.sum(v*v,axis=(1,2),keepdims=True),1e-20)).astype("<f2").astype(np.float32)
+                      sc=np.maximum(sc,np.float32(2**-24))
+                  ix=nearest(te/sc,cent)
+                  packed=np.packbits(((ix.ravel()[:,None]>>np.arange(bits))&1).astype(np.uint8).ravel(),bitorder="little").tobytes()
+                  head=struct.pack("<4sBII",b"K22V",bits,len(te),g)
+                  plain=head+levels.tobytes()+sc.reshape(-1).astype("<f2").tobytes()+packed
+                  # Entropy-compress serialized metadata and index stream,
+                  # including envelope; decode independently before scoring.
+                  enc=zstd.ZstdCompressor(level=15).compress(plain)
+                  blob=b"Z"+enc if len(enc)<len(plain) else b"R"+plain
+                  restored=zstd.ZstdDecompressor().decompress(blob[1:]) if blob[0:1]==b"Z" else blob[1:]
+                  assert restored==plain
+                  magic,b,n,gg=struct.unpack("<4sBII",restored[:13]);assert magic==b"K22V"
+                  kk=2**b;pos=13+kk*4
+                  cc=np.frombuffer(restored[13:pos],dtype="<f2").astype(np.float32).reshape(kk,2)
+                  scales=np.frombuffer(restored[pos:pos+n*2],dtype="<f2").astype(np.float32).reshape(n,1,1)
+                  codes=np.unpackbits(np.frombuffer(restored[pos+n*2:],np.uint8),bitorder="little")[:n*gg//2*b].reshape(n,gg//2,b)
+                  codes=np.sum(codes*(1<<np.arange(b)),axis=2)
+                  y=(scales*cc[codes]).reshape(-1,width)
+                  assert y.shape==test.shape and np.isfinite(y).all()
+                  metric=score(test,y);bpp=8*len(blob)/test.size
+                  record={"codec":"pair_vector_entropy","group":g,"bits_per_pair":bits,"archive_bpp":bpp,"archive_bytes":len(blob),"uncompressed_bytes":len(plain),"train_values":int(train.size),"holdout_values":int(test.size),"metrics":metric,"screen_pass":bool(bpp<=3.0 and metric["global_cosine"]>=.99 and metric["global_relative_rmse"]<=.15 and metric["worst_row_cosine"]>=.97),"real_gather_output_calibration":bool(direct),"accepted_into_model":False}
+                  candidates.append(record)
+                  with (root/"candidates.jsonl").open("a") as out:out.write(json.dumps(record)+"\n")
+                  print("K22R_VECTOR_CODEBOOK",json.dumps(record),flush=True)
+          summary.update(requests=sum(freq.values()),batches=batches,coverage_ok=sum(freq.values())>=100000 and len(batches)==4,passed_at_2_1=sum(c["screen_pass"] and c["archive_bpp"]<=2.1 for c in candidates))
+          sensitivity=[]
+          for bits in (1,2,4,6):
+              scale=np.maximum(np.max(np.abs(test),axis=1,keepdims=True),1e-12)
+              m=2**bits-1
+              y=(np.rint((test/scale+1)*m/2)*2/m-1)*scale
+              for row,err in zip((r for r in rows if r["row_id"] in test_ids),np.linalg.norm(test-y,axis=1)/np.maximum(np.linalg.norm(test,axis=1),1e-12)):
+                  i=row["row_id"]
+                  sensitivity.append([i, freq[i],bits,float(err)])
+          (root/"row_id_requests_bits_relative_error.json").write_text(json.dumps(sensitivity))
+          summary["scalar_candidates"]=scalar_count
+          summary["vector_candidates"]=len(candidates)-scalar_count
+          summary.update({"candidates":len(candidates),"passed_screen":sum(x["screen_pass"] for x in candidates),"best_under_3bpp":max((x for x in candidates if x["archive_bpp"]<=3),key=lambda x:x["metrics"]["global_cosine"],default=None),"train_values":int(train.size),"holdout_values":int(test.size),"note":"Observed runtime-requested embedding rows, with provenance reported; limited sample, no downstream model regression tests, no weight integration."})
+          (root/"summary.json").write_text(json.dumps(summary,indent=2))
+          print("K22R_CALIBRATION",json.dumps(summary),flush=True)
+          if not summary["coverage_ok"]:raise SystemExit("insufficient coverage")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kaggle2-k024r-calibration
+          path: calibration/
+          retention-days: 30
