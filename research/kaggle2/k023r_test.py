@@ -37,3 +37,15 @@ with patch("time.sleep"),patch("subprocess.run",return_value=bad) as call:
     else:raise AssertionError
     assert call.call_count==4
 print("K023R_PREFLIGHT_OK")
+from types import SimpleNamespace
+import math
+numpy=SimpleNamespace(prod=math.prod)
+extract(remote,"collect_inventory")
+counts={}
+collect_inventory(counts,SimpleNamespace(tensors=[]))
+assert counts=={}
+for name,group in [('blk.4.ffn_down_exps.weight','experts'),('per_layer_token_embd.weight','ple'),('output.weight','other')]:
+    t=SimpleNamespace(name=name,shape=[10,20],n_bytes=50)
+    collect_inventory(counts,SimpleNamespace(tensors=[t]))
+    assert counts[group]==dict(parameters=200,tensor_bytes=50,count=1)
+print("GGUF_INVENTORY_OK")
