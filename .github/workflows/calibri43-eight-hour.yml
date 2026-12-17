@@ -1,0 +1,21 @@
+name: Calibri4.3 Full CORE and Language Recovery (8h budget)
+on:
+  push:
+    branches: [research/calibri4-global-language-20261215]
+    paths: ['.github/workflows/calibri43-eight-hour.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: calibri-primary-language-single-lineage
+  cancel-in-progress: false
+jobs:
+  stage1:
+    uses: ./.github/workflows/calibri43-stage.yml
+    with:
+      stage: 1
+  stage2:
+    needs: stage1
+    uses: ./.github/workflows/calibri43-stage.yml
+    with:
+      stage: 2
