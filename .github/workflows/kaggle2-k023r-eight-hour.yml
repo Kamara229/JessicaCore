@@ -10,7 +10,7 @@ permissions:
   actions: read
 concurrency:
   group: qwen-kaggle-k01a
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   preflight:
     runs-on: ubuntu-latest
@@ -33,7 +33,9 @@ jobs:
                   tree=ast.parse(src)
                   if name in ("physical_storage","runtime","multi_layer","ple_sample","thinking"):
                       remote=next(x.value.value for x in ast.walk(tree) if isinstance(x,ast.Assign) and isinstance(x.value,ast.Constant) and isinstance(x.value.value,str) and any(isinstance(t,ast.Name) and t.id=="code" for t in x.targets))
-                      assert remote.index("dependency_preflight")<remote.index("first_shard_verified") or remote.index("dependency_preflight")<remote.index("first=\"UD-IQ1_S/")
+                      assert remote.index("dependency_preflight")<remote.index("first=\"UD-IQ1_S/")
+                      assert remote.index("def checkpoint(")<remote.index("checkpoint(\"hardware\"")
+                      assert "checkpoint(\"dependency_preflight\"" not in remote
                       compile(remote,"remote","exec");n+=1
                   if name=="ngram_calibration_recovery":assert "prior-activation" not in src and 'provenance="K2-023R"' in src
           assert n==5
@@ -397,7 +399,7 @@ jobs:
                       importlib.invalidate_caches()
                       import gguf, zstandard, requests, numpy
                       from gguf import GGUFReader
-                      checkpoint("dependency_preflight",{"gguf":True,"zstandard":True,"requests":True,"numpy":True,"pinned_llama_commit":r["runtime"]["commit"]})
+                      print("K2_CPU_PROGRESS "+json.dumps({"stage":"dependency_preflight","gguf":True,"zstandard":True,"requests":True,"numpy":True,"pinned_llama_commit":r["runtime"]["commit"]}),flush=True)
                       phase="download"
                       first="UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf"
                       p=Path(hf_hub_download("unsloth/Qwen3.8-Flash-Next-GGUF",first,revision="f5d175de2cf7f720d45d6064019a81fcf056e986",local_dir=str(root/"model")))
@@ -1237,7 +1239,7 @@ jobs:
                       importlib.invalidate_caches()
                       import gguf, zstandard, requests, numpy
                       from gguf import GGUFReader
-                      checkpoint("dependency_preflight",{"gguf":True,"zstandard":True,"requests":True,"numpy":True,"pinned_llama_commit":r["runtime"]["commit"]})
+                      print("K2_CPU_PROGRESS "+json.dumps({"stage":"dependency_preflight","gguf":True,"zstandard":True,"requests":True,"numpy":True,"pinned_llama_commit":r["runtime"]["commit"]}),flush=True)
                       phase="download"
                       first="UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf"
                       p=Path(hf_hub_download("unsloth/Qwen3.8-Flash-Next-GGUF",first,revision="f5d175de2cf7f720d45d6064019a81fcf056e986",local_dir=str(root/"model")))
@@ -2077,7 +2079,7 @@ jobs:
                       importlib.invalidate_caches()
                       import gguf, zstandard, requests, numpy
                       from gguf import GGUFReader
-                      checkpoint("dependency_preflight",{"gguf":True,"zstandard":True,"requests":True,"numpy":True,"pinned_llama_commit":r["runtime"]["commit"]})
+                      print("K2_CPU_PROGRESS "+json.dumps({"stage":"dependency_preflight","gguf":True,"zstandard":True,"requests":True,"numpy":True,"pinned_llama_commit":r["runtime"]["commit"]}),flush=True)
                       phase="download"
                       first="UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf"
                       p=Path(hf_hub_download("unsloth/Qwen3.8-Flash-Next-GGUF",first,revision="f5d175de2cf7f720d45d6064019a81fcf056e986",local_dir=str(root/"model")))
@@ -2917,7 +2919,7 @@ jobs:
                       importlib.invalidate_caches()
                       import gguf, zstandard, requests, numpy
                       from gguf import GGUFReader
-                      checkpoint("dependency_preflight",{"gguf":True,"zstandard":True,"requests":True,"numpy":True,"pinned_llama_commit":r["runtime"]["commit"]})
+                      print("K2_CPU_PROGRESS "+json.dumps({"stage":"dependency_preflight","gguf":True,"zstandard":True,"requests":True,"numpy":True,"pinned_llama_commit":r["runtime"]["commit"]}),flush=True)
                       phase="download"
                       first="UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf"
                       p=Path(hf_hub_download("unsloth/Qwen3.8-Flash-Next-GGUF",first,revision="f5d175de2cf7f720d45d6064019a81fcf056e986",local_dir=str(root/"model")))
@@ -3757,7 +3759,7 @@ jobs:
                       importlib.invalidate_caches()
                       import gguf, zstandard, requests, numpy
                       from gguf import GGUFReader
-                      checkpoint("dependency_preflight",{"gguf":True,"zstandard":True,"requests":True,"numpy":True,"pinned_llama_commit":r["runtime"]["commit"]})
+                      print("K2_CPU_PROGRESS "+json.dumps({"stage":"dependency_preflight","gguf":True,"zstandard":True,"requests":True,"numpy":True,"pinned_llama_commit":r["runtime"]["commit"]}),flush=True)
                       phase="download"
                       first="UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf"
                       p=Path(hf_hub_download("unsloth/Qwen3.8-Flash-Next-GGUF",first,revision="f5d175de2cf7f720d45d6064019a81fcf056e986",local_dir=str(root/"model")))
