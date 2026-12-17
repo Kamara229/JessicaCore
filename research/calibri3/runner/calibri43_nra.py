@@ -2,6 +2,7 @@
 No assertion of an exact analytical derivative; packed NRA weights remain frozen.
 """
 import ctypes as C
+import os
 from pathlib import Path
 import numpy as np
 import torch as T
@@ -12,6 +13,8 @@ class NRA:
   self.lib.nra43_open.argtypes=[C.c_char_p]*3;self.lib.nra43_open.restype=C.c_void_p
   self.lib.nra43_run.argtypes=[C.c_void_p,C.c_void_p,C.c_size_t,C.c_void_p];self.lib.nra43_run.restype=C.c_int
   r=W/"portable_f55"
+  os.environ['C3_A910_ROLE_PLAN']=str(r/'ROLE')
+  self.rng=np.random.default_rng(4307)
   self.p=self.lib.nra43_open(*[str(r/n).encode() for n in ("NRA_GRAPH.bin","NRA_JOINT.bin","NRA_BALANCE.bin")]);assert self.p
  def correction(self,x):
   a=np.ascontiguousarray(x,dtype=np.float32);assert a.ndim==3 and a.shape[0]==6 and a.shape[2]==320
@@ -28,7 +31,7 @@ class Residual(T.autograd.Function):
  @staticmethod
  def backward(ctx,g):
   x,=ctx.saved_tensors;a=x.numpy();gg=g.detach().numpy()
-  rng=np.random.default_rng(4307);grad=np.zeros_like(a);eps=.002
+  rng=ctx.nra.rng;grad=np.zeros_like(a);eps=.002
   # Directional derivative of the native correction, not the identity path.
   # Four random probes; clip the noisy projected estimate for stability.
   for _ in range(4):
