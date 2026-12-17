@@ -90,7 +90,7 @@ def joint(bank,head,samples,rnd,mode,depth,full_allowed=True):
     v=forward(net,p,1 if ds!=1 else 8)[0][s]
     # Both depths supervised; penalize deterioration at deeper depth.
     shallow=F.cross_entropy(z[None,:],gold);other=F.cross_entropy(v[None,:],gold)
-    pen=F.relu(other-shallow.detach()) if ds==1 else F.relu(shallow.detach()-other)
+    pen=F.relu(other-shallow.detach()) if ds==1 else other.new_zeros(())
     (.45*other/len(jj)+.15*pen/len(jj)).backward()
    used.append((p,s,y,kind))
   cn=float(T.nn.utils.clip_grad_norm_(net.params,1.));hn=float(T.nn.utils.clip_grad_norm_(weights,1.))
