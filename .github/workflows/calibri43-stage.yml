@@ -1,0 +1,82 @@
+name: Calibri4.3 full CORE recovery stage
+on:
+  workflow_call:
+    inputs:
+      stage:
+        required: true
+        type: number
+permissions:
+  contents: read
+  actions: read
+env:
+  OMP_NUM_THREADS: '2'
+  OMP_DYNAMIC: 'FALSE'
+  OPENBLAS_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+jobs:
+  language:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      WIDE_NIGHT_STAGE: '1'
+      CALIBRI4_STAGE: '1'
+      C4_CORPUS_STAGE: ${{ inputs.stage }}
+    steps:
+      - name: Establish four-hour maximum
+        run: echo "DIRECT_DEADLINE=$(($(date +%s) + 235*60))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Static undefined-name and import checks
+        run: |
+          python -m pip install --retries 1 --timeout 40 ruff==0.15.7
+          python -m ruff check --isolated --select F821,F822,F823 research/calibri3/runner/{primary_language_worker,primary_words_worker,head_width_worker,head_width_compile,joint_shadow,calibri4_beta_shadow,head128_joint_worker,wide_night_worker,wide_night_restore,calibri4_beta_worker,calibri4_beta_restore,calibri4_beta_compile,calibri4_corpus_base,calibri4_corpus_worker,calibri4_corpus_restore}.py
+          python -m ruff check --isolated --select F403,F405,F821,F822,F823 research/calibri3/runner/{calibri4_corpus_worker,calibri4_corpus_restore}.py
+      - name: Recover immutable primary CORE and HEAD
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m py_compile research/calibri3/runner/{primary_language_worker,primary_words_worker,head_width_worker,head_width_compile,joint_shadow,calibri4_beta_shadow,head128_joint_worker,wide_night_worker,wide_night_restore,calibri4_beta_worker,calibri4_beta_restore,calibri4_beta_compile,calibri4_corpus_base,calibri4_corpus_worker,calibri4_corpus_restore}.py
+          python -m py_compile research/calibri3/runner/{calibri41_arch_shadow,calibri42_night_base,calibri42_night_worker,calibri41_arch_restore}.py
+          python -m ruff check --isolated --select F821,F822,F823 research/calibri3/runner/{calibri42_night_base,calibri42_night_worker}.py
+          python -m py_compile research/calibri3/runner/calibri43_*.py
+          python -m ruff check --isolated --select F821,F822,F823 research/calibri3/runner/calibri43_*.py
+          if [[ "$C4_CORPUS_STAGE" == 1 ]]; then
+            python research/calibri3/runner/calibri43_restore.py
+          else
+            python research/calibri3/runner/calibri4_corpus_restore.py
+          fi
+      - name: Install CPU backend and rebuild native execution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install --retries 1 --timeout 40 numpy==2.3.5 scipy==1.17.0
+          python -m pip install --retries 1 --timeout 40 torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pkg-config --exists libpcre2-8 || (sudo apt-get update && sudo apt-get install -y libpcre2-dev zlib1g-dev)
+          bash research/calibri3/runner/bootstrap.sh "$RUNNER_TEMP/calibri"
+          cp research/calibri3/runner/{sfl_train,sfl_attest,sfl_milp,gqm_native,head_direct_worker,gfl01_worker,primary_language_worker,primary_words_worker,head_width_worker,joint_shadow,calibri4_beta_shadow,head128_joint_worker,wide_night_worker,calibri4_beta_worker,calibri4_corpus_base,calibri4_corpus_worker,calibri41_arch_shadow,calibri42_night_base,calibri42_night_worker,calibri43_nra,calibri43_full_shadow,calibri43_joint,calibri43_worker}.py "$RUNNER_TEMP/calibri/"
+          python research/calibri3/runner/calibri41_arch_compile.py "$RUNNER_TEMP/calibri"
+          if ! python research/calibri3/runner/calibri43_compile.py "$RUNNER_TEMP/calibri"; then echo "C43_NRA_BRIDGE_UNAVAILABLE: safe native boundary fallback"; fi
+          cc -O2 -I "$RUNNER_TEMP/calibri/portable_f55/src" research/calibri3/runner/wide_night_tok.c "$RUNNER_TEMP/calibri/portable_f55/src/native_tokenizer.c" -lpcre2-8 -lz -o "$RUNNER_TEMP/calibri/night_tok"
+          cc -O2 -I "$RUNNER_TEMP/calibri/portable_f55/src" research/calibri3/runner/calibri4_corpus_tok.c "$RUNNER_TEMP/calibri/portable_f55/src/native_tokenizer.c" -lpcre2-8 -lz -o "$RUNNER_TEMP/calibri/corpus_tok"
+      - name: Sequential joint training with native free-generation acceptance
+        run: |
+          remaining=$(( DIRECT_DEADLINE - $(date +%s) ))
+          if (( remaining <= 0 )); then exit 1; fi
+          rc=0
+          timeout --signal=TERM --kill-after=5s "$remaining" python -u "$RUNNER_TEMP/calibri/calibri43_worker.py" || rc=$?
+          if [[ "$rc" == 124 || "$rc" == 137 ]] && [[ -f direct-state/calibri4_corpus/selected/SELECTION.json ]]; then echo "PRIMARY_BUDGET_CHECKPOINT_RETAINED"; exit 0; fi
+          exit "$rc"
+      - name: Preserve selected physical pair and all round evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: calibri4-corpus-stage-${{ inputs.stage }}
+          path: |
+            direct-state/calibri4_corpus/
+            direct-state/GFL_IDENTITY.json
+            direct-state/PREPARED.json
+            research/calibri3/runner/calibri43_*.py
+          retention-days: 90
+          if-no-files-found: warn
