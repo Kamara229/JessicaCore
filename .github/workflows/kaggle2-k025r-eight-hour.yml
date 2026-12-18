@@ -1,0 +1,86 @@
+name: Kaggle 2.0 K2-025R indexed PLE and paired CPU inference
+on:
+  push:
+    branches:
+      - research/qwen-kaggle
+    paths:
+      - .github/workflows/kaggle2-k025r-eight-hour.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python research/kaggle2/k023r_test.py
+      - run: python -m pip install --quiet numpy scipy scikit-learn zstandard
+      - run: OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python research/kaggle2/k025_test.py
+
+  ple_sample:
+    needs: preflight
+    if: github.run_attempt == 1 && github.repository == 'Kamara229/JessicaCore'
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        batch: [0, 1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 113
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - run: cd research/kaggle2 && python k025_prepare.py ${{ matrix.batch }}
+      - name: K2-025R CPU verification
+        env:
+          K2_PROFILE: ple25
+          K2_MINUTES: "110"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k25-batch-${{ matrix.batch }}
+          path: cpu-*.json*
+          if-no-files-found: ignore
+          retention-days: 30
+
+
+  audit:
+    if: ${{ always() && !cancelled() }}
+    needs: [preflight, ple_sample]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: k25-batch-*
+          path: batches
+      - run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          reports=[]
+          for p in Path("batches").glob("*/cpu-progress.jsonl"):
+              stages=[json.loads(line) for line in p.read_text().splitlines()]
+              reports.append({"batch":p.parent.name,"samples":[x for x in stages if x.get("stage")=="k25_physical_sample"],"pairs":[x for x in stages if x.get("stage")=="k25_pair"],"errors":[x for x in stages if x.get("stage")=="corrective_error"]})
+          out={"reports":reports,"planned_primary_pairs":200,"actual_primary_pairs":sum(x["paired"] for r in reports for x in r["pairs"] if x["label"]=="k25_8bit_vector"),"full_model_packed":False}
+          print("K25_AUDIT",json.dumps(out))
+          Path("k25-audit.json").write_text(json.dumps(out,indent=2))
+          assert len(reports)==4 and all(any(x["hits"]>0 and x["paired"]>0 for x in r["pairs"]) for r in reports),"native PLE coverage incomplete"
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k25-audit
+          path: k25-audit.json
