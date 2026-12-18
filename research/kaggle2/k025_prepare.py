@@ -18,7 +18,8 @@ s=sub(s,'            r["benchmark"]={"protocol"',f'            if profile=="ple2
 s=sub(s,'            elif profile=="activation":','            elif profile=="ple25":\n'+ '\n'.join('                '+l for l in (f'K25_BATCH={batch}\n'+Path('k025_codec.py').read_text()+'\n'+Path('k025_branch.py').read_text()).splitlines())+'\n            elif profile=="activation":')
 # Avoid global statement inside remote module? timed_suite is a function at module scope.
 s=sub(s,'                        attempt["ngram_gather_markers"]=', '                        attempt["k25_markers"]=[line[:200] for line in lines if "K25_PLE" in line][-30:]\n                        attempt["ngram_gather_markers"]=')
-s=s.replace('"zstandard",str(source/"gguf-py")','"zstandard","scipy","scikit-learn",str(source/"gguf-py")')
+# Outside the Jupyter kernel: install gguf without replacing the isolated NumPy stack.
+s=sub(s,'"-m","pip","install","--quiet","zstandard",str(source/"gguf-py")','"-m","pip","install","--quiet","--no-deps",str(source/"gguf-py")')
 compile(s,str(p),'exec');p.write_text(s)
 q=Path('k023r_native.py');v=q.read_text().replace('32768','250000')
 hook=Path("k025_hook.cpp").read_text()
@@ -41,4 +42,7 @@ ops.write_text(s)
 compile(v,str(q),'exec');q.write_text(v)
 p=Path('k023r_session.py');s=p.read_text().replace('kaggle2-k023r-','kaggle2-k025r-')
 s=sub(s,'        return "CAPABILITY_BENCHMARK_RECORDED"','        if os.environ["K2_PROFILE"]=="ple25" and not report.get("k25",{}).get("native_ple_verified"):return "K25_NATIVE_PLE_NOT_VERIFIED"\n        return "CAPABILITY_BENCHMARK_RECORDED"')
+bootstrap=Path("k025_bootstrap.py").read_text()
+s=sub(s,'        value=execute(code,"json.dumps(r)",seconds+60)',f'        bootstrap={bootstrap!r}\n        wrapper=bootstrap+"\\nr=run_isolated("+repr(code)+","+str(seconds)+")\\n"\n        value=execute(wrapper,"json.dumps(r)",seconds+60)')
+compile(s,str(p),'exec')
 p.write_text(s)
