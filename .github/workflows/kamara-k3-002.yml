@@ -1,0 +1,150 @@
+name: Kamara 1.0 K3-002 ten-hour recovery and development
+on:
+  push:
+    branches:
+      - research/kamara-1
+    paths:
+      - .github/workflows/kamara-k3-002.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd research/kaggle2
+          python k023r_test.py
+          python k3b_test.py
+          python -m py_compile k3b_remote.py k3b_prepare.py
+          python k3b_prepare.py recovery
+          python -m py_compile k023r_session.py k3b_payload.py
+  recovery:
+    needs: [preflight]
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - run: cd research/kaggle2 && python k3b_prepare.py recovery
+      - name: Kamara recovery CPU session
+        env:
+          K2_PROFILE: recovery
+          K2_MINUTES: "82"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-002-recovery
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  expand:
+    needs: [recovery]
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 195
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - run: cd research/kaggle2 && python k3b_prepare.py expand
+      - name: Kamara expand CPU session
+        env:
+          K2_PROFILE: expand
+          K2_MINUTES: "187"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-002-expand
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  train:
+    needs: [recovery, expand]
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 190
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-002-recovery
+          path: k3b-input/recovery
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-002-expand
+          path: k3b-input/expand
+      - run: cd research/kaggle2 && python k3b_prepare.py train
+      - name: Kamara train CPU session
+        env:
+          K2_PROFILE: train
+          K2_MINUTES: "182"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-002-train
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  quant:
+    needs: [train]
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-002-train
+          path: k3b-input/train
+      - run: cd research/kaggle2 && python k3b_prepare.py quant
+      - name: Kamara quant CPU session
+        env:
+          K2_PROFILE: quant
+          K2_MINUTES: "112"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-002-quant
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
