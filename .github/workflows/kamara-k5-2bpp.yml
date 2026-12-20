@@ -1,4 +1,4 @@
-name: Kamara K3-005 | physical 2 bpp paired quality
+name: Kamara K3-005R | physical 2 bpp paired quality
 on:
   push:
     branches:
@@ -37,9 +37,9 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
       - run: cd research/kaggle2 && python k5prepare.py
-      - name: Pack and evaluate Kamara CPU
+      - name: K5R pack, baseline, release temporary PLE and evaluate
         env:
-          K2_PROFILE: k5-paired
+          K2_PROFILE: k5r
           K2_MINUTES: "345"
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
           K2_SMOKE: "false"
@@ -47,7 +47,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: kamara-k5-2bpp-search
+          name: kamara-k5r-paired-report
           path: cpu-*.json*
           if-no-files-found: warn
           retention-days: 30

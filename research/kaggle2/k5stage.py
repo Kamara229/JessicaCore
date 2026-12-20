@@ -71,12 +71,14 @@
         offset=int(t.data_offset);size=int(t.n_bytes)
         assert 0<=shard.stat().st_size-offset-size<1024
         del t,reader
+        field=None  # Release the final GGUF metadata mmap before removing the scratch copy.
+        gc.collect()
         alt=root/"candidate";alt.mkdir()
         for x in entries[:2]:os.link(md/x.rfilename,alt/Path(x.rfilename).name)
         alternate=alt/first.name
-        assert shutil.disk_usage(root).free>36000000000
+        assert shutil.disk_usage(root).free>8_000_000_000
         archive=root/"ple.k5"
-        sha=pack_ple(shard,offset,size,archive,alt/shard.name,levels,emit)
+        sha=pack_ple(shard,offset,size,archive,levels,emit)
         header=json.dumps(dict(codec="K5-IQ4NL-512-v1",offset=offset,size=size,sha256=sha,unchanged=manifest[:2],router_layer=target,k=candidate_k),sort_keys=True).encode()
         (root/"manifest.k5").write_bytes(header)
         original=sum(x.size for x in entries)
@@ -86,7 +88,21 @@
         TASKS.extend(tasks("blind",20))
         r["runs"]=[]
         for label in ("reference","compressed"):
-            until=deadline-420 if label=="compressed" else time.monotonic()+(deadline-time.monotonic()-480)/2
+            if label=="compressed":
+                assert r["runs"][0]["runtime_verified"] and len(r["runs"][0]["results"])==44
+                # Only release the disposable, pinned download inside this session.
+                gc.collect()
+                assert shard.resolve().is_relative_to(root.resolve()) and not shard.is_symlink()
+                assert shard.stat().st_nlink==1 and shard.name.endswith("-00003-of-00003.gguf")
+                with shard.open("rb") as f:assert hashlib.file_digest(f,"sha256").hexdigest()==manifest[2]["sha256"]
+                with archive.open("rb") as f:assert hashlib.file_digest(f,"sha256").hexdigest()==r["storage"]["sha256"]
+                expected_size=shard.stat().st_size
+                shard.unlink()
+                emit("released_temp_ple",free=shutil.disk_usage(root).free)
+                assert shutil.disk_usage(root).free>expected_size+1_000_000_000
+                r["decoded_sha256"]=unpack_ple(archive,alt/shard.name,offset,size,expected_size,levels,emit)
+                emit("decode_verified",sha256=r["decoded_sha256"])
+            until=deadline-420 if label=="compressed" else time.monotonic()+(deadline-time.monotonic()-1500)/2
             result=suite(label,candidate_k,until)
             r["runs"].append(result)
             emit("suite_done",label=label,count=len(result["results"]),correct=score(result["results"]))
@@ -97,13 +113,16 @@
         r["scores"]={z["label"]:score(z["results"]) for z in r["runs"]}
         # Evidence of shard integrity, not a new checkpoint.
         verified=[]
-        for x in manifest:
+        for x in manifest[:2]:
             with (md/x["path"]).open("rb") as f:sha=hashlib.file_digest(f,"sha256").hexdigest()
             verified.append(sha==x["sha256"])
-        r["original_shards_restored"]=all(verified)
-        r["verified"]=r["original_shards_restored"] and r["complete_matrix"] and not r["errors"] and all(z["runtime_verified"] for z in r["runs"])
+        r["unchanged_shards_verified"]=all(verified) and bool(r.get("decoded_sha256"))
+        r["verified"]=r["unchanged_shards_verified"] and r["complete_matrix"] and not r["errors"] and all(z["runtime_verified"] for z in r["runs"])
         r["pilot_pass"]=r["verified"] and packed*8<=2*total and not r["regressions"]
         emit("paired_gate",scores=r["scores"],regressions=r["regressions"],pilot_pass=r["pilot_pass"])
-except Exception as e:err(phase,e)
+except Exception as e:
+    import traceback
+    emit("failure_chain",details=traceback.format_exc()[-2500:])
+    err(phase,e)
 r["elapsed_seconds"]=round(time.monotonic()-start,1)
 emit("k5_final",verified=r["verified"],elapsed_seconds=r["elapsed_seconds"],errors=r["errors"])

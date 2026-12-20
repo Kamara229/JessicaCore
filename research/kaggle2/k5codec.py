@@ -23,7 +23,7 @@ def decode(raw,levels):
     out[:,:2].reshape(-1,16,2)[:]=d.view('u1')[:,None,:]
     out[:,2:]=q[:,:16]|(q[:,16:]<<4)
     return out.tobytes()
-def pack_ple(path,offset,size,archive,decoded,levels,progress):
+def pack_ple(path,offset,size,archive,levels,progress):
     import hashlib
     assert size%288==0 and offset+size<=path.stat().st_size
     step=288*4096
@@ -35,15 +35,31 @@ def pack_ple(path,offset,size,archive,decoded,levels,progress):
             a.write(encode(raw,levels))
             if i%(step*1024)==0:progress('pack',fraction=i/size)
         tail=f.read();a.write(tail)
+        import os
+        a.flush();os.fsync(a.fileno())
     assert archive.stat().st_size==path.stat().st_size-size+size//288*66
-    with archive.open('rb') as a,decoded.open('xb') as g:
-        g.write(a.read(offset))
-        for i in range(0,size,step):
-            buf=a.read(min(step,size-i)//288*66)
-            block=decode(buf,levels)
-            assert len(block)==min(step,size-i)
-            g.write(block)
-            if i%(step*1024)==0:progress('decode',fraction=i/size)
-        g.write(a.read())
-    assert path.stat().st_size==decoded.stat().st_size
     with archive.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+
+def unpack_ple(archive,decoded,offset,size,expected,levels,progress):
+    import hashlib,os
+    digest=hashlib.sha256()
+    step=288*4096
+    with archive.open('rb') as a,decoded.open('xb') as g:
+        def put(data):
+            digest.update(data)
+            assert g.write(data)==len(data)
+        put(a.read(offset))
+        for i in range(0,size,step):
+            n=min(step,size-i)
+            buf=a.read(n//288*66)
+            if len(buf)!=n//288*66:raise IOError("short PLE archive")
+            block=decode(buf,levels)
+            assert len(block)==n
+            put(block)
+            if i%(step*1024)==0:progress('decode',fraction=i/size)
+        put(a.read())
+        g.flush()
+        os.fsync(g.fileno())
+    assert decoded.stat().st_size==expected
+    with decoded.open('rb') as g:assert hashlib.file_digest(g,'sha256').digest()==digest.digest()
+    return digest.hexdigest()
