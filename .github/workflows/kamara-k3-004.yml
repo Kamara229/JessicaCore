@@ -1,0 +1,84 @@
+name: Kamara Large K3-004 — ten-hour architecture study
+on:
+  push:
+    branches:
+      - research/kamara-1
+    paths:
+      - .github/workflows/kamara-k3-004.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd research/kaggle2
+          python k023r_test.py
+          python k3large_test.py
+          python -m py_compile k3large_prepare.py k3large_stage.py
+  search:
+    needs: [preflight]
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - run: cd research/kaggle2 && python k3large_prepare.py search
+      - name: Kamara architectural search CPU session
+        env:
+          K2_PROFILE: k3large-search
+          K2_MINUTES: "342"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-004-search
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  verify:
+    needs: [search]
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 245
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-004-search
+          path: k3large-input/search
+      - run: cd research/kaggle2 && python k3large_prepare.py verify
+      - name: Kamara architectural verify CPU session
+        env:
+          K2_PROFILE: k3large-verify
+          K2_MINUTES: "237"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-004-verify
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
