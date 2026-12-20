@@ -1,0 +1,37 @@
+name: Stop superseded Kamara K3-003
+on:
+  push:
+    branches:
+      - research/kamara-1
+    paths:
+      - .github/workflows/kamara-stop-k3-003.yml
+permissions:
+  contents: read
+  actions: write
+jobs:
+  stop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET: "50598735722"
+    steps:
+      - name: Cancel only the superseded run
+        run: |
+          set -euo pipefail
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TARGET")"
+          jq -e '.head_branch=="research/kamara-1" and .name=="Kamara 1.0 K3-003 ten-hour intelligence and compression"' <<< "$run" >/dev/null
+          if [ "$(jq -r .status <<< "$run")" != completed ]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$TARGET/cancel" --silent
+            echo "Cancellation requested for $TARGET"
+          fi
+          for i in $(seq 1 100); do
+            run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TARGET")"
+            status="$(jq -r .status <<< "$run")"
+            if [ "$status" = completed ]; then
+              echo "Superseded run terminal: $(jq -r .conclusion <<< "$run")"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
