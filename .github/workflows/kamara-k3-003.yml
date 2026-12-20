@@ -1,0 +1,183 @@
+name: Kamara 1.0 K3-003 ten-hour intelligence and compression
+on:
+  push:
+    branches:
+      - research/kamara-1
+    paths:
+      - .github/workflows/kamara-k3-003.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd research/kaggle2
+          python k023r_test.py
+          python k3b_test.py
+          python k3c_test.py
+          python -m py_compile k3c_prepare.py k3c_stage.py k3c_protocol.py
+  audit:
+    needs: [preflight]
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 160
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-002-expand
+          path: k3c-input/previous-data
+          github-token: ${{ github.token }}
+          run-id: 50540233321
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-002-train
+          path: k3c-input/previous-train
+          github-token: ${{ github.token }}
+          run-id: 50540233321
+      - run: cd research/kaggle2 && python k3c_prepare.py audit
+      - name: Kamara audit CPU session
+        env:
+          K2_PROFILE: k3c-audit
+          K2_MINUTES: "152"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-003-audit
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  train:
+    needs: [audit]
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 210
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-002-expand
+          path: k3c-input/previous-data
+          github-token: ${{ github.token }}
+          run-id: 50540233321
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-002-train
+          path: k3c-input/previous-train
+          github-token: ${{ github.token }}
+          run-id: 50540233321
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-003-audit
+          path: k3c-input/audit
+      - run: cd research/kaggle2 && python k3c_prepare.py train
+      - name: Kamara train CPU session
+        env:
+          K2_PROFILE: k3c-train
+          K2_MINUTES: "202"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-003-train
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  route:
+    needs: [train]
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 105
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-002-expand
+          path: k3c-input/previous-data
+          github-token: ${{ github.token }}
+          run-id: 50540233321
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-003-train
+          path: k3c-input/train
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-003-audit
+          path: k3c-input/audit
+      - run: cd research/kaggle2 && python k3c_prepare.py route
+      - name: Kamara route CPU session
+        env:
+          K2_PROFILE: k3c-route
+          K2_MINUTES: "97"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-003-route
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  quant:
+    needs: [route]
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-003-train
+          path: k3c-input/train
+      - run: cd research/kaggle2 && python k3c_prepare.py quant
+      - name: Kamara quant CPU session
+        env:
+          K2_PROFILE: k3c-quant
+          K2_MINUTES: "112"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-003-quant
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
