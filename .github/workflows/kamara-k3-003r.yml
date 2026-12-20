@@ -1,0 +1,107 @@
+name: Kamara 1.0 K3-003R structural knowledge transfer
+on:
+  push:
+    branches:
+      - research/kamara-1
+    paths:
+      - .github/workflows/kamara-k3-003r.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm superseded workflow is terminal
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50598735722" | jq -e '.status=="completed" and .conclusion=="cancelled"'
+      - run: |
+          cd research/kaggle2
+          python k023r_test.py
+          python k3r_test.py
+          python -m py_compile k3r_prepare.py k3r_stage.py
+  transfer:
+    needs: [preflight]
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-002-train
+          path: k3r-input/previous-train
+          github-token: ${{ github.token }}
+          run-id: 50540233321
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-002-expand
+          path: k3r-input/previous-data
+          github-token: ${{ github.token }}
+          run-id: 50540233321
+      - run: cd research/kaggle2 && python k3r_prepare.py transfer
+      - name: Kamara architectural transfer CPU session
+        env:
+          K2_PROFILE: k3r-transfer
+          K2_MINUTES: "342"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-003r-transfer
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  verify:
+    needs: [transfer]
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 245
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-002-train
+          path: k3r-input/previous-train
+          github-token: ${{ github.token }}
+          run-id: 50540233321
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-003r-transfer
+          path: k3r-input/transfer
+      - run: cd research/kaggle2 && python k3r_prepare.py verify
+      - name: Kamara architectural verify CPU session
+        env:
+          K2_PROFILE: k3r-verify
+          K2_MINUTES: "237"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-003r-verify
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
