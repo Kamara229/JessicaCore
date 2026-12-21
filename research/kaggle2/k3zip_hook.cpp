@@ -6,6 +6,8 @@
 #include <unordered_set>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
+#include <cstdint>
 struct k35_ple {
     std::vector<uint8_t> data;
     std::vector<uint32_t> ids;
