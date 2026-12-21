@@ -27,6 +27,7 @@ patch='''def patch_zip(src):
 '''.replace("HOOK",repr(hook))
 src=src[:pos]+Path("k3code_tasks.py").read_text()+"\n"+Path("k3zip_codec.py").read_text()+"\n"+patch+"\n"+src[pos:]+Path("k3zip_stage.py").read_text()
 src=src.replace('r["runtime_patch_sha256"]=patch_runtime(src)','r["runtime_patch_sha256"]=patch_runtime(src);r["ple_patch_sha256"]=patch_zip(src)')
+src=src.replace('splitlines()[-12:]','splitlines()[-60:]')
 src=src.replace("__LARGE_PHASE__",repr(phase)).replace("__LARGE_INPUTS__",repr(inputs))
 compile(src,"k3zip_payload","exec");Path("k3zip_payload.py").write_text(src)
 p=Path("k023r_session.py");s=p.read_text()
