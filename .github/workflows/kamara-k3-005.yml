@@ -1,4 +1,4 @@
-name: Kamara K3-005 — 2 bpp compression research
+name: Kamara K3-005R — 2 bpp compression recovery
 on:
   push:
     branches:
