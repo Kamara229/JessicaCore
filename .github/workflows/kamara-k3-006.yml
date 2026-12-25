@@ -1,0 +1,86 @@
+name: Kamara K3-006 — dense PLE and MoE audit
+on:
+  push:
+    branches:
+      - research/kamara-1
+    paths:
+      - .github/workflows/kamara-k3-006.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install --quiet numpy scipy
+      - run: |
+          cd research/kaggle2
+          python k023r_test.py
+          python k36test.py
+          python -m py_compile k36prepare.py k3zip_codec.py
+  search:
+    needs: [preflight]
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - run: cd research/kaggle2 && python k36prepare.py search
+      - name: Kamara compression search CPU session
+        env:
+          K2_PROFILE: k36-search
+          K2_MINUTES: "337"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-006-search
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  verify:
+    needs: [search]
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 245
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.5' six requests websocket-client
+      - uses: actions/download-artifact@v4
+        with:
+          name: kamara-k3-006-search
+          path: k3zip-input
+      - run: cd research/kaggle2 && python k36prepare.py verify
+      - name: Kamara compression verify CPU session
+        env:
+          K2_PROFILE: k36-verify
+          K2_MINUTES: "237"
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          K2_SMOKE: "false"
+        run: python research/kaggle2/k023r_session.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-006-verify
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+
