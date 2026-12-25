@@ -1,0 +1,179 @@
+name: Kamara K3-007 — PLE and expert compression
+on:
+  push:
+    branches: [research/kamara-1]
+    paths: [.github/workflows/kamara-k3-007.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'Kamara229/JessicaCore'
+    outputs:
+      stop: ${{ steps.limit.outputs.stop }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fix wall clock budget to original push plus 14 hours
+        id: limit
+        run: |
+          stamp=$(jq -er '.head_commit.timestamp' "$GITHUB_EVENT_PATH")
+          stop=$(($(date -d "$stamp" +%s)+50400))
+          echo "stop=$stop" >> "$GITHUB_OUTPUT"
+          date -u -d "@$stop"
+          test "$stop" -gt "$(date +%s)"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet numpy scipy zstandard
+      - name: Validate all three payloads and native hooks
+        run: |
+          cd research/kaggle2
+          python -m py_compile k37guard.py k37prepare.py
+          python k37test.py
+          python k37ple_test.py
+          python k37moe_test.py
+          python k37tasks_test.py
+  pilot:
+    needs: [preflight]
+    if: >-
+      always() && !cancelled() && needs.preflight.result == 'success' &&
+      github.repository == 'Kamara229/JessicaCore'
+    outputs:
+      safe: ${{ steps.session.outputs.safe }}
+      started: ${{ steps.connect.outcome }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 277
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client
+      - run: python research/kaggle2/k37prepare.py pilot
+      - name: Connect private Kaggle CPU and await remote pilot acknowledgment
+        id: connect
+        env:
+          K37_STOP: ${{ needs.preflight.outputs.stop }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python research/kaggle2/k37runner.py pilot start
+      - name: Remote pilot started, build runtime and verify model shards
+        run: python research/kaggle2/k37runner.py pilot inventory
+      - name: Collect pilot results with two-minute watchdog
+        id: session
+        if: always() && !cancelled() && steps.connect.outcome != 'skipped'
+        run: python research/kaggle2/k37runner.py pilot finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-007-pilot-${{ github.run_attempt }}
+          path: |
+            cpu-*.json*
+            attempt-*/cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  ple:
+    needs: [preflight, pilot]
+    if: >-
+      always() && !cancelled() && needs.preflight.result == 'success' &&
+      github.repository == 'Kamara229/JessicaCore' &&
+      (needs.pilot.outputs.safe == 'true' || needs.pilot.outputs.started == 'skipped')
+    outputs:
+      safe: ${{ steps.session.outputs.safe }}
+      started: ${{ steps.connect.outcome }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 277
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client
+      - name: Read pilot checkpoint if available
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: kamara-k3-007-pilot-*
+          path: pilot-input
+          merge-multiple: false
+      - run: python research/kaggle2/k37prepare.py ple
+      - name: Connect private Kaggle CPU and await remote ple acknowledgment
+        id: connect
+        env:
+          K37_STOP: ${{ needs.preflight.outputs.stop }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python research/kaggle2/k37runner.py ple start
+      - name: Remote ple started, build runtime and verify model shards
+        run: python research/kaggle2/k37runner.py ple inventory
+      - name: Collect ple results with two-minute watchdog
+        id: session
+        if: always() && !cancelled() && steps.connect.outcome != 'skipped'
+        run: python research/kaggle2/k37runner.py ple finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-007-ple-${{ github.run_attempt }}
+          path: |
+            cpu-*.json*
+            attempt-*/cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  moe:
+    needs: [preflight, pilot, ple]
+    if: >-
+      always() && !cancelled() && needs.preflight.result == 'success' &&
+      github.repository == 'Kamara229/JessicaCore' &&
+      (needs.pilot.outputs.safe == 'true' || needs.pilot.outputs.started == 'skipped') &&
+      (needs.ple.outputs.safe == 'true' || needs.ple.outputs.started == 'skipped')
+    outputs:
+      safe: ${{ steps.session.outputs.safe }}
+      started: ${{ steps.connect.outcome }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 277
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client
+      - name: Read pilot checkpoint if available
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: kamara-k3-007-pilot-*
+          path: pilot-input
+          merge-multiple: false
+      - run: python research/kaggle2/k37prepare.py moe
+      - name: Connect private Kaggle CPU and await remote moe acknowledgment
+        id: connect
+        env:
+          K37_STOP: ${{ needs.preflight.outputs.stop }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python research/kaggle2/k37runner.py moe start
+      - name: Remote moe started, build runtime and verify model shards
+        run: python research/kaggle2/k37runner.py moe inventory
+      - name: Collect moe results with two-minute watchdog
+        id: session
+        if: always() && !cancelled() && steps.connect.outcome != 'skipped'
+        run: python research/kaggle2/k37runner.py moe finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-007-moe-${{ github.run_attempt }}
+          path: |
+            cpu-*.json*
+            attempt-*/cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
