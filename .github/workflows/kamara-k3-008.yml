@@ -1,0 +1,170 @@
+name: Kamara K3-008 — four-skill calibration
+on:
+  push:
+    branches: [research/kamara-1]
+    paths: [.github/workflows/kamara-k3-008.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'Kamara229/JessicaCore'
+    outputs:
+      stop: ${{ steps.limit.outputs.stop }}
+      learn_stop: ${{ steps.limit.outputs.learn_stop }}
+      verify_stop: ${{ steps.limit.outputs.verify_stop }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Fix seven-hour budget to original push
+        id: limit
+        run: |
+          stamp=$(jq -er '.head_commit.timestamp' "$GITHUB_EVENT_PATH")
+          start=$(date -d "$stamp" +%s)
+          stop=$((start+420*60))
+          learn_stop=$((start+205*60))
+          verify_stop=$((stop-12*60))
+          echo "stop=$stop" >> "$GITHUB_OUTPUT"
+          echo "learn_stop=$learn_stop" >> "$GITHUB_OUTPUT"
+          echo "verify_stop=$verify_stop" >> "$GITHUB_OUTPUT"
+          date -u -d "@$learn_stop"
+          date -u -d "@$verify_stop"
+          date -u -d "@$stop"
+          test "$learn_stop" -gt "$(date +%s)"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet numpy scipy zstandard
+      - name: Validate CPU payload, adapter, exam and legacy controls
+        run: |
+          cd research/kaggle2
+          python k38test.py
+          python k38exam_test.py
+          python k37ple_test.py
+          python k37tasks_test.py
+  learn:
+    needs: [preflight]
+    if: >-
+      success() && github.repository == 'Kamara229/JessicaCore' &&
+      needs.preflight.result == 'success'
+    outputs:
+      safe: ${{ steps.session.outputs.safe }}
+      retry_used: ${{ steps.session.outputs.retry_used }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 215
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client
+      - run: python research/kaggle2/k38prepare.py learn
+      - name: Connect private Kaggle CPU and await learn acknowledgment
+        id: connect
+        env:
+          K38_STOP: ${{ needs.preflight.outputs.stop }}
+          K38_PHASE_STOP: ${{ needs.preflight.outputs.learn_stop }}
+          K38_RETRY_USED: 'false'
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python research/kaggle2/k38runner.py learn start
+      - name: Build runtime and verify original model shards
+        run: python research/kaggle2/k38runner.py learn inventory
+      - name: Calibrate and test first block with two-minute watchdog
+        id: session
+        if: always() && !cancelled() && steps.connect.outcome != 'skipped'
+        run: python research/kaggle2/k38runner.py learn finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-008-learn-${{ github.run_attempt }}
+          path: |
+            cpu-*.json*
+            attempt-*/cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  verify:
+    needs: [preflight, learn]
+    if: >-
+      success() && github.repository == 'Kamara229/JessicaCore' &&
+      needs.preflight.result == 'success' && needs.learn.result == 'success' &&
+      needs.learn.outputs.safe == 'true' &&
+      (needs.learn.outputs.retry_used == 'true' || needs.learn.outputs.retry_used == 'false')
+    runs-on: ubuntu-latest
+    timeout-minutes: 277
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client
+      - name: Download frozen adapter checkpoint from learn
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kamara-k3-008-learn-*
+          path: learn-input
+          merge-multiple: false
+      - run: python research/kaggle2/k38prepare.py verify
+      - name: Connect private Kaggle CPU and await verify acknowledgment
+        id: connect
+        env:
+          K38_STOP: ${{ needs.preflight.outputs.stop }}
+          K38_PHASE_STOP: ${{ needs.preflight.outputs.verify_stop }}
+          K38_RETRY_USED: ${{ needs.learn.outputs.retry_used }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python research/kaggle2/k38runner.py verify start
+      - name: Restore identical runtime and verify original model shards
+        run: python research/kaggle2/k38runner.py verify inventory
+      - name: Verify second block and prior coding tasks with two-minute watchdog
+        id: session
+        if: always() && !cancelled() && steps.connect.outcome != 'skipped'
+        run: python research/kaggle2/k38runner.py verify finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-008-verify-${{ github.run_attempt }}
+          path: |
+            cpu-*.json*
+            attempt-*/cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  summarize:
+    needs: [preflight, learn, verify]
+    if: always() && github.repository == 'Kamara229/JessicaCore'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: mkdir -p results
+      - name: Collect available phase reports and checkpoints
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kamara-k3-008-{learn,verify}-*
+          path: results
+          merge-multiple: false
+      - name: Report each skill and any incomplete comparisons
+        if: always()
+        run: python research/kaggle2/k38summary.py results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-008-summary-${{ github.run_attempt }}
+          path: |
+            k38-summary.json
+            k38-adapter.bin
+          if-no-files-found: warn
+          retention-days: 30

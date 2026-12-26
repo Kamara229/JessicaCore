@@ -1,0 +1,11 @@
+                if (const char * k38_dir=std::getenv("K38_DIR")) {
+                    ggml_backend_synchronize(backend_res);
+                    auto * k38_h=res->get_embd();
+                    GGML_ASSERT(k38_h && k38_h->type==GGML_TYPE_F32 && k38_h->ne[1]>=n_outputs);
+                    const int k38_d=(int)k38_h->ne[0];
+                    std::vector<float> k38_row(k38_d);
+                    for(int64_t k38_i=0;k38_i<(int64_t)n_outputs;++k38_i) {
+                        ggml_backend_tensor_get(k38_h,k38_row.data(),k38_h->nb[1]*k38_i,k38_d*sizeof(float));
+                        kamara38(logits_out+k38_i*n_vocab,(int)n_vocab,k38_row.data(),k38_d,k38_dir);
+                    }
+                }
