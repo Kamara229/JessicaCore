@@ -1,0 +1,227 @@
+name: Kamara K3-009 — PLE26 and calibrated expert trials
+on:
+  push:
+    branches: [research/kamara-1]
+    paths: [.github/workflows/kamara-k3-009.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'Kamara229/JessicaCore'
+    outputs:
+      stop: ${{ steps.limit.outputs.stop }}
+      diagnose_stop: ${{ steps.limit.outputs.diagnose_stop }}
+      combine_stop: ${{ steps.limit.outputs.combine_stop }}
+      expand_stop: ${{ steps.limit.outputs.expand_stop }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Fix twelve-hour budget to original push
+        id: limit
+        run: |
+          stamp=$(jq -er '.head_commit.timestamp' "$GITHUB_EVENT_PATH")
+          start=$(date -d "$stamp" +%s)
+          stop=$((start+720*60))
+          diagnose_stop=$((start+200*60))
+          combine_stop=$((start+448*60))
+          expand_stop=$((stop-12*60))
+          echo "stop=$stop" >> "$GITHUB_OUTPUT"
+          echo "diagnose_stop=$diagnose_stop" >> "$GITHUB_OUTPUT"
+          echo "combine_stop=$combine_stop" >> "$GITHUB_OUTPUT"
+          echo "expand_stop=$expand_stop" >> "$GITHUB_OUTPUT"
+          date -u -d "@$diagnose_stop"
+          date -u -d "@$combine_stop"
+          date -u -d "@$expand_stop"
+          date -u -d "@$stop"
+          test "$diagnose_stop" -gt "$(date +%s)"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet numpy scipy zstandard threadpoolctl
+      - name: Validate CPU payload, codec, exam and legacy controls
+        run: |
+          cd research/kaggle2
+          python k39test.py
+          python k39codec_test.py
+          python k38exam_test.py
+          python k37ple_test.py
+          python k37tasks_test.py
+  diagnose:
+    needs: [preflight]
+    if: >-
+      success() && github.repository == 'Kamara229/JessicaCore' &&
+      needs.preflight.result == 'success'
+    outputs:
+      safe: ${{ steps.session.outputs.safe }}
+      retry_used: ${{ steps.session.outputs.retry_used }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 215
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client
+      - run: python research/kaggle2/k39prepare.py diagnose
+      - name: Connect private Kaggle CPU and await diagnose acknowledgment
+        id: connect
+        env:
+          K39_STOP: ${{ needs.preflight.outputs.stop }}
+          K39_PHASE_STOP: ${{ needs.preflight.outputs.diagnose_stop }}
+          K39_RETRY_USED: 'false'
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python research/kaggle2/k39runner.py diagnose start
+      - name: Build runtime and verify original model shards
+        run: python research/kaggle2/k39runner.py diagnose inventory
+      - name: Diagnose C3 and reproduce missed tasks with two-minute watchdog
+        id: session
+        if: always() && !cancelled() && steps.connect.outcome != 'skipped'
+        run: python research/kaggle2/k39runner.py diagnose finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-009-diagnose-${{ github.run_attempt }}
+          path: |
+            cpu-*.json*
+            attempt-*/cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  combine:
+    needs: [preflight, diagnose]
+    if: >-
+      success() && github.repository == 'Kamara229/JessicaCore' &&
+      needs.preflight.result == 'success' && needs.diagnose.result == 'success' &&
+      needs.diagnose.outputs.safe == 'true' &&
+      (needs.diagnose.outputs.retry_used == 'true' || needs.diagnose.outputs.retry_used == 'false')
+    outputs:
+      safe: ${{ steps.session.outputs.safe }}
+      retry_used: ${{ steps.session.outputs.retry_used }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 277
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client
+      - name: Download previous checkpoint from diagnose
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kamara-k3-009-diagnose-*
+          path: prior-input
+          merge-multiple: false
+      - run: python research/kaggle2/k39prepare.py combine
+      - name: Connect private Kaggle CPU and await combine acknowledgment
+        id: connect
+        env:
+          K39_STOP: ${{ needs.preflight.outputs.stop }}
+          K39_PHASE_STOP: ${{ needs.preflight.outputs.combine_stop }}
+          K39_RETRY_USED: ${{ needs.diagnose.outputs.retry_used }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python research/kaggle2/k39runner.py combine start
+      - name: Restore identical runtime and verify original model shards
+        run: python research/kaggle2/k39runner.py combine inventory
+      - name: Test PLE26 with expert slices with two-minute watchdog
+        id: session
+        if: always() && !cancelled() && steps.connect.outcome != 'skipped'
+        run: python research/kaggle2/k39runner.py combine finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-009-combine-${{ github.run_attempt }}
+          path: |
+            cpu-*.json*
+            attempt-*/cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  expand:
+    needs: [preflight, combine]
+    if: >-
+      success() && github.repository == 'Kamara229/JessicaCore' &&
+      needs.preflight.result == 'success' && needs.combine.result == 'success' &&
+      needs.combine.outputs.safe == 'true' &&
+      (needs.combine.outputs.retry_used == 'true' || needs.combine.outputs.retry_used == 'false')
+    outputs:
+      safe: ${{ steps.session.outputs.safe }}
+      retry_used: ${{ steps.session.outputs.retry_used }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 277
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client
+      - name: Download previous checkpoint from combine
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kamara-k3-009-combine-*
+          path: prior-input
+          merge-multiple: false
+      - run: python research/kaggle2/k39prepare.py expand
+      - name: Connect private Kaggle CPU and await expand acknowledgment
+        id: connect
+        env:
+          K39_STOP: ${{ needs.preflight.outputs.stop }}
+          K39_PHASE_STOP: ${{ needs.preflight.outputs.expand_stop }}
+          K39_RETRY_USED: ${{ needs.combine.outputs.retry_used }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python research/kaggle2/k39runner.py expand start
+      - name: Restore identical runtime and verify original model shards
+        run: python research/kaggle2/k39runner.py expand inventory
+      - name: Evaluate gated coverage and four-skill controls with two-minute watchdog
+        id: session
+        if: always() && !cancelled() && steps.connect.outcome != 'skipped'
+        run: python research/kaggle2/k39runner.py expand finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-009-expand-${{ github.run_attempt }}
+          path: |
+            cpu-*.json*
+            attempt-*/cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
+  summarize:
+    needs: [preflight, diagnose, combine, expand]
+    if: always() && github.repository == 'Kamara229/JessicaCore'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: mkdir -p results
+      - name: Collect available phase reports and checkpoints
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kamara-k3-009-*
+          path: results
+          merge-multiple: false
+      - name: Report each skill and any incomplete comparisons
+        if: always()
+        run: python research/kaggle2/k39summary.py results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-009-summary-${{ github.run_attempt }}
+          path: |
+            k39-summary.json
+          if-no-files-found: warn
+          retention-days: 30
