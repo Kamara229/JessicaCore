@@ -42,7 +42,7 @@ def payload(phase,checkpoint=None):
             return issue''')
     code='\n'.join(['HEAD38='+repr(head_cal()),'ATTACH38='+repr(read('k38attach.txt')),
           'prior_cal='+repr(checkpoint),read('k38exam.py'),'def digest38(obj):'+read('k38fit.py').split('def digest38(obj):')[1],read('k3cal_fit.py'),
-          read('k3cal_data.py'),read('k3cal_exam.py'),runtime_cal(),read('k3cal_train.py')])
+          read('k3cal_data.py'),read('k3cal_exam.py'),runtime_cal(),read('k3ram_probe.py'),read('k3cal_train.py')])
     p=replace(p,'import threading\n_stop37=',code+'\nimport threading\n_stop37=')
     p=p.replace('k37_heartbeat','k3cal_heartbeat').replace('k37_start','k3cal_start')
     stage=read('k38stage.inc').replace('Kamara K3-008','Kamara K3-CAL').replace('cycle38()','cycle_cal()')

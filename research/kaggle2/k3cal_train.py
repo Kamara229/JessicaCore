@@ -58,7 +58,7 @@ def cal_answer(task,arm,until):
     ctl38(mode)
     stamp=time.monotonic()
     item=dict(id=task['id'],domain=task['domain'],arm=arm,legacy=legacy,complete=False,
-              correct=False,passed=0,total=0,tokens=0,rss_kib=0,limit=task['limit'])
+              correct=False,passed=0,total=0,tokens=0,limit=task['limit'])
     try:
         body=chat38(task['prompt'])
         body.update(max_tokens=task['limit'],cache_prompt=False)
@@ -86,9 +86,8 @@ def cal_answer(task,arm,until):
         item.update(complete=False,correct=False,failure=type(ex).__name__)
         r['request_errors'].append(dict(id=task['id'],arm=arm,error=type(ex).__name__))
     item['seconds']=round(time.monotonic()-stamp,3)
-    try:
-        item['rss_kib']=int(re.search(r'VmHWM:\s*(\d+)',Path('/proc/%d/status'%process38.pid).read_text())[1])
-    except (OSError,TypeError):pass
+    # Distinguish current pages from the high-water mark shared by both arms.
+    item.update(ram_probe(process38.pid))
     r['results'].append(item)
     emit('k3cal_result',**item)
     return item

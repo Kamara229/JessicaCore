@@ -20,7 +20,7 @@ KNOWN = {f'{prefix}-{d}-{i:02}': d
          for d in domains for i in range(1, n+1)}
 INTERRUPTED = {'timeout', 'timeouterror', 'worker_error', 'worker_limit_or_failure', 'incomplete',
                'server_error', 'transport', 'unfinished_generation', 'connectionerror', 'urlerror'}
-FIELDS = ('complete', 'correct', 'seconds', 'tokens', 'rss_kib', 'failure', 'passed', 'total',
+FIELDS = ('complete', 'correct', 'seconds', 'tokens', 'rss_kib', 'peak_rss_kib', 'failure', 'passed', 'total',
           'applied', 'peak_delta', 'finish', 'answer_sha256', 'executed', 'syntax_ok', 'rule', 'node')
 
 
@@ -198,7 +198,9 @@ def summarize(root, directory=Path('.')):
         tokens = sum(number(x.get('tokens')) for x in rows)
         out['timing'][arm] = dict(n=len(rows), seconds=round(seconds, 3), tokens=tokens,
             tokens_per_second=round(tokens/seconds, 4) if seconds else None,
-            peak_rss_kib=max((number(x.get('rss_kib')) for x in rows), default=0),
+            # Legacy records contain only VmHWM, named rss_kib.
+            peak_rss_kib=max((number(x.get('peak_rss_kib',x.get('rss_kib'))) for x in rows), default=0) or None,
+            max_sampled_rss_kib=max((number(x.get('rss_kib')) for x in rows if 'peak_rss_kib' in x), default=0) or None,
             failures=dict(Counter(str(x['failure']) for x in rows if x.get('failure'))))
 
     domains = out['domains'] = {d: compare(ids, obs) for d, ids in EXAM.items()}
@@ -247,7 +249,7 @@ def render(out):
                 rule = f" · rule {row['rule']} · {row.get('node')}" if row.get('rule') else ''
                 lines.append(f"- {key} · {arm} · {reason}{rule}")
     for arm, t in out['timing'].items():
-        lines.append(f"- {arm} · {t['n']} answers · {t['seconds']} s · {t['tokens_per_second']} tok/s · peak {t['peak_rss_kib']} KiB")
+        lines.append(f"- {arm} · {t['n']} answers · {t['seconds']} s · {t['tokens_per_second']} end-to-end tok/s · shared process peak {t['peak_rss_kib']} KiB · max sampled RSS {t['max_sampled_rss_kib']} KiB")
     if 'adapter' in out:
         a = out['adapter']
         lines.append(f"- {a['path']} · {a['bytes']} bytes · already scaled · SHA-256 {a['sha256']}")

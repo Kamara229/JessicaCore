@@ -55,6 +55,13 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(self.bin.read_bytes(), self.raw)
         self.assertEqual(len(out['gained']),4)
         self.assertEqual(out['timing']['adapted']['tokens_per_second'],2.5)
+        self.assertEqual(out['timing']['adapted']['peak_rss_kib'],900)
+        self.assertIsNone(out['timing']['adapted']['max_sampled_rss_kib'])
+
+    def test_shared_peak_and_current_rss(self):
+        self.info['learn'][2]['results'][0].update(rss_kib=450,peak_rss_kib=1400)
+        metrics=self.run_summary()['timing']['base']
+        self.assertEqual((metrics['peak_rss_kib'],metrics['max_sampled_rss_kib']),(1400,450))
 
     def test_control_loss(self):
         row = self.info['verify'][2]['results'][-1]

@@ -1,0 +1,90 @@
+name: Kamara K3-RAM — PLE26 and MoE on Kaggle CPU
+on:
+  push:
+    branches: [research/kamara-cpu-ram]
+    paths: [.github/workflows/kamara-k3-ram.yml]
+permissions:
+  contents: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      stop: ${{ steps.budget.outputs.stop }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: budget
+        name: Set a single deadline 260 minutes after the original push
+        run: |
+          stamp=$(jq -er '.head_commit.timestamp' "$GITHUB_EVENT_PATH")
+          start=$(date -d "$stamp" +%s)
+          now=$(date +%s)
+          test "$start" -le "$((now+120))"
+          stop=$((start+260*60))
+          test "$stop" -gt "$((now+140*60))"
+          echo "stop=$stop" >> "$GITHUB_OUTPUT"
+          date -u -d "@$stop"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q numpy scipy zstandard
+      - name: Verify memory counters, concurrent decode, cold pages, report gates and prior scoring
+        run: |
+          python -m unittest discover -s tests -p test_k3ram_probe.py
+          cd research/kaggle2
+          python k3ram_ple_test.py
+          python k3ram_moe_test.py
+          python k3ram_test.py
+          python k3cal_summary_test.py
+          python k3cal_test.py
+          python k3cal_exam_test.py
+          python k38exam_test.py
+          python k37ple_test.py
+  compare:
+    needs: preflight
+    if: success() && github.run_attempt == 1 && github.repository == 'Kamara229/JessicaCore'
+    runs-on: ubuntu-latest
+    timeout-minutes: 265
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client
+      - run: python research/kaggle2/k3ram_prepare.py
+      - name: Verify previous notebook idle and start one private Kaggle CPU session
+        id: connect
+        env:
+          K3RAM_STOP: ${{ needs.preflight.outputs.stop }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python research/kaggle2/k3ram_steps.py ram start
+      - name: Build pinned CPU runtime and verify three original GGUF shards
+        run: python research/kaggle2/k3ram_steps.py ram inventory
+      - name: Reproduce PLE26, verify both hashes and start reference
+        run: python research/kaggle2/k3ram_steps.py ram server
+      - name: Warm up single chat and collect first memory sample
+        run: python research/kaggle2/k3ram_steps.py ram hook
+      - name: Measure reference decode, first text and eight historical tasks
+        run: python research/kaggle2/k3ram_steps.py ram calibrated
+      - name: Measure fast decoder with cold expert trimming on identical prompts
+        run: python research/kaggle2/k3ram_steps.py ram paired
+      - name: Isolate decoder if time allows, verify weights and confirm session closure
+        if: always() && !cancelled() && steps.connect.outcome != 'skipped'
+        run: python research/kaggle2/k3ram_steps.py ram finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-ram-${{ github.run_id }}
+          path: |
+            cpu-*.json*
+            attempt-*/cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
