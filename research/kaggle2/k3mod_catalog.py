@@ -66,9 +66,15 @@ if __name__=='__main__':
     from kaggle.api.kaggle_api_extended import KaggleApi
     client = KaggleApi()
     client.authenticate()
+    sdk_check()
     try:
         discover(client)
     except Exception as exc:
-        print('K3MOD_QUERY_ERROR',type(exc).__name__, flush=True)
+        import traceback, subprocess
+        print('K3MOD_QUERY_ERROR',type(exc).__name__,str(exc) if str(exc).startswith('K3MOD_') else 'sdk',
+              [(f.name,f.lineno) for f in traceback.extract_tb(exc.__traceback__)[-7:]],flush=True)
+        ls=subprocess.run(['kaggle','datasets','list','--mine','--csv'],capture_output=True,text=True,timeout=90)
+        print('K3MOD_LIST_CHECK',ls.returncode,len(ls.stdout.splitlines()),
+              'no datasets' in ls.stdout.lower(), 'ref,' in ls.stdout.lower(),
+              [x for x in ('401','403','404','400','429','unrecognized','permission','error','no datasets') if x in ls.stderr.lower()],flush=True)
         raise SystemExit(1) from None
-    sdk_check()
