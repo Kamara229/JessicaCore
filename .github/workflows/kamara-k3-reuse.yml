@@ -1,0 +1,92 @@
+name: Kamara K3-REUSE — exact prefill and expert residency on Kaggle CPU
+on:
+  push:
+    branches: [research/kamara-moe-reuse]
+    paths: [.github/workflows/kamara-k3-reuse.yml]
+permissions:
+  contents: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      stop: ${{ steps.budget.outputs.stop }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: budget
+        name: Set a single deadline 295 minutes after the original push
+        run: |
+          stamp=$(jq -er '.head_commit.timestamp' "$GITHUB_EVENT_PATH")
+          start=$(date -d "$stamp" +%s)
+          now=$(date +%s)
+          test "$start" -le "$((now+120))"
+          stop=$((start+295*60))
+          test "$stop" -gt "$((now+140*60))"
+          echo "stop=$stop" >> "$GITHUB_OUTPUT"
+          date -u -d "@$stop"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q numpy scipy zstandard
+      - name: Verify paired low-bit kernels, cache, measurement gates and scoring
+        run: |
+          python -m unittest discover -s tests -p test_k3ram_probe.py
+          cd research/kaggle2
+          python k3ram_ple_test.py
+          git clone --depth 1 --branch b12966 https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama"
+          test "$(git -C "$RUNNER_TEMP/llama" rev-parse HEAD)" = "9a811bab3c4242226acfcdff4b75e64d590a1e0f"
+          K3_LLAMA_SRC="$RUNNER_TEMP/llama" python k3reuse_test.py
+          python k3reuse_cache_test.py
+          python k3reuse_gate_test.py
+          python k3ram_test.py
+          python k3cal_exam_test.py
+          python k38exam_test.py
+          python k37ple_test.py
+  compare:
+    needs: preflight
+    if: success() && github.run_attempt == 1 && github.repository == 'Kamara229/JessicaCore'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client
+      - run: python research/kaggle2/k3reuse_prepare.py
+      - name: Check status of previous notebooks and start one private Kaggle CPU session
+        id: connect
+        env:
+          K3REUSE_STOP: ${{ needs.preflight.outputs.stop }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python research/kaggle2/k3reuse_steps.py reuse start
+      - name: Build pinned CPU runtime and verify three original GGUF shards
+        run: python research/kaggle2/k3reuse_steps.py reuse inventory
+      - name: Reproduce PLE26, verify both hashes and start reference
+        run: python research/kaggle2/k3reuse_steps.py reuse server
+      - name: Warm up single chat and collect first memory sample
+        run: python research/kaggle2/k3reuse_steps.py reuse hook
+      - name: Reference — three full generations, eight historical and four additional controls
+        run: python research/kaggle2/k3reuse_steps.py reuse calibrated
+      - name: Reuse — retain hot experts with native arithmetic and measure reloads
+        run: python research/kaggle2/k3reuse_steps.py reuse paired
+      - name: Packed — check single-token kernels, trim cold pages under pressure and shut down
+        if: always() && !cancelled() && steps.connect.outcome != 'skipped'
+        run: python research/kaggle2/k3reuse_steps.py reuse finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-k3-reuse-${{ github.run_id }}
+          path: |
+            cpu-*.json*
+            attempt-*/cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
