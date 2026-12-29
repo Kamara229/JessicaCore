@@ -128,6 +128,18 @@ refs.add(stream_handle)''')
         continue
     if ref==io_handle:''')
     s=replace(s,'stream_previous_io(2)','stream_previous_io(2)\ntime.sleep(1)\nmod_previous_stream(2)')
+    s=replace(s,'refs.add(stream_handle)', '''refs.add(stream_handle)
+bundle_handle=owner+"/kamara-k3-mod-assemble-t1-r1-52413052852"
+refs.add(bundle_handle)''')
+    extra=check.replace('mod_previous_stream','mod_previous_assembly').replace('stream_handle','bundle_handle')
+    extra=extra.replace('MOD_PREVIOUS_STREAM_STATUS','MOD_PREVIOUS_ASSEMBLY_STATUS').replace(
+        'PREVIOUS_STREAM_STATUS_UNCONFIRMED','PREVIOUS_ASSEMBLY_STATUS_UNCONFIRMED')
+    s=replace(s,'active=[]; uncertain=[]; no_batch=0',extra+'active=[]; uncertain=[]; no_batch=0')
+    s=replace(s,'    if ref==stream_handle:', '''    if ref==bundle_handle:
+        mod_previous_assembly(1)
+        continue
+    if ref==stream_handle:''')
+    s=replace(s,'mod_previous_stream(2)','mod_previous_stream(2)\ntime.sleep(1)\nmod_previous_assembly(2)')
     s=replace(s,'request=ApiSaveKernelRequest()',"""from k3mod_drive import mod_plan,assemble
 try:
     plan=mod_plan(api,owner,"""+str(build)+""")

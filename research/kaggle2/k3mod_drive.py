@@ -11,7 +11,13 @@ from k3mod_publish import probe_upload, publish, _private
 
 def mod_plan(api, owner, build):
     if build:
-        return discover(api,owner)
+        from k3mod_saved import saved_core
+        core=saved_core(api,owner)
+        found=discover(api,owner)
+        if found['core'] not in (None,core):
+            raise ValueError('unexpected core reference')
+        found['core']=core
+        return found
     refs={}
     for key in ('core','ple'):
         slug=os.environ['K3MOD_'+key.upper()]

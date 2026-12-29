@@ -230,7 +230,7 @@ def _private(api, client, owner, slug):
     return private is True
 
 
-def _confirm(api, owner, slug, expected, timeout=1200):
+def _confirm(api, owner, slug, expected, timeout=3000):
     handle = owner+'/'+slug
     until = time.monotonic()+timeout
     while time.monotonic() < until:
@@ -249,10 +249,12 @@ def _confirm(api, owner, slug, expected, timeout=1200):
         except ValueError:
             raise
         except Exception as exc:
-            if getattr(getattr(exc, 'response', None), 'status_code', None) in (401, 403):
+            status=getattr(getattr(exc,'response',None),'status_code',None)
+            if status == 401:
                 raise RuntimeError('MODULE_STORE_ACCESS') from None
+            print('K3MOD_STORAGE_STATUS',type(exc).__name__,status,flush=True)
         print('K3MOD_AWAIT_PRIVATE_FILES', flush=True)
-        time.sleep(15)
+        time.sleep(45)
     raise TimeoutError('MODULE_METADATA_UNCONFIRMED')
 
 
@@ -286,5 +288,16 @@ def publish(api, owner, execute, files, slug, probe=None):
         raise RuntimeError('MODULE_CREATE_'+type(exc).__name__) from None
     if response.error or response.status.lower() != 'ok':
         raise RuntimeError('MODULE_CREATE_REJECTED')
+    # Respect a canonical slug returned by Kaggle instead of guessing the URL.
+    from urllib.parse import urlsplit
+    returned=getattr(response,'ref','') or ''
+    url=urlsplit(getattr(response,'url','') or '')
+    if url.hostname in ('kaggle.com','www.kaggle.com') and url.path.startswith('/datasets/'):
+        returned=url.path[len('/datasets/'):].strip('/')
+    if returned and '/' in returned:
+        account,canonical=returned.split('/',1)
+        if account.lower()!=owner.lower() or not re.fullmatch(r'[a-zA-Z0-9_-]{2,80}',canonical):
+            raise RuntimeError('MODULE_OWNER_MISMATCH')
+        slug=canonical
     print('K3MOD_PRIVATE_CREATED', slug, flush=True)
     return _confirm(api, owner, slug, expected)
