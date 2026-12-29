@@ -1,0 +1,190 @@
+name: Kamara 1.1 — CPU token profile after Local Pool 52558576325
+on:
+  push:
+    branches: [research/kamara-moe-pool-test]
+    paths: [.github/workflows/kamara-k11-profile.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preflight:
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q numpy scipy zstandard pyyaml requests tqdm
+      - name: Verify packed kernels, bounded transfers, Pool and whole session gates
+        run: |
+          python -m unittest discover -s tests -p test_k3ram_probe.py
+          cd research/kaggle2
+          python k3ram_ple_test.py
+          git clone --depth 1 --branch b12966 https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama"
+          test "$(git -C "$RUNNER_TEMP/llama" rev-parse HEAD)" = "9a811bab3c4242226acfcdff4b75e64d590a1e0f"
+          export K3_LLAMA_SRC="$RUNNER_TEMP/llama"
+          python k3io_test.py
+          python k3io_patch_test.py
+          python k3io_cache_test.py
+          python k3io_gate_test.py
+          python k3ram_test.py
+          python k3cal_exam_test.py
+          python k38exam_test.py
+          python k3stream_storage_test.py
+          python k3stream_cache_test.py
+          python k3stream_gate_test.py
+          python k3mod_loader_test.py
+          python k3mod_ple_test.py
+          python k3pool_test.py
+          python k3pool_layers_test.py
+          python k3local_reads_test.py
+          python k3local_test.py
+          python k3lean_storage_test.py
+          python k3lean_cache_test.py
+          python k3lean_fetch_test.py
+          python k3lean_compare_test.py
+          python k3lean_test.py
+          python k3cal_data_test.py
+          python k11_native_test.py
+          python k11_gate_test.py
+          python k11_test.py
+          python k11p_after_test.py
+          python k11p_expert_test.py
+          python k11p_native_test.py
+          python k11p_test.py
+  predecessor:
+    needs: preflight
+    if: success() && github.run_attempt == 1 && github.repository == 'Kamara229/JessicaCore'
+    runs-on: ubuntu-latest
+    timeout-minutes: 333
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Wait outside the CPU group while Kamara 1.1 is pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python research/kaggle2/k11p_after.py wait
+  compare:
+    concurrency:
+      group: qwen-kaggle-k01a
+      cancel-in-progress: false
+    needs: predecessor
+    if: success() && github.run_attempt == 1 && github.repository == 'Kamara229/JessicaCore'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Require completed predecessor and verify its Kaggle release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python research/kaggle2/k11p_after.py check
+      - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client numpy
+      - run: python research/kaggle2/k11p_prepare.py
+      - name: Check preceding session twice and request a single private Kaggle CPU
+        id: connect
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python research/kaggle2/k11_steps.py modular start
+      - name: Confirm CPU kernel
+        run: python research/kaggle2/k11_steps.py modular cpu
+      - name: Verify pinned manifest and existing GGUF and K37A sizes
+        run: python research/kaggle2/k11_steps.py modular mount
+      - name: Probe local storage and measure retained file cache
+        run: python research/kaggle2/k11_steps.py modular volume
+      - name: Copy immutable modules with SHA256 checks and no repacking
+        run: python research/kaggle2/k11_steps.py modular copy
+      - name: Compile pinned CPU engine with server, graph and expert timers
+        run: python research/kaggle2/k11_steps.py modular engine
+      - name: Verify saved module hashes and inventory
+        run: python research/kaggle2/k11_steps.py modular inventory
+      - name: Trace startup of calibration server
+        run: python research/kaggle2/k11_steps.py modular boot
+      - name: Confirm calibration server and mappings
+        run: python research/kaggle2/k11_steps.py modular server
+      - name: Save progress from the same session
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: kamara-11-profile-server-${{ github.run_id }}
+          path: cpu-progress.jsonl
+          retention-days: 3
+      - name: Collect 16 development and at least 32 balanced training decisions
+        run: python research/kaggle2/k11_steps.py modular features
+      - name: Complete independent calibration and freeze recurrent module
+        run: python research/kaggle2/k11_steps.py modular fit
+      - name: Save progress from the same session
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: kamara-11-profile-fit-${{ github.run_id }}
+          path: cpu-progress.jsonl
+          retention-days: 3
+      - name: Start fresh Local Pool with adaptive recurrence and record warmup
+        run: python research/kaggle2/k11_steps.py modular onwarm
+      - name: Measure first 128-token adaptive request
+        run: python research/kaggle2/k11_steps.py modular first
+      - name: Measure second 128-token adaptive request
+        run: python research/kaggle2/k11_steps.py modular second
+      - name: Measure third 128-token adaptive request
+        run: python research/kaggle2/k11_steps.py modular third
+      - name: Save progress from the same session
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: kamara-11-profile-third-${{ github.run_id }}
+          path: cpu-progress.jsonl
+          retention-days: 3
+      - name: Run twelve adaptive controls
+        run: python research/kaggle2/k11_steps.py modular on
+      - name: Save adaptive measurements before starting the reference server
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: kamara-11-profile-adaptive-${{ github.run_id }}
+          path: cpu-progress.jsonl
+          retention-days: 3
+      - name: Start fresh Local Pool with recurrence off and record warmup
+        run: python research/kaggle2/k11_steps.py modular offwarm
+      - name: Measure baseline decode on three 128-token requests
+        run: python research/kaggle2/k11_steps.py modular offspeed
+      - name: Save progress from the same session
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: kamara-11-profile-offspeed-${{ github.run_id }}
+          path: cpu-progress.jsonl
+          retention-days: 3
+      - name: Run twelve baseline controls
+        run: python research/kaggle2/k11_steps.py modular off
+      - name: Save progress from the same session
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: kamara-11-profile-off-${{ github.run_id }}
+          path: cpu-progress.jsonl
+          retention-days: 3
+      - name: Recheck all immutable files and compare paired measurements
+        run: python research/kaggle2/k11_steps.py modular paired
+      - name: Confirm kernel closure and verify results independently
+        if: always() && !cancelled() && steps.connect.outcome != 'skipped'
+        run: python research/kaggle2/k11_steps.py modular finish
+      - name: Reconcile 762 token intervals and retain partial diagnostics
+        if: always() && !cancelled() && steps.connect.outcome != 'skipped'
+        run: python research/kaggle2/k11p_report.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-11-profile-measurements-${{ github.run_id }}
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30
