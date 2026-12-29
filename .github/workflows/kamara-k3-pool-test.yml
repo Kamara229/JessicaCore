@@ -1,0 +1,83 @@
+name: Kamara 1.0 — test saved Pool modules on Kaggle CPU
+on:
+  push:
+    branches: [research/kamara-moe-pool-test]
+    paths: [.github/workflows/kamara-k3-pool-test.yml]
+permissions:
+  contents: read
+concurrency:
+  group: qwen-kaggle-k01a
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q numpy scipy zstandard pyyaml requests tqdm
+      - name: Verify packed kernels, bounded transfers, Pool and whole session gates
+        run: |
+          python -m unittest discover -s tests -p test_k3ram_probe.py
+          cd research/kaggle2
+          python k3ram_ple_test.py
+          git clone --depth 1 --branch b12966 https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama"
+          test "$(git -C "$RUNNER_TEMP/llama" rev-parse HEAD)" = "9a811bab3c4242226acfcdff4b75e64d590a1e0f"
+          export K3_LLAMA_SRC="$RUNNER_TEMP/llama"
+          python k3io_test.py
+          python k3io_patch_test.py
+          python k3io_cache_test.py
+          python k3io_gate_test.py
+          python k3ram_test.py
+          python k3cal_exam_test.py
+          python k38exam_test.py
+          python k3stream_storage_test.py
+          python k3stream_cache_test.py
+          python k3stream_gate_test.py
+          python k3mod_loader_test.py
+          python k3mod_ple_test.py
+          python k3pool_test.py
+  compare:
+    needs: preflight
+    if: success() && github.run_attempt == 1 && github.repository == 'Kamara229/JessicaCore'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client numpy
+      - run: python research/kaggle2/k3pool_prepare.py
+      - name: Start fresh CPU session and locate the saved modules
+        id: connect
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python research/kaggle2/k3pool_steps.py modular start
+      - name: Compile CPU engine and check existing GGUF and K37A hashes
+        run: python research/kaggle2/k3pool_steps.py modular inventory
+      - name: Bind K37A without the source PLE and start Pool
+        run: python research/kaggle2/k3pool_steps.py modular server
+      - name: Warm up single chat and record memory
+        run: python research/kaggle2/k3pool_steps.py modular hook
+      - name: Three 128-token replies and twelve control tasks
+        run: python research/kaggle2/k3pool_steps.py modular calibrated
+      - name: Recheck module hashes and compare memory, quality, speed and reads
+        run: python research/kaggle2/k3pool_steps.py modular paired
+      - name: Verify CPU closure and final evidence
+        if: always() && !cancelled() && steps.connect.outcome != 'skipped'
+        run: python research/kaggle2/k3pool_steps.py modular finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kamara-pool-measurements-${{ github.run_id }}
+          path: cpu-*.json*
+          if-no-files-found: warn
+          retention-days: 30

@@ -230,7 +230,7 @@ def _private(api, client, owner, slug):
     return private is True
 
 
-def _confirm(api, owner, slug, expected, timeout=3000):
+def _confirm(api, owner, slug, expected, timeout=3000, pulse=None):
     handle = owner+'/'+slug
     until = time.monotonic()+timeout
     while time.monotonic() < until:
@@ -254,7 +254,14 @@ def _confirm(api, owner, slug, expected, timeout=3000):
                 raise RuntimeError('MODULE_STORE_ACCESS') from None
             print('K3MOD_STORAGE_STATUS',type(exc).__name__,status,flush=True)
         print('K3MOD_AWAIT_PRIVATE_FILES', flush=True)
-        time.sleep(45)
+        # Storage processing can take minutes. Drain the Jupyter connection
+        # between polls while the original workspace still needs cleanup.
+        for _ in range(3):
+            if time.monotonic() >= until:
+                break
+            time.sleep(min(15, max(0, until-time.monotonic())))
+            if pulse is not None:
+                pulse()
     raise TimeoutError('MODULE_METADATA_UNCONFIRMED')
 
 
@@ -300,4 +307,7 @@ def publish(api, owner, execute, files, slug, probe=None):
             raise RuntimeError('MODULE_OWNER_MISMATCH')
         slug=canonical
     print('K3MOD_PRIVATE_CREATED', slug, flush=True)
-    return _confirm(api, owner, slug, expected)
+    def heartbeat():
+        if execute('', '2+2', 15) != '4':
+            raise RuntimeError('MODULE_CONTROL_DISCONNECTED')
+    return _confirm(api, owner, slug, expected, pulse=heartbeat)

@@ -111,7 +111,14 @@ def assemble(api,owner,plan,execute,code,nonce,seconds,save,progress):
         progress(dict(stage='mod_incomplete',error=issue))
         return 'KAMARA_K3_CAL_INCOMPLETE'
     finally:
-        result['released']=execute('_released=mod_release()','_released',90)=='True'
+        try:
+            result['released']=execute('_released=mod_release()','_released',90)=='True'
+        except Exception as ex:
+            # Preserve the verified inventory even if the channel closed.
+            # The outer finally still deletes the kernel and cancels the session.
+            result['released']=False
+            result['errors'].append('K3MOD_RELEASE_'+type(ex).__name__)
+            progress(dict(stage='mod_release_unconfirmed',kind=type(ex).__name__))
         result['verified']=result['verified'] and result['released']
         checkpoint()
     return 'CAPABILITY_BENCHMARK_RECORDED' if result['verified'] else 'KAMARA_K3_CAL_INCOMPLETE'
