@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import k3pool_prepare as make
-from k3pool_wire import Events, measure, inputs, PLE
+from k3pool_wire import Events, measure, inputs, PLE, session_updates
 from k3mod_publish import _confirm
 
 
@@ -38,6 +38,36 @@ class Pool(unittest.TestCase):
         self.assertEqual(s.count('create_kernel_session(req)'),1)
         self.assertNotIn('mod_plan(',s)
         self.assertLess(s.index('pool_previous_ple(2)'),s.index('create_kernel_session(req)'))
+        self.assertLess(s.index('pool_previous_attempt(2)'),s.index('create_kernel_session(req)'))
+        self.assertNotIn('range(113)',s)
+        self.assertNotIn('OPERATION_POLL_LIMIT',s)
+        for event in ('pool_requested','ram_start','mod_inputs','pool_engine_ready'):
+            self.assertIn(event,make.runner())
+
+    def test_delayed_allocation(self):
+        for target, budget, end, complete in [(2600,18000,2600,True),(3600,18000,3600,True),
+                                              (3700,18000,3600,False),(4000,2000,500,False)]:
+            now=[0]
+            def wait(s):
+                now[0]+=s
+            def poll(*,name):
+                self.assertEqual(name,'one')
+                return SimpleNamespace(name=name,error=None,done=now[0]>=target)
+            ops=list(session_updates(poll(name='one'),poll,budget,lambda:now[0],wait))
+            self.assertEqual(now[0],end)
+            self.assertEqual(ops[-1].done,complete)
+            self.assertTrue(all(not op.done for op in ops[:-1]))
+
+    def test_normal_reply_repairs_stream(self):
+        rows=[]
+        events=Events(rows.append)
+        journal=[dict(pool_seq=i,stage='step') for i in (1,2,3)]
+        events.accept(journal[0])
+        events.accept(journal[2])
+        execute=Mock(return_value=repr(json.dumps([dict(nonce='n'),list(map(json.dumps,journal))])))
+        measure(execute,None,'run()','n',300,events,(OSError,))
+        execute.assert_called_once()
+        self.assertEqual(rows,journal)
 
     def test_inputs(self):
         def verify(api,owner,slug,files,timeout):

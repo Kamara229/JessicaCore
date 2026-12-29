@@ -20,6 +20,8 @@ def emit(stage,**kw):
         row=json.dumps(dict(stage=stage,pool_seq=len(pool_events)+1,**kw),ensure_ascii=False)
         pool_events.append(row)
         print("K2_CPU_PROGRESS "+row,flush=True)''')
+    p = replace(p, "        stream_sample('initial_sha256')", """        emit('pool_engine_ready',commit=commit)
+        stream_sample('initial_sha256')""")
     p += '\npool_finished=True\n'
     compile(p, 'pool-probe', 'exec')
     return p
@@ -27,7 +29,7 @@ def emit(stage,**kw):
 
 def transport():
     s = replace(prior.transport(False), 'slug="kamara-k3-mod-"', 'slug="kamara-k3-pool-"')
-    s = prior.section(s, 'from k3mod_drive import mod_plan,assemble', 'request=ApiSaveKernelRequest()', '''from k3pool_wire import inputs, Events, measure
+    s = prior.section(s, 'from k3mod_drive import mod_plan,assemble', 'request=ApiSaveKernelRequest()', '''from k3pool_wire import inputs, Events, measure, session_updates
 try:
     plan=inputs(api,owner)
 except Exception as exc:
@@ -47,6 +49,28 @@ refs.add(ple_handle)''')
         continue
     if ref==bundle_handle:''')
     s = replace(s,'mod_previous_assembly(2)','mod_previous_assembly(2)\ntime.sleep(1)\npool_previous_ple(2)')
+    s = replace(s,'refs.add(ple_handle)', '''refs.add(ple_handle)
+prior_pool=owner+"/kamara-k3-pool-modular-t1-r1-52455121581"
+refs.add(prior_pool)''')
+    check = extra.replace('pool_previous_ple','pool_previous_attempt').replace('ple_handle','prior_pool')
+    s = replace(s,audit,check.replace('PREVIOUS_ASSEMBLY','PREVIOUS_POOL')+audit)
+    s = replace(s,'    if ref==ple_handle:', '''    if ref==prior_pool:
+        pool_previous_attempt(1)
+        continue
+    if ref==ple_handle:''')
+    s = replace(s,'pool_previous_ple(2)','pool_previous_ple(2)\ntime.sleep(1)\npool_previous_attempt(2)')
+    s = replace(s,'        for i in range(113):','''        deadline=workflow_started+int(os.environ["K2_MINUTES"])*60
+        acknowledged=False
+        for i,op in enumerate(session_updates(op,client.common.operations_client.get_operation,deadline)):''')
+    s = replace(s,'''            endpoints.extend(urls(op.metadata))
+            endpoints.extend(urls(op.response))''','''            endpoints=list(urls(op.response))+list(urls(op.metadata))+endpoints
+            if ids and not op.error and not acknowledged:
+                acknowledged=True
+                progress39(dict(stage="pool_requested",private_inputs=True,session_id_received=True))''')
+    s = prior.section(s,'            time.sleep(8)\n            op=client.common.operations_client.get_operation',
+                      'except Exception as e:\n    print("INTERACTIVE_API_ERROR"', '''        else:
+            result="POOL_ALLOCATION_DEADLINE"
+''')
     start = s.index('        ws=websocket.create_connection(')
     opener = s[start:s.index('\n',start)]
     s = replace(s,opener,'''        events=Events(progress39)
@@ -84,6 +108,10 @@ def runner():
     s = replace(prior.runner(),'phase in ("assemble","modular")','phase=="modular"')
     s = prior.section(s,'if phase=="assemble":','elif mode=="start":')
     s = replace(s,'elif mode=="start":','if mode=="start":')
+    s = replace(s,'"start","inventory"','"start","cpu","mount","engine","inventory"')
+    s = replace(s,'"start":"ram_start"', '''"start":"pool_requested","cpu":"ram_start",
+        "mount":"mod_inputs","engine":"pool_engine_ready"''')
+    s = replace(s,'if mode=="start":\n    target="mod_inputs"\n','')
     compile(s,'pool-steps','exec')
     return s
 

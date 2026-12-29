@@ -6,6 +6,22 @@ import time
 PLE = 'kamara-10-ple-k37a-52424687800'
 
 
+def session_updates(first, get, deadline, clock=time.monotonic, sleep=time.sleep):
+    """Poll one allocation only, including any final reply at the deadline."""
+    started = clock()
+    end = min(started+3600, deadline-1500)
+    op = first
+    while True:
+        yield op
+        if op.done or op.error or not op.name:
+            return
+        remaining = end-clock()
+        if remaining <= 0:
+            return
+        sleep(min(remaining, 8 if clock()-started < 120 else 20))
+        op = get(name=op.name)
+
+
 def inputs(api, owner):
     from k3mod_saved import saved_core
     from k3mod_publish import _confirm
@@ -38,13 +54,13 @@ def measure(execute, reconnect, code, nonce, seconds, events, errors):
     end = time.monotonic()+seconds
     try:
         # This is the only place where we submit nonempty code.
-        value = execute(code, 'json.dumps(r)', seconds)
+        value = execute(code, 'json.dumps([r,pool_events])', seconds)
     except errors:
         pass
     else:
         if value is None:
             return None
-        return json.loads(ast.literal_eval(value))
+        return restore(value, nonce, events)
 
     # An empty request queues behind the original on the same shell.
     # The notebook snapshots progress so a reconnect cannot lose milestones.
@@ -60,16 +76,22 @@ def measure(execute, reconnect, code, nonce, seconds, events, errors):
         except errors:
             time.sleep(2*attempt)
             continue
-        pair = json.loads(ast.literal_eval(value)) if value else None
-        if not pair:
-            return None
-        report, journal = pair
-        if report.get('nonce') != nonce:
-            raise ValueError('foreign kernel response')
-        for item in journal:
-            events.accept(json.loads(item))
-        if events.next != len(journal)+1 or events.pending:
-            raise ValueError('incomplete progress journal')
-        print('K3POOL_REPORT_RECOVERED', flush=True)
+        report = restore(value, nonce, events)
+        if report is not None:
+            print('K3POOL_REPORT_RECOVERED', flush=True)
         return report
     raise ConnectionError('same kernel unreachable')
+
+
+def restore(value, nonce, events):
+    pair = json.loads(ast.literal_eval(value)) if value else None
+    if not pair:
+        return None
+    report, journal = pair
+    if report.get('nonce') != nonce:
+        raise ValueError('foreign kernel response')
+    for item in journal:
+        events.accept(json.loads(item))
+    if events.next != len(journal)+1 or events.pending:
+        raise ValueError('incomplete progress journal')
+    return report

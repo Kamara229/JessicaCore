@@ -56,12 +56,18 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client numpy
       - run: python research/kaggle2/k3pool_prepare.py
-      - name: Start fresh CPU session and locate the saved modules
+      - name: Verify previous closure and private datasets, obtain a single Kaggle session ID
         id: connect
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
         run: python research/kaggle2/k3pool_steps.py modular start
-      - name: Compile CPU engine and check existing GGUF and K37A hashes
+      - name: Wait for the same Kaggle allocation and confirm CPU execution
+        run: python research/kaggle2/k3pool_steps.py modular cpu
+      - name: Check mounted Pool manifest and existing GGUF and K37A sizes
+        run: python research/kaggle2/k3pool_steps.py modular mount
+      - name: Compile pinned CPU engine only
+        run: python research/kaggle2/k3pool_steps.py modular engine
+      - name: Check saved GGUF and K37A hashes and tensor inventory
         run: python research/kaggle2/k3pool_steps.py modular inventory
       - name: Bind K37A without the source PLE and start Pool
         run: python research/kaggle2/k3pool_steps.py modular server
