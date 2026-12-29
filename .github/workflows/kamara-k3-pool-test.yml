@@ -1,4 +1,4 @@
-name: Kamara 1.0 — test saved Pool modules on Kaggle CPU
+name: Kamara 1.0 — Pool on Kaggle CPU with layer diagnostics and 40 minute startup
 on:
   push:
     branches: [research/kamara-moe-pool-test]
@@ -42,6 +42,7 @@ jobs:
           python k3mod_loader_test.py
           python k3mod_ple_test.py
           python k3pool_test.py
+          python k3pool_layers_test.py
   compare:
     needs: preflight
     if: success() && github.run_attempt == 1 && github.repository == 'Kamara229/JessicaCore'
@@ -69,11 +70,15 @@ jobs:
         run: python research/kaggle2/k3pool_steps.py modular engine
       - name: Check saved GGUF and K37A hashes and tensor inventory
         run: python research/kaggle2/k3pool_steps.py modular inventory
-      - name: Bind K37A without the source PLE and start Pool
+      - name: Record first server health and memory sample
+        run: python research/kaggle2/k3pool_steps.py modular boot
+      - name: Trace 48 layers and first expert reads while waiting up to 40 minutes for Pool
         run: python research/kaggle2/k3pool_steps.py modular server
       - name: Warm up single chat and record memory
         run: python research/kaggle2/k3pool_steps.py modular hook
-      - name: Three 128-token replies and twelve control tasks
+      - name: Record three speed requests with a 128 token target each
+        run: python research/kaggle2/k3pool_steps.py modular speed
+      - name: Run twelve control tasks
         run: python research/kaggle2/k3pool_steps.py modular calibrated
       - name: Recheck module hashes and compare memory, quality, speed and reads
         run: python research/kaggle2/k3pool_steps.py modular paired

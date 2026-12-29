@@ -22,6 +22,18 @@ def emit(stage,**kw):
         print("K2_CPU_PROGRESS "+row,flush=True)''')
     p = replace(p, "        stream_sample('initial_sha256')", """        emit('pool_engine_ready',commit=commit)
         stream_sample('initial_sha256')""")
+    p = replace(p,'def ram_start(label, until):',read('k3pool_layers.py')+'\n\ndef ram_start(label, until):')
+    p = replace(p,'r["mmid_patch_sha256"]=patch_moe37(src)',
+                'r["mmid_patch_sha256"]=patch_moe37(src)\n                r["trace_sha256"]=pool_patch(src)')
+    p = prior.section(p,'    ready = min(until-60,time.monotonic()+600)', 'def ram_stop():',
+                      """    return pool_wait(ram_server,root/(label+'.log'),until,r,emit,ram_probe)
+
+
+""")
+    line="            emit('ram_result',label=label,**row)"
+    p = replace(p,line,line+"""
+            if idx==3:
+                emit('pool_speed_end',tokens=[x.get('tokens') for x in run['rows'][1:4]])""")
     p += '\npool_finished=True\n'
     compile(p, 'pool-probe', 'exec')
     return p
@@ -50,7 +62,7 @@ refs.add(ple_handle)''')
     if ref==bundle_handle:''')
     s = replace(s,'mod_previous_assembly(2)','mod_previous_assembly(2)\ntime.sleep(1)\npool_previous_ple(2)')
     s = replace(s,'refs.add(ple_handle)', '''refs.add(ple_handle)
-prior_pool=owner+"/kamara-k3-pool-modular-t1-r1-52455121581"
+prior_pool=owner+"/kamara-k3-pool-modular-t1-r1-52457945345"
 refs.add(prior_pool)''')
     check = extra.replace('pool_previous_ple','pool_previous_attempt').replace('ple_handle','prior_pool')
     s = replace(s,audit,check.replace('PREVIOUS_ASSEMBLY','PREVIOUS_POOL')+audit)
@@ -59,6 +71,10 @@ refs.add(prior_pool)''')
         continue
     if ref==ple_handle:''')
     s = replace(s,'pool_previous_ple(2)','pool_previous_ple(2)\ntime.sleep(1)\npool_previous_attempt(2)')
+    s = replace(s,'    with Path("cpu-progress.jsonl").open("a") as fd:', '''    if item.get("stage") in ("pool_layer","pool_boot"):
+        with Path("cpu-layers.jsonl").open("a") as layer_log:
+            print(clean,file=layer_log)
+    with Path("cpu-progress.jsonl").open("a") as fd:''')
     s = replace(s,'        for i in range(113):','''        deadline=workflow_started+int(os.environ["K2_MINUTES"])*60
         acknowledged=False
         for i,op in enumerate(session_updates(op,client.common.operations_client.get_operation,deadline)):''')
@@ -108,9 +124,9 @@ def runner():
     s = replace(prior.runner(),'phase in ("assemble","modular")','phase=="modular"')
     s = prior.section(s,'if phase=="assemble":','elif mode=="start":')
     s = replace(s,'elif mode=="start":','if mode=="start":')
-    s = replace(s,'"start","inventory"','"start","cpu","mount","engine","inventory"')
+    s = replace(s,'"start","inventory"','"start","cpu","mount","engine","boot","speed","inventory"')
     s = replace(s,'"start":"ram_start"', '''"start":"pool_requested","cpu":"ram_start",
-        "mount":"mod_inputs","engine":"pool_engine_ready"''')
+        "mount":"mod_inputs","engine":"pool_engine_ready","boot":"pool_boot","speed":"pool_speed_end"''')
     s = replace(s,'if mode=="start":\n    target="mod_inputs"\n','')
     compile(s,'pool-steps','exec')
     return s
