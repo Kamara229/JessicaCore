@@ -9,7 +9,9 @@ SIZES.update({'kamara-modules.json':1912,'kamara-run.py':180265})
 
 
 def brief(exc):
-    return type(exc).__name__,getattr(getattr(exc,'response',None),'status_code',None)
+    res=getattr(exc,'response',None)
+    msg=(str(exc)+' '+str(getattr(res,'text',''))[:750]).lower()
+    return type(exc).__name__,getattr(res,'status_code',None),[k for k in ('permission','denied','not exist','not found','license','unavailable','not allowed','quota','authentication','unauthorized','removed','forbidden','maintenance','not authorized','processing','validation','rate limit','captcha','denied on resource','consent','invalid') if k in msg]
 
 
 def current_owner():
@@ -26,7 +28,16 @@ def inspect_saved(api,owner):
         print('K3MOD_PREVIOUS_STATUS',api.dataset_status(handle),flush=True)
     except Exception as e:print('K3MOD_STATUS_FAILED',brief(e))
     try:
-        rows=api.dataset_list(mine=True,search='kamara') or []
+        rows=api.dataset_list(mine=True,sort_by='updated') or []
+        print('K3MOD_COUNTS',len(rows),sum(d.ref.split('/')[0]==owner for d in rows),sum(bool(d.is_private) for d in rows),flush=True)
+        rows=[d for d in rows if 'kamara' in str(d.title).lower() or 'kamara' in d.ref.lower() or 37500000000 < d.total_bytes < 37600000000]
+        for d in rows:
+            slug=d.ref.split('/')[-1]
+            print('K3MOD_RECENT',d.is_private,d.ref.split('/')[0]==owner,
+                  slug if re.fullmatch(r'[a-z0-9-]*kamara[a-z0-9-]*',slug) else 'other',
+                  d.title==CORE,d.total_bytes)
+            if d.title==CORE and d.is_private and d.ref.split('/')[0]==owner:
+                handle=d.ref
         print('K3MOD_MATCHES',len(rows),[(d.ref==handle,d.is_private,d.total_bytes,
                d.ref.split('/')[-1] if re.fullmatch('kamara-10-.*52413052852',d.ref.split('/')[-1]) else '-') for d in rows if d.ref.split('/')[0]==owner])
     except Exception as e:print('K3MOD_MATCH_FAILED',brief(e))
@@ -34,7 +45,7 @@ def inspect_saved(api,owner):
         try:
             req=ApiGetDatasetMetadataRequest() if meta else ApiGetDatasetRequest()
             req.owner_slug=owner
-            req.dataset_slug=CORE
+            req.dataset_slug=handle.split("/")[1]
             with api.build_kaggle_client() as client:
                 c=client.datasets.dataset_api_client
                 data=c.get_dataset_metadata(req).info if meta else c.get_dataset(req)
