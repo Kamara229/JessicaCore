@@ -30,7 +30,7 @@ def inspect_saved(api,owner):
     try:
         rows=api.dataset_list(mine=True,sort_by='updated') or []
         print('K3MOD_COUNTS',len(rows),sum(d.ref.split('/')[0]==owner for d in rows),sum(bool(d.is_private) for d in rows),flush=True)
-        rows=[d for d in rows if 'kamara' in str(d.title).lower() or 'kamara' in d.ref.lower() or 37500000000 < d.total_bytes < 37600000000]
+        rows=[d for d in rows if 'kamara' in str(d.title).lower() or 'kamara' in d.ref.split('/')[-1].lower() or 37500000000 < d.total_bytes < 37600000000]
         for d in rows:
             slug=d.ref.split('/')[-1]
             print('K3MOD_RECENT',d.is_private,d.ref.split('/')[0]==owner,
@@ -56,6 +56,8 @@ def inspect_saved(api,owner):
         listing=api.dataset_list_files(handle)
         sizes={f.name:int(f.total_bytes) for f in listing.files}
         print('K3MOD_FILE_CHECK',len(sizes),sizes==SIZES,sorted(sizes.values()),[s for s in SIZES if s not in sizes])
+        if sizes == SIZES:
+            return True
     except Exception as e:print('K3MOD_FILES_FAILED',brief(e))
 
 
@@ -63,4 +65,13 @@ if __name__=='__main__':
     from kaggle.api.kaggle_api_extended import KaggleApi
     api=KaggleApi()
     api.authenticate()
-    inspect_saved(api,current_owner())
+    import time
+    owner=current_owner()
+    for delay in (90,120,180,240,300,360,0):
+        if inspect_saved(api,owner):
+            break
+        if delay:
+            print('K3MOD_WAIT_FOR_INDEX',delay,flush=True)
+            time.sleep(delay)
+    else:
+        raise SystemExit('K3MOD_CONFIRMED_UPLOAD_NOT_YET_AVAILABLE')
