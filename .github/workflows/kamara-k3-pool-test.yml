@@ -1,4 +1,4 @@
-name: Kamara 1.0 — Pool on Kaggle CPU with layer diagnostics and 40 minute startup
+name: Local Pool CPU
 on:
   push:
     branches: [research/kamara-moe-pool-test]
@@ -43,6 +43,8 @@ jobs:
           python k3mod_ple_test.py
           python k3pool_test.py
           python k3pool_layers_test.py
+          python k3local_reads_test.py
+          python k3local_test.py
   compare:
     needs: preflight
     if: success() && github.run_attempt == 1 && github.repository == 'Kamara229/JessicaCore'
@@ -56,35 +58,39 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client numpy
-      - run: python research/kaggle2/k3pool_prepare.py
+      - run: python research/kaggle2/k3local_prepare.py
       - name: Verify previous closure and private datasets, obtain a single Kaggle session ID
         id: connect
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-        run: python research/kaggle2/k3pool_steps.py modular start
+        run: python research/kaggle2/k3local_steps.py modular start
       - name: Wait for the same Kaggle allocation and confirm CPU execution
-        run: python research/kaggle2/k3pool_steps.py modular cpu
+        run: python research/kaggle2/k3local_steps.py modular cpu
       - name: Check mounted Pool manifest and existing GGUF and K37A sizes
-        run: python research/kaggle2/k3pool_steps.py modular mount
+        run: python research/kaggle2/k3local_steps.py modular mount
+      - name: Check local disk capacity and file cache usage
+        run: python research/kaggle2/k3local_steps.py modular volume
+      - name: Copy four saved modules to local disk (45.90 GB) and verify SHA-256
+        run: python research/kaggle2/k3local_steps.py modular copy
       - name: Compile pinned CPU engine only
-        run: python research/kaggle2/k3pool_steps.py modular engine
+        run: python research/kaggle2/k3local_steps.py modular engine
       - name: Check saved GGUF and K37A hashes and tensor inventory
-        run: python research/kaggle2/k3pool_steps.py modular inventory
+        run: python research/kaggle2/k3local_steps.py modular inventory
       - name: Record first server health and memory sample
-        run: python research/kaggle2/k3pool_steps.py modular boot
+        run: python research/kaggle2/k3local_steps.py modular boot
       - name: Trace 48 layers and first expert reads while waiting up to 40 minutes for Pool
-        run: python research/kaggle2/k3pool_steps.py modular server
+        run: python research/kaggle2/k3local_steps.py modular server
       - name: Warm up single chat and record memory
-        run: python research/kaggle2/k3pool_steps.py modular hook
+        run: python research/kaggle2/k3local_steps.py modular hook
       - name: Record three speed requests with a 128 token target each
-        run: python research/kaggle2/k3pool_steps.py modular speed
+        run: python research/kaggle2/k3local_steps.py modular speed
       - name: Run twelve control tasks
-        run: python research/kaggle2/k3pool_steps.py modular calibrated
+        run: python research/kaggle2/k3local_steps.py modular calibrated
       - name: Recheck module hashes and compare memory, quality, speed and reads
-        run: python research/kaggle2/k3pool_steps.py modular paired
+        run: python research/kaggle2/k3local_steps.py modular paired
       - name: Verify CPU closure and final evidence
         if: always() && !cancelled() && steps.connect.outcome != 'skipped'
-        run: python research/kaggle2/k3pool_steps.py modular finish
+        run: python research/kaggle2/k3local_steps.py modular finish
       - uses: actions/upload-artifact@v4
         if: always()
         with:
