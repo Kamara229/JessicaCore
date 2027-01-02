@@ -8,7 +8,7 @@ import k18_core
 import k18_study
 import k18_compute
 from k14_prepare import phase_config
-from k18_prior import RUN,prepared
+from k18_prior import RUN,prepared,SHADOW_POLICY
 from k37prepare import here,replace
 from k3lean_prepare import section
 
@@ -28,11 +28,12 @@ def payload(replay=''):
     p=replace(p,"    r['k141_placement'].update(hybrid=bool(hybrid)", """    shared18=_k14_shm_ok(parts[0]['bytes'])
     if shared18:
         hybrid=True
+    r['k18_shadow_policy']='disabled_unreconciled_observer'
     r['k141_placement']['dense_shm_eligible18']=shared18
     r['k141_placement'].update(hybrid=bool(hybrid)""")
     p=replace(p,"    if hybrid and _k14_shm_ok(parts[0]['bytes']):","    if shared18:")
     p=replace(p,"    for k in ('K17_BANK','K17_PLE','K17_PREDICT'):",
-              """    env.update(K17_BANK='1',K17_PLE='1',K17_PREDICT='1')
+              """    env.update(K17_BANK='1',K17_PLE='1',K17_PREDICT='0')
     for k in ('K18_CORE','K18_COMPUTE'):""")
     p=replace(p,"    tag='k16_ref_' if env.get('K17_BANK')", "    tag='k16_ref_' if env.get('K18_CORE')")
     p=replace(p,"                env.update(K17_BANK='1',K17_PLE='1',K17_PREDICT='1')",
@@ -52,6 +53,7 @@ def payload(replay=''):
             out['startup_s']=r['pool_startup']['elapsed_s']""")
     p=replace(p,"        emit('k16_control',arm=arm", """        row.update(k15_read_stats())
         emit('k16_control',arm=arm""")
+    p=replace(p,"shadow=[row['predict17'] for row in (out['cold'],out['warm'],out['suffix'],*out['controls16'])]", "shadow=[]")
     p=replace(p,"    emit('k17_hybrid',bank=", """    proof=out['final']
     k18_check(proof['core18'])
     k18_compute_check(proof['compute18'],full=True)
