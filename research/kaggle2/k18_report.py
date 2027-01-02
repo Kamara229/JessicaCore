@@ -7,6 +7,7 @@ from k11p_report import evidence,events
 from k13_report import summarize
 from k14_report import save
 from k16_report import decide as previous_decision
+from k18_prior import SHADOW_POLICY
 
 
 def breakdown(r):
@@ -66,7 +67,11 @@ def decide(r,profile,closure,first=None):
     evidence=reads(r)
     decision.update(core18=core,compute18={k:v for k,v in tiles.items() if k!='records'},
                     study18=study.get('summary',{}),reads18=evidence,breakdown18=breakdown(r))
-    decision.update(victim17=bank,ple17=ple,shadow17=shadow,calibri17=banks,
+    shadow_disabled=r.get('k18_shadow_policy')==SHADOW_POLICY
+    shadow_valid=(len(probes)==5 and all(not x for x in shadow.values())) if shadow_disabled else (
+        len(shadow)==5 and all(x.get('shadow') for x in shadow.values()))
+    decision.update(victim17=bank,ple17=ple,shadow17={} if shadow_disabled else shadow,calibri17=banks,
+                    shadow_policy=r.get('k18_shadow_policy','legacy'),
                     pressure_step=r.get('k14_storage',{}).get('pressure_stage'))
     if not (r.get('experiment')=='Kamara 1.8 Shared Expert Core' and bank.get('verified')
             and core.get('verified')==core.get('records')==1152 and core.get('groups')==144
@@ -74,7 +79,7 @@ def decide(r,profile,closure,first=None):
             and study.get('exact') and study.get('summary',{}).get('verified_records')==72 and evidence
             and ple.get('verified') and ple.get('checked')==32
             and len(banks)==3 and all(v.get('records')==12 for v in banks.values())
-            and len(shadow)==5 and all(x.get('shadow') for x in shadow.values())):
+            and shadow_valid):
         decision.update(diagnostic_verified=False,verified=False,goal_met=False,quality_passed=False,
                         request_replay='',reproduced=False,confirmed_mode='')
     if not tiles.get('complete'):
@@ -166,6 +171,7 @@ def main():
             bank=d['victim17']
             print('\nRestored projections',bank.get('hits'), 'including compressed',bank.get('packed_hits'),file=f)
             print('\n### Route forecasts, shadow only\n',file=f)
+            print('Policy:',d['shadow_policy'],file=f)
             print('| Test | First misses | All misses | Recurrent hits on misses | Previous route hits on misses |',file=f)
             print('|---|---:|---:|---:|---:|',file=f)
             for key,v in d['shadow17'].items():
