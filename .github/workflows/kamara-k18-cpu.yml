@@ -1,4 +1,4 @@
-name: Kamara 1.8 — Shared expert core, exact corrections and paired Kaggle CPU diagnostics
+name: Kamara 1.8 C02 — 8h shared expert core and exact paired Kaggle CPU
 on:
   push:
     branches: [research/kamara-moe-pool-test]
@@ -11,7 +11,12 @@ jobs:
     if: github.repository == 'Kamara229/JessicaCore' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 18
+    outputs:
+      stop: ${{ steps.budget.outputs.stop }}
     steps:
+      - id: budget
+        name: Open a single eight-hour cycle budget
+        run: echo "stop=$(($(date +%s)+480*60))" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -113,10 +118,13 @@ jobs:
       cancel-in-progress: false
     outputs:
       winner: ${{ steps.report.outputs.winner }}
+      cycle_stop: ${{ needs.preflight.outputs.stop }}
     needs: preflight
     if: success() && github.run_attempt == 1 && github.repository == 'Kamara229/JessicaCore'
     runs-on: ubuntu-latest
     timeout-minutes: 315
+    env:
+      K18_CYCLE_STOP: ${{ needs.preflight.outputs.stop }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -125,7 +133,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client numpy
-      - name: Verify closed 1.7 and frozen token, output, route and quality references
+      - name: Verify closed 1.7 partial artifact and completed immutable reference anchors
         env:
           GH_TOKEN: ${{ github.token }}
         run: python research/kaggle2/k18_prior.py
@@ -234,9 +242,10 @@ jobs:
     needs: compare
     env:
       K14_REPLAY: ${{ needs.compare.outputs.winner }}
+      K18_CYCLE_STOP: ${{ needs.compare.outputs.cycle_stop }}
     if: success() && needs.compare.outputs.winner != '' && github.run_attempt == 1 && github.repository == 'Kamara229/JessicaCore'
     runs-on: ubuntu-latest
-    timeout-minutes: 315
+    timeout-minutes: 145
     steps:
       - uses: actions/checkout@v4
         with:
@@ -245,7 +254,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install --quiet 'kaggle==2.2.6' six requests websocket-client numpy
-      - name: Verify closed 1.7 and frozen token, output, route and quality references
+      - name: Verify closed 1.7 partial artifact and completed immutable reference anchors
         env:
           GH_TOKEN: ${{ github.token }}
         run: python research/kaggle2/k18_prior.py
