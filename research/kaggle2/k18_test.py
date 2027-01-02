@@ -42,6 +42,10 @@ class Cycle(unittest.TestCase):
         previous,=[s['with']['name'] for s in b['steps'] if 'download-artifact' in s.get('uses','')]
         self.assertEqual(previous,a['steps'][-1]['with']['name'])
         self.assertIn('k18_guard.py',runner())
+        self.assertEqual(a['env']['K18_CYCLE_STOP'],'${{ needs.preflight.outputs.stop }}')
+        self.assertEqual(b['timeout-minutes'],145)
+        self.assertIn("K17_PREDICT='0'",self.p)
+        self.assertIn("r['k18_shadow_policy']='disabled_unreconciled_observer'",self.p)
         for second in (False,True):
             t=transport(second)
             self.assertIn('request.enable_gpu=False',t)
@@ -198,6 +202,20 @@ class Cycle(unittest.TestCase):
                     dict(codec16=dict(complete=False)),dict(compute16=dict(mask=7))]:
             with self.assertRaises(AssertionError):
                 verify_diagnostic(dict(r,**bad),cp,old,ns)
+        # A partial predecessor must use only a complete frozen control and
+        # disable the unreconciled shadow observer on both variants.
+        partial=copy.deepcopy(r)
+        partial['k18_shadow_policy']=prior.SHADOW_POLICY
+        for arm in (partial['reference16'],partial['cycle15']):
+            for row in (arm['cold'],arm['warm'],arm['suffix'],*arm['controls16']):
+                row.pop('predict17',None)
+        partial_old=dict(old,calibri17=dict(old['calibri17'],route='incomplete'))
+        self.assertEqual(verify_diagnostic(partial,cp,partial_old,ns),'diagnostic_only')
+        self.assertTrue(decide(partial,{},closure)['diagnostic_verified'])
+        self.assertFalse(decide(partial,{},closure)['goal_met'])
+        del partial['k18_shadow_policy']
+        with self.assertRaises((AssertionError,KeyError)):
+            verify_diagnostic(partial,cp,partial_old,ns)
         ctrl['suffix']['routes17']='c'*64
         self.assertFalse(ns['k16_pair'](ctrl,out)['exact'])
         with self.assertRaises(AssertionError):
