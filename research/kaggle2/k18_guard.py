@@ -10,7 +10,7 @@ from k3lean_compare import REFERENCE, SUITE
 from k12_gate import k12_gate, K12_MODULES
 from k13_report import evidence, summarize
 from k18_prepare import payload, phase_config, NAME
-from k18_prior import prepared,check_arm,routes
+from k18_prior import prepared,check_arm,routes,SHADOW_POLICY
 from k17_guard import layout_check,check_calibri,check_live,check_shadow
 from k14_guard import check_pair
 
@@ -32,7 +32,10 @@ def check_comparison(r,prior,ns):
         last=None
         for row in (arm['cold'],arm['warm'],arm['suffix'],*arm['controls16']):
             check_live(row,ns)
-            check_shadow(row,ns)
+            if r.get('k18_shadow_policy')==SHADOW_POLICY:
+                assert 'predict17' not in row
+            else:
+                check_shadow(row,ns)
             layout_check(r,row)
             assert row['native']['verified'] and row['native']['source_bytes']>0
             if last:
@@ -109,6 +112,8 @@ def verify_diagnostic(r, checkpoint, prior, ns):
     assert check_calibri(r['codec16']['rows'])
     check_arm(out,blocks)
     check_arm(old,old['blocks'])
+    if prior['calibri17'].get('route')=='incomplete':
+        assert r.get('k18_shadow_policy')==SHADOW_POLICY
     check_comparison(r,prior,ns)
     assert ns['k16_compute_check'](r['compute16'],r['kernel_trial']['mask'])
     if r['hybrid']['selected']:
@@ -198,7 +203,11 @@ if __name__ == '__main__':
     if (Path(__file__).parent/'k3cal_payload.py').read_text() != payload(replay):
         raise SystemExit('K18_PAYLOAD_CHANGED')
     try:
-        ok,state = launch(phase,1,time.time()+294*60)
+        # Eight-hour combined budget including preflight and optional replay.
+        # Leave time for the transport's mandatory cleanup and artifact upload.
+        minutes=130 if replay else 294
+        stop=min(time.time()+minutes*60, float(os.environ.get('K18_CYCLE_STOP','inf'))-600)
+        ok,state = launch(phase,1,stop)
     except BaseException as ex:
         # Keep an explicit unconfirmed-session record on transport failure.
         failed=dict(kernel_closed=False,cancel_accepted=False,closed=False,diagnostic_verified=False,
